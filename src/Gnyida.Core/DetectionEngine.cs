@@ -110,6 +110,20 @@ namespace Gnyida.Core
             _telemetryChannel.TryWrite(context);
         }
 
+        public Task LogAuditBeforeActionAsync(
+            string detectionId, string ruleId, string ruleName, ResponseAction action,
+            double confidence, string processName, int processId, string justification)
+        {
+            return _eventLogger.LogAuditBeforeActionAsync(
+                detectionId, ruleId, ruleName, action, confidence, processName, processId, justification);
+        }
+
+        public Task LogAuditActionOutcomeAsync(
+            string detectionId, ResponseAction action, bool succeeded, string? errorMessage = null)
+        {
+            return _eventLogger.LogAuditActionOutcomeAsync(detectionId, action, succeeded, errorMessage);
+        }
+
         internal static bool ShouldFastLane(FusedTelemetryContext context, double minConfidence)
         {
             if (context?.TriggeringEvent == null)

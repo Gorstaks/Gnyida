@@ -366,7 +366,7 @@ Organized by MonitorGroup. Each group has staggered startup, independent failure
 | `PrintSpoolerMonitor` | Monitors print spooler for bulk spool file creation and XPS exfiltration | 15s |
 | `SandboxEscapeMonitor` | Monitors Windows Sandbox, Docker, Hyper-V for escape indicators | 15s |
 | `HardwareSecurityGuard` | Checks IOMMU/VT-d, Secure Boot, BitLocker encryption status | 60s |
-| `UsbHidWhitelist` | Baselines connected HID devices; disables unknown HID keyboards (BadUSB) | 15s |
+| `UsbHidWhitelist` | Baselines present keyboard/mouse interfaces, groups them by physical USB parent, and immediately disables an untrusted newly connected USB device; internal non-USB collections are excluded and unresolved ancestry remains fail-closed | 2s |
 | `PhysicalAccessMonitor` | Correlates idle periods with hardware changes on user return | on idle return |
 
 ### Service-Side Standalone Monitors (not in a MonitorGroup)

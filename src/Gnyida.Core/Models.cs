@@ -29,7 +29,9 @@ namespace Gnyida.Core
         QuarantineAndKill,
         RemoveCertAndKillAdder,
         RemoveRegistryEntry,
-        DismountVolume
+        DismountVolume,
+        /// <summary>Audit label for a direct PnP device disable performed by a monitor.</summary>
+        DisableDevice
     }
 
     public enum SignalType

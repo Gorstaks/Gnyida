@@ -1,4 +1,11 @@
 # Changelog
+## [3.9.9] - 2026-11-29
+### Fixed - USB keyboard and mouse replacement handling
+- The HID monitor now considers present keyboard/mouse interfaces and resolves their PnP ancestry. It groups composite HID collections by their physical USB parent, so a replacement keyboard or mouse is detected as a new device even on machines with different hardware layouts.
+- ACPI-backed and Windows-converted internal keyboard collections are excluded from USB enforcement. Unplugged phantom registry entries are ignored. Unknown ancestry remains fail-closed.
+- A USB PnP identity present at startup is trusted if it reconnects. New identities are still treated as untrusted, including devices that reuse a known VID/PID, unless their VID/PID is explicitly operator-allowlisted. Devices without unique serials can reuse a port-derived identity; Windows does not provide enough information to distinguish that replacement from the original device.
+- New untrusted USB parents are disabled through the Windows PnP API immediately; if the parent cannot be disabled, Gnyida tries to disable the triggering HID collection. This uses a session-only PnP disable and no longer writes `ConfigFlags`, so Gnyida does not make its disable persistent across reboot. Logs record the actual PnP result and fallback outcome, with a pre-action audit record.
+- Polling is every 2 seconds. A remove-and-reconnect completed between polls can be missed if Windows reuses the same instance ID.
 ## [3.9.8] - 2026-11-29
 ### Fixed - Kaspersky Virus Removal Tool could not run ("database error")
 - KVRT extracts itself into `%TEMP%\{GUID}\` with its own `dbghelp.dll`. The hijack-name plant rule quarantined that file on every run, so the KVRT engine failed to load. All six vault copies from 2026-11-28/29 are the same genuine Microsoft file: dbghelp.dll 6.12.0002.633 (Debugging Tools for Windows), validly Microsoft-signed, SHA-256 `C06430B8CB025BE506BE50A756488E1BCC3827C4F45158D93E4E3EEB98CE1E4F`.
