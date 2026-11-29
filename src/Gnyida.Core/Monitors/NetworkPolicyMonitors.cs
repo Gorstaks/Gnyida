@@ -61,6 +61,9 @@ namespace Gnyida.Core
             Metadata = new Dictionary<string, string> { ["PolicyScope"] = root,
                 ["WeakObserveSeed"] = "true", ["ActorAttribution"] = "Unproven" }
         };
+        // Windows persistent routes can legitimately reach tens of thousands of values (VPN/Pi-hole route sets).
+        // Total size is still bounded by the 8 MB byte budget below.
+        private const int MaxPolicyValues = 65536;
         internal static string Fingerprint(RegistryKey machine, string root, CancellationToken ct)
         {
             using var bytes = new MemoryStream(); using var writer = new BinaryWriter(bytes, Encoding.UTF8, true);
@@ -75,7 +78,7 @@ namespace Gnyida.Core
                 var names = key.GetValueNames(); Array.Sort(names, StringComparer.Ordinal);
                 foreach (var name in names)
                 {
-                    if (++values > 8192) throw new IOException("Policy value budget exceeded; inventory incomplete");
+                    if (++values > MaxPolicyValues) throw new IOException("Policy value budget exceeded; inventory incomplete");
                     writer.Write(name); writer.Write((int)key.GetValueKind(name));
                     var value = key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
                     var data = value as byte[] ?? Encoding.UTF8.GetBytes(System.Text.Json.JsonSerializer.Serialize(value));

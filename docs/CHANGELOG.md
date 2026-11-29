@@ -1,4 +1,10 @@
 # Changelog
+## [4.0.0] - 2026-11-29
+### Fixed - "Policy value budget exceeded; inventory incomplete" on machines with many persistent routes
+- The Network Policy Inventory Monitor fingerprints five registry roots. It stopped at 8,192 values per root, so `HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\PersistentRoutes` (29,168 values on a machine with a Pi-hole route set) could never be inventoried and the monitor reported failure on every scan.
+- The per-root value limit is now 65,536 (`MaxPolicyValues`). The 8 MB total and 1 MB per-value byte budgets are unchanged, so an oversized or runaway key still fails closed with "inventory incomplete".
+### Changed - version stamp
+- Version 3.9.9 -> 4.0.0 (patch and minor carry on 9).
 ## [3.9.9] - 2026-11-29
 ### Fixed - USB keyboard and mouse replacement handling
 - The HID monitor now considers present keyboard/mouse interfaces and resolves their PnP ancestry. It groups composite HID collections by their physical USB parent, so a replacement keyboard or mouse is detected as a new device even on machines with different hardware layouts.
@@ -286,7 +292,7 @@ An audit of every equality and string comparison in `src/` found no `==` used on
 - **`CampaignDetectionRule`.** File-name IOCs and process-name patterns are matched case-insensitively; `Beacon.EXE` previously scored 0 instead of 0.7. A pattern alone (0.3) still cannot reach the 0.5 threshold.
 - **`ReinfectionCorrelator`.** Dormant copies with upper-case extensions (`.EXE`, `.Dll`) are no longer skipped.
 - **`DllSideloadingDetectionRule`.** The system-tool names are matched case-insensitively. Before, the real casings `OneDrive` and `WINWORD` never matched, so a masquerade using them was missed. Because the genuine OneDrive runs from `%LOCALAPPDATA%`, a Microsoft-signed image (`WindowsServicingTrust.IsMicrosoftSigned`, embedded or catalog) is now exempt. The signer is the anchor; the name and path are not.
-- **`TokenTheftMonitor`.** SYSTEM is identified by SID (`S-1-5-18`) instead of the account name. `LookupAccountSid` returns `DOMAIN\NAME`, so the bare `LOCAL SERVICE` / `NETWORK SERVICE` compares never matched, and `\SYSTEM` fails on localized Windows (`AUTORITE NT\Système`). LocalService and NetworkService remain out of scope, as they were in practice: including them would be a new kill-grade detection that needs its own false-positive review.
+- **`TokenTheftMonitor`.** SYSTEM is identified by SID (`S-1-5-18`) instead of the account name. `LookupAccountSid` returns `DOMAIN\NAME`, so the bare `LOCAL SERVICE` / `NETWORK SERVICE` compares never matched, and `\SYSTEM` fails on localized Windows (`AUTORITE NT\SystÃ¨me`). LocalService and NetworkService remain out of scope, as they were in practice: including them would be a new kill-grade detection that needs its own false-positive review.
 - **False-positive fixes from names that never matched:** `PrintSpoolerMonitor` (`PrintFilterPipelineSvc`), `VolumeMountMonitor` (`TrustedInstaller`), `ParentPidSpoofDetector.IsStockWindowsConsoleHost` (`CONHOST.EXE`, `OpenConsole`), `ScriptExecutionMonitor` (`amsi.dll`), `AppNetworkPolicyMonitor` (`SVCHOST` now gets the Windows-directory check), `Rules.PrivEsc` (`Explorer.EXE` parent).
 - **Smaller fixes:** `UsbDeviceFingerprinter` parses the class GUID and compares service names case-insensitively. `PackageRuntimeMonitor` matches dev-config names, package-tree path fragments, extensions and high-risk children case-insensitively. `FileActivityMonitor` no longer adds a duplicate watcher for a differently cased path.
 - `GnyidaMetrics.RecordResponseOutcome` lists `Attempted` explicitly. No counting change: an Attempted outcome is already counted through its effects.
@@ -588,7 +594,7 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
 ### Added
 - **Cross-Filesystem Execution Detection (`CrossFilesystemExecutionMonitor`)**: Detects when unsigned binaries are executed from network filesystems, addressing the gap where attackers stage payloads on remote systems before executing them locally.
   - **Scope:** Monitors SMB shares (UNC paths like `\\server\share`), WSL filesystems (`\\wsl$\`), container mounts, and mapped network drives
-  - **Signal:** New **Tier2 LogOnly** detection `T2-13`: "File Execution: Unsigned Binary from Cross-Filesystem Source" (confidence 0.35–0.65)
+  - **Signal:** New **Tier2 LogOnly** detection `T2-13`: "File Execution: Unsigned Binary from Cross-Filesystem Source" (confidence 0.35â€“0.65)
   - **Whitelist:** Legitimate development paths (NAS patterns `\\nas-*`, `\\file-*`, `\\storage-*` and WSL home directories) are exempt
   - **Alert Deduplication:** 5-minute cooldown prevents duplicate alerts for the same path
   - **Graceful Degradation:** If signer validation fails (service unavailable), alert suppression prevents false positives rather than crashing
@@ -635,7 +641,7 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
 ## [3.6.5] - 2026-11-06
 
 ### Fixed
-- **CPU Spin-Wait in Response Budget Queue Trimming**: The `AdvancedResponseEngine.TrimBudgetQueue()` method and outer dequeue loops in `TryConsumeKillBudget()` / `TryConsumeIsolateBudget()` were spinning without yielding when trimming timestamps from budget queues. During high-volume detection/response periods (ransomware, mass file activity), this caused 10–30% baseline CPU consumption on a single core as the tight loop repeatedly checked and dequeued items. 
+- **CPU Spin-Wait in Response Budget Queue Trimming**: The `AdvancedResponseEngine.TrimBudgetQueue()` method and outer dequeue loops in `TryConsumeKillBudget()` / `TryConsumeIsolateBudget()` were spinning without yielding when trimming timestamps from budget queues. During high-volume detection/response periods (ransomware, mass file activity), this caused 10â€“30% baseline CPU consumption on a single core as the tight loop repeatedly checked and dequeued items. 
   - Added yield points every 100 dequeues in both outer budget-window cleanup loops
   - Replaced tight `while (queue.Count > maxCount && queue.TryDequeue(...))` spin with dequeue counter and conditional yield
   - Eliminates CPU spin-lock while maintaining response budget enforcement and rate-limiting guarantees
@@ -652,7 +658,7 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
 ### Testing
 - **Build:** 0 Warnings, 0 Errors
 - **Verification:** Code compiles cleanly; AdvancedResponseEngine behavior unchanged (no test modifications required)
-- **CPU Impact:** Eliminates 10–30% spin-wait overhead during high-volume detection periods
+- **CPU Impact:** Eliminates 10â€“30% spin-wait overhead during high-volume detection periods
 
 ### Notes
 - Response budgets (MaxKillsPerMinute, MaxNetworkIsolatesPerMinute) remain enforced with identical rate-limiting semantics
@@ -680,7 +686,7 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
 
 ### Testing
 - **Build:** 0 Warnings, 0 Errors
-- **Test Suite:** 3,485 tests passed (including Tier2 contract test `HandleAsync_Tier2WithActiveResponse_WritesNoAuditEntry_LogOnlyContract` ✓)
+- **Test Suite:** 3,485 tests passed (including Tier2 contract test `HandleAsync_Tier2WithActiveResponse_WritesNoAuditEntry_LogOnlyContract` âœ“)
 - **Critical Tests:**
   - Tier2 LogOnly contract verified: Tier2 detections with ActiveResponse=true still produce LogOnly (0 destructive actions)
   - All 18 PPID spoofing tests pass
@@ -697,8 +703,8 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
 
 ### Fixed
 - **FileVerdictScanner CPU spike from restart loop**: Repeated watcher coverage losses triggered back-to-back full volume walks of `C:\`, pinning the service CPU at ~90% and inflating RAM to ~1.4 GB with 556 threads. Root cause: `ExecuteAsync` caught `WatcherCoverageLostException` and always restarted after a flat 5-second delay, forcing a fresh `WalkDrivesAsync` on every iteration regardless of how quickly the previous run failed.
-  - Added exponential back-off to coverage rebuild delays: 5 s → 10 s → 20 s → … capped at 10 minutes.
-  - The delay counter resets to 5 s after a coverage run that lasted ≥ 10 minutes, so brief transient overflows remain fast to recover while a persistent fault storm no longer hammers the drive.
+  - Added exponential back-off to coverage rebuild delays: 5 s â†’ 10 s â†’ 20 s â†’ â€¦ capped at 10 minutes.
+  - The delay counter resets to 5 s after a coverage run that lasted â‰¥ 10 minutes, so brief transient overflows remain fast to recover while a persistent fault storm no longer hammers the drive.
   - Reconciliation walks still run after every rebuild; no missed-event coverage is sacrificed.
   - `CoverageRestartDelay` is an `internal static` method, directly unit-testable.
 
@@ -851,7 +857,7 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
 ### Changed
 - Integrate useful NanoAV scanning, online hash reputation and previously unregistered socket-shell coverage into Gnyida policy; retire the old autonomous runtime while preserving source and recovery data. Never import its poisoned unsigned-file verdict cache.
 - Remove blanket outbound game/client port blocks while retaining SMB/NetBIOS restrictions; preserve administrator legacy IPsec policies instead of deleting by GSecurity name.
-- Restore the owner’s inbound-only network intent: Service/Guard and Agent inbound image rules, outbound self-block retirement in local and local-GPO stores, full-filter approval identity and visible effective-policy conflicts.
+- Restore the ownerâ€™s inbound-only network intent: Service/Guard and Agent inbound image rules, outbound self-block retirement in local and local-GPO stores, full-filter approval identity and visible effective-policy conflicts.
 - Add high-priority overlay review, separate Tier2 privacy context and strict same-lifetime privacy/terminal correlation. Ordinary streaming, graphics and mic/webcam records cannot authorize kills.
 - Reconcile previously approved DNS profiles with original rollback preserved; monitor real IPsec, connection-security, DNS and route policy integrity. Arbitrary route/IPsec changes are not rewritten without an approved target.
 
@@ -938,7 +944,7 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
 - Include ready removable volumes alongside fixed secondary drives in file watching and initial scanning. Reconcile volume attachment/removal within the scanner, releasing old watchers and restarting the lazy walk without consuming monitor failure-restart attempts. Existing file exclusions, scan budgets and observe-only file-verdict policy remain in force.
 
 ### Scope and validation
-- Keep NanoAV source and its response rules unchanged. No Ren'Py-specific blocklist or unidentified “Ome-Relay” signature is introduced; neither forum post supplied a sample or detection name. See [installer and relay coverage](INSTALLER_RELAY_COVERAGE.md).
+- Keep NanoAV source and its response rules unchanged. No Ren'Py-specific blocklist or unidentified â€œOme-Relayâ€ signature is introduced; neither forum post supplied a sample or detection name. See [installer and relay coverage](INSTALLER_RELAY_COVERAGE.md).
 - Release product projects and shipping tests cross-build with 0 warnings and 0 errors. The optional Windows Desktop ML trainer was not validated on Linux. The expanded selected portable regression suite passed 255 cases; five Windows-only fixtures were skipped. All 26 dashboard checks pass. The Windows ACL-dependent response test and native Framework runner remain unrun here. NanoAV supplied-source verification passes.
 - Tests use inert telemetry and check reverse-shell dispatch authorization, credential-chain corroboration, ordinary networking, legitimate game launches, unrelated streams, stale/reused identities and local-volume selection. Add native readonly-header/RX memory and clean Qt policy fixtures, plus fake-handle victim containment/parent-preservation tests. A dedicated Windows CI job now requires all five endpoint fixtures to execute and pass without skips. Native Windows installer, ETW attribution, removable-drive lifecycle and actual containment checks remain required; portable tests do not establish coverage against either forum sample.
 
@@ -1105,11 +1111,11 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
 
 ## [3.2.7] - 2026-10-18
 ### Fixed
-- **Service crashing immediately on startup** — `UnhandledException` handler was registered after `HardeningModule.ApplyOrFail()` and `CreateHostBuilder().Build()`, so any exception in those calls left no crash trace. Handler now registered first; trace points added at each startup step to `startup_trace.log`.
-- **Agent not starting / tray icon missing** — two root causes:
-  1. `AgentWatchdog.VerifyAgentBinaryIntegrity` refused to launch unsigned binaries in Release builds (`#if DEBUG`-only allowance). Unsigned co-installed pairs (same directory, write-time delta ≤ 5 min) are now permitted; post-install Agent-only replacement is still blocked.
-  2. `AgentWatchdog.IsAgentRunning` used `Process.MainModule?.FileName` which requires `PROCESS_VM_READ` — denied from SYSTEM for cross-session user processes. Replaced with `QueryFullProcessImageName` (`PROCESS_QUERY_LIMITED_INFORMATION`), always accessible from SYSTEM.
-- **WebView2 JIT crash taking down the tray icon** — all `Microsoft.Web.WebView2.*` references moved into a new `WebView2Host` isolation class. A missing WebView2 assembly now degrades cleanly to the IE11 `WebBrowser` fallback without crashing the STA thread.
+- **Service crashing immediately on startup** â€” `UnhandledException` handler was registered after `HardeningModule.ApplyOrFail()` and `CreateHostBuilder().Build()`, so any exception in those calls left no crash trace. Handler now registered first; trace points added at each startup step to `startup_trace.log`.
+- **Agent not starting / tray icon missing** â€” two root causes:
+  1. `AgentWatchdog.VerifyAgentBinaryIntegrity` refused to launch unsigned binaries in Release builds (`#if DEBUG`-only allowance). Unsigned co-installed pairs (same directory, write-time delta â‰¤ 5 min) are now permitted; post-install Agent-only replacement is still blocked.
+  2. `AgentWatchdog.IsAgentRunning` used `Process.MainModule?.FileName` which requires `PROCESS_VM_READ` â€” denied from SYSTEM for cross-session user processes. Replaced with `QueryFullProcessImageName` (`PROCESS_QUERY_LIMITED_INFORMATION`), always accessible from SYSTEM.
+- **WebView2 JIT crash taking down the tray icon** â€” all `Microsoft.Web.WebView2.*` references moved into a new `WebView2Host` isolation class. A missing WebView2 assembly now degrades cleanly to the IE11 `WebBrowser` fallback without crashing the STA thread.
 - Agent self-restart (`TryImmediateRestart`, `ScheduleDelayedRelaunch`) switched to `UseShellExecute = true` so the relaunched process inherits the correct desktop/window-station.
 ### Validation
 - Build 0W/0E. Tray appears on first install and on watchdog relaunch for both signed and unsigned builds.
@@ -1118,7 +1124,7 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
 ### Fixed
 - Probed Edge WebView2 Runtime availability upfront via non-throwing `CoreWebView2Environment.GetAvailableBrowserVersionString()` prior to control construction or initialization.
 - Gracefully degrades directly to the legacy IE11 `WebBrowser` control when the WebView2 Runtime is not installed, eliminating unobserved task exception spam (`Couldn't find a compatible Webview2 Runtime installation`) in `agent_crash.log`.
-- Explicitly reports WebView2 unavailability to `%ProgramData%\Gnyida\agent_runtime.log` and marks the dashboard window title with `(legacy browser — WebView2 unavailable)`.
+- Explicitly reports WebView2 unavailability to `%ProgramData%\Gnyida\agent_runtime.log` and marks the dashboard window title with `(legacy browser â€” WebView2 unavailable)`.
 ### Validation
 - Clean build (0 warnings, 0 errors) and full test suite passing (2,902 tests passed, 1 skipped).
 
@@ -1219,8 +1225,8 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
 ### Fixed
 - **`FileVerdictScanner` self-scanning loop (primary RAM cause).**
   `FileVerdictScanner` watched every fixed drive recursively with no exclusion for
-  Gnyida's own directories. Files written by the service — `events.jsonl`,
-  `audit-*.jsonl`, `scan_index.dat`, ADS verdict tags, and the install-dir binaries —
+  Gnyida's own directories. Files written by the service â€” `events.jsonl`,
+  `audit-*.jsonl`, `scan_index.dat`, ADS verdict tags, and the install-dir binaries â€”
   were picked up by the drive-root `FileSystemWatcher` and queued for scanning, creating
   a feedback loop. Added `IsGnyidaOwnPath()` which excludes `%ProgramData%\Gnyida\`
   and the install directory (resolved from `AppContext.BaseDirectory` at startup, not a
@@ -1229,8 +1235,8 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
 
 - **Unbounded `Task.Run` task proliferation in `FileVerdictScanner`.**
   Each scannable file creation spawned an untracked `Task.Run` with no concurrency cap.
-  During busy installs or archive extractions, hundreds or thousands of tasks piled up —
-  each holding async state and sitting in 500 ms–2 s retry-delay loops. Added
+  During busy installs or archive extractions, hundreds or thousands of tasks piled up â€”
+  each holding async state and sitting in 500 msâ€“2 s retry-delay loops. Added
   `_scanTaskThrottle` (`SemaphoreSlim(32, 32)`): a slot must be acquired before the task
   is created; if all 32 slots are busy the event is dropped (the background walk catches
   it on its next pass). The semaphore is disposed alongside `_apiThrottle`.
@@ -1242,19 +1248,19 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
   (full path strings + metadata), contributing hundreds of MB to the service's working
   set. Added `MaxEntries = 150 000` cap with `EvictBatch()`: when the cap is hit,
   ~10 % of entries (15 000) are shed. Evicted paths are simply re-scanned on the next
-  walk — fail-open, no security regression.
+  walk â€” fail-open, no security regression.
 
 ## [3.2.0] - 2026-10-16
 ### Added
-- **`IncidentJournal` — durable write-ahead journal for incident state transitions.**
+- **`IncidentJournal` â€” durable write-ahead journal for incident state transitions.**
   `BehavioralCorrelationEngine` and `WeightedCorrelationEngine` previously held all
   in-progress chain state in memory; a service crash mid-confirmation silently lost
   the chain with no record that a kill was pending. `IncidentJournal` writes each
   state transition atomically to `%ProgramData%\Gnyida\Incidents\incident-<id>.json`
-  (temp-write + `File.Replace`, flushed to disk). States: `Seeding → Confirming →
+  (temp-write + `File.Replace`, flushed to disk). States: `Seeding â†’ Confirming â†’
   Sealed(Executed|Abandoned|Interrupted)`. On service restart, `RecoverOpenJournals()`
   finds any unsealed journal and emits a `Tier2/LogOnly` `"Incident: Interrupted Chain
-  Recovered"` detection per interrupted incident — the operator sees that the service
+  Recovered"` detection per interrupted incident â€” the operator sees that the service
   died mid-chain. Sealed journals are included in evidence packs. `JournalState` is a
   distinct type from `IncidentManager.IncidentState` (Open/Active/Responded/Closed).
   No new kill authority; recovery is observe-only.
@@ -1266,10 +1272,10 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
   `LatencyP99Ms`). `OpsMetricsPublisher` includes all sensor budgets in `ops_metrics.json`
   under `SensorBudgets`. This makes the QUALITY_REVIEW "performance and resource budgets"
   dimension measurable: the dashboard now shows which sensor is contributing the most
-  telemetry volume and at what latency. No thresholds yet — measure first, gate later.
+  telemetry volume and at what latency. No thresholds yet â€” measure first, gate later.
 
 - **Mono-category boost in `WeightedCorrelationEngine`.**
-  When a single weight category fires ≥3 times within the correlation window with no other
+  When a single weight category fires â‰¥3 times within the correlation window with no other
   category contributing, the effective composite threshold is raised by 20% (ceiling) for
   that PID. This reduces false-positive composites from a single noisy sensor flood. The
   boost is additive only (never lowers the threshold), never affects kill authority directly
@@ -1279,7 +1285,7 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
 
 ### Tests
 - `WeightedCorrelationMonoCategoryBoostTests` (3 new tests): boost flag is set when a single
-  category fires ≥3 times; single-category flood does not emit a composite; two-category
+  category fires â‰¥3 times; single-category flood does not emit a composite; two-category
   signals still emit composites and boost is not applied.
 - All 2757 existing tests remain green. Build 0W/0E.
 
@@ -1287,12 +1293,12 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
 ### Added
 - **`GnyidaAutoRotate` standalone tool** (`tools/Gnyida.AutoRotate/`). Keeps a local
   Windows account password unknown to any human while maintaining passwordless autologon.
-  Fully decoupled from the EDR — no `ProjectReference` in either direction, no DI wiring.
+  Fully decoupled from the EDR â€” no `ProjectReference` in either direction, no DI wiring.
   - `--install` (admin): registers two SYSTEM scheduled tasks (`GnyidaAutoRotateStartup`
     on boot, `GnyidaAutoRotate` every 10 minutes), enables autologon for the active
     console session account, sets `ConsentPromptBehaviorAdmin=5`.
   - `--rotate` (SYSTEM): determines the active account via `WTSQuerySessionInformation`,
-    generates a ≥20-char cryptographically random password (`RandomNumberGenerator`, never
+    generates a â‰¥20-char cryptographically random password (`RandomNumberGenerator`, never
     `System.Random`), sets it via `NetUserSetInfo` level 1003 (never `net user`), stores it
     as the LSA private secret `DefaultPassword` via `LsaStorePrivateData` (never the
     cleartext registry value). Password is never logged.
@@ -1320,7 +1326,7 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
 - **Aggressive unsigned-module sweep expanded to all loadable-module extensions.**
   `AggressiveUnsignedDllSweepMonitor` previously only swept `.dll`/`.winmd`. Now covers
   all extensions in `ModuleIdentity.ModuleExtensions` (`.dll`, `.winmd`, `.ocx`, `.cpl`,
-  `.ax`, `.node`, `.drv`, `.acm`, `.tsp`, `.mui`, `.efi`) with hardened removal — hostile
+  `.ax`, `.node`, `.drv`, `.acm`, `.tsp`, `.mui`, `.efi`) with hardened removal â€” hostile
   modules locked by a live process are killed and ownership seized before deletion.
 - **`EnableAggressiveUnsignedDllSweep` defaults `true`.** Compiled-only; disk JSON and
   `config.enc` cannot disarm it.
@@ -1339,7 +1345,7 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
   `TelemetryQueue` eviction, `RestoreTransaction` journal states.
 - `AuditLedgerIntegrationTests` (new): `EvidenceLedger` append/verify, trusted checkpoint
   anchoring, truncation detection, 20 MB cap.
-- `worker/tests/evidence.test.mjs` (new): 8 regression tests for `POST /report/evidence` —
+- `worker/tests/evidence.test.mjs` (new): 8 regression tests for `POST /report/evidence` â€”
   valid anchor storage, missing fields, oversized body (413), missing KV store (503), invalid
   ledger checkpoint format.
 
@@ -1385,7 +1391,7 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
 ## [3.1.6] - 2026-10-15
 ### Changed
 - Removed `Rules.DefenseTamper.cs` stub (tombstone comment file left over from v3.1.5 decision to drop the anti-tamper rule). No functional change.
-- Version stamp 3.1.5 → 3.1.6.
+- Version stamp 3.1.5 â†’ 3.1.6.
 
 ### Fixed
 - **Ransomware detections were silently demoted to Tier2 (LogOnly).** `RansomwareDetectionRule`
@@ -1410,14 +1416,14 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
   - ~60 named ransomware file extensions (`.lockbit`, `.ryuk`, `.hive`, `.blackcat`, `.clop`,
     `.revil`, `.conti`, `.maze`, `.wannacry`, `.darkside`, `.egregor`, `.phobos`, `.stop`, etc.)
     plus generic locker suffixes.
-  - Ransom note creation detection (README, DECRYPT, HOW_TO_DECRYPT, HOW_TO_RESTORE, … prefixes).
+  - Ransom note creation detection (README, DECRYPT, HOW_TO_DECRYPT, HOW_TO_RESTORE, â€¦ prefixes).
 
 - **Raw disk access detections were silently demoted to Tier2 (LogOnly).** `RawDiskAccessMonitor`
   emitted unsigned PhysicalDrive handle holders with `Tier1Behavioral / KillProcessTree` but
-  `SignalType = SuspiciousProcess` — which is not in `KillGradeTerminalFamilies`. `ApplyTierLaw`
+  `SignalType = SuspiciousProcess` â€” which is not in `KillGradeTerminalFamilies`. `ApplyTierLaw`
   demoted the event to `Tier2 / LogOnly`, letting a wiper process (HermeticWiper, CaddyWiper,
   WhisperGate) continue overwriting MBR/sectors. Fixed by declaring
-  `Family = TerminalFamily.RawDiskAccess` on kill-grade events (confidence ≥ 0.85), making
+  `Family = TerminalFamily.RawDiskAccess` on kill-grade events (confidence â‰¥ 0.85), making
   `ClassifyTerminalFamily` authoritative without substring scanning. Volume-root-only handles
   (trusted backup tools, signed binaries) remain Tier2 / LogOnly unchanged.
   Added `"RawDiskAccess"` entry to `TerminalOutcomes` for composite/rule-name path consistency.
@@ -1426,7 +1432,7 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
 - `TerminalFamily.cs`: added `Ransomware` and `RawDiskAccess` families; both are `KillGrade`.
 - `ResponsePolicy.cs`: added `Ransomware` and `RawDiskAccess` `TerminalOutcomes` blocks;
   wired `SignalType.Ransomware` in `ClassifyTerminalOutcome` switch.
-- Version stamp 3.1.4 → 3.1.5.
+- Version stamp 3.1.4 â†’ 3.1.5.
 
 ### Fixed
 - **`forum.hr` remained blocked on existing installs after v3.1.3.** The v3.1.3 change only
@@ -1455,7 +1461,7 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
   Microsoft Store CDN, Authenticode time-stamping, and Windows component signing.
   `RootStoreGuard`'s autonomous startup sweep found them present in the trusted store and, because
   the explicit distrust-list path bypasses `CertSuspicionAnalyzer`'s safety floor, moved all three
-  to the `Disallowed` store — causing every TLS connection chaining to those roots (including Store
+  to the `Disallowed` store â€” causing every TLS connection chaining to those roots (including Store
   downloads) to fail immediately. They have been removed from `CertDistrustList`. A one-time repair
   script (`installer/repair-certs.ps1`) restores them from the Windows CTL and clears the
   `Disallowed` entries; run it once from an elevated prompt if Store downloads are still broken.
@@ -1475,11 +1481,11 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
 ### Added
 - **Three new reverse shell detection layers closing previously identified coverage gaps.**
 
-  - **`NetworkFacingParentShellRule`** (`Rules.ReverseShell.cs`). Detects a shell or LOLBin (`cmd`, `powershell`, `pwsh`, `bash`, `mshta`, `wscript`, `cscript`, `rundll32`, `certutil`, `bitsadmin`, `forfiles`, …) spawned by any network-facing server process (IIS `w3wp`, Apache `httpd`, `nginx`, Tomcat/JBoss `java`/`javaw`, Node, PHP, Python/gunicorn, Ruby, MSSQL `sqlservr`, MySQL `mysqld`, Postgres, MongoDB, Jenkins, Redis, mail daemons). These processes have no legitimate reason to spawn interactive shells; a child shell is the textbook signal for exploit-driven command execution (e.g. web shell upload, SQL injection RCE, deserialization). Fires `Tier1Behavioral`, `SignalType.ReverseShell`, `Family = TerminalFamily.ReverseShell`, `KillProcessTree`; confidence 0.82 without payload markers in cmdline, 0.95 with download/encode/hidden-window markers. Registered as single-signal attack-class terminal in `ResponsePolicy.IsAttackClassTerminal`.
+  - **`NetworkFacingParentShellRule`** (`Rules.ReverseShell.cs`). Detects a shell or LOLBin (`cmd`, `powershell`, `pwsh`, `bash`, `mshta`, `wscript`, `cscript`, `rundll32`, `certutil`, `bitsadmin`, `forfiles`, â€¦) spawned by any network-facing server process (IIS `w3wp`, Apache `httpd`, `nginx`, Tomcat/JBoss `java`/`javaw`, Node, PHP, Python/gunicorn, Ruby, MSSQL `sqlservr`, MySQL `mysqld`, Postgres, MongoDB, Jenkins, Redis, mail daemons). These processes have no legitimate reason to spawn interactive shells; a child shell is the textbook signal for exploit-driven command execution (e.g. web shell upload, SQL injection RCE, deserialization). Fires `Tier1Behavioral`, `SignalType.ReverseShell`, `Family = TerminalFamily.ReverseShell`, `KillProcessTree`; confidence 0.82 without payload markers in cmdline, 0.95 with download/encode/hidden-window markers. Registered as single-signal attack-class terminal in `ResponsePolicy.IsAttackClassTerminal`.
 
   - **`RawSocketRedirectRule`** (`Rules.ReverseShell.cs`). Detects frameworkless reverse shells that bypass every named-pipe and port-based heuristic by routing a shell's stdin/stdout directly over a TCP socket. Five concrete patterns are covered: (1) Bash `/dev/tcp/` or `/dev/udp/` redirects; (2) Netcat/ncat `-e`/`--exec` (exec flag pipes a process over the socket); (3) ncat `-c` with a shell name; (4) Socat `exec:`/`system:` over TCP or OpenSSL; (5) PowerShell raw `TcpClient` + `StreamReader`/`StreamWriter`/`GetStream` cradle. Fires `Tier1Behavioral`, `SignalType.ReverseShell`, `Family = TerminalFamily.ReverseShell`, `KillProcessTree`, confidence 0.90. Also registered as single-signal attack-class terminal.
 
-  - **Context-aware elevation in `NetworkMonitor` check A** (`NetworkMonitor.cs`). The existing "shell outbound to non-standard port" check previously emitted a `WeakObserveSeed = true` / `LogOnly` seed for every shell regardless of context. It now resolves the shell's parent via `ProcessAncestryCache`: if the parent is a network-facing service (same set as `NetworkFacingParentShellRule`), the signal is elevated to `Tier1Behavioral / KillProcessTree / SignalType.ReverseShell / Family = TerminalFamily.ReverseShell` (confidence 0.88) — providing kill-grade network-layer confirmation when the process-creation rule fires. If the parent is not a server process, the original conservative `LogOnly` observe seed is preserved unchanged.
+  - **Context-aware elevation in `NetworkMonitor` check A** (`NetworkMonitor.cs`). The existing "shell outbound to non-standard port" check previously emitted a `WeakObserveSeed = true` / `LogOnly` seed for every shell regardless of context. It now resolves the shell's parent via `ProcessAncestryCache`: if the parent is a network-facing service (same set as `NetworkFacingParentShellRule`), the signal is elevated to `Tier1Behavioral / KillProcessTree / SignalType.ReverseShell / Family = TerminalFamily.ReverseShell` (confidence 0.88) â€” providing kill-grade network-layer confirmation when the process-creation rule fires. If the parent is not a server process, the original conservative `LogOnly` observe seed is preserved unchanged.
 
 ### Changed
 - `ResponsePolicy.IsAttackClassTerminal` extended with two new single-signal kill entries: `"Reverse Shell: Network-Facing Parent Spawned Shell"` and `"Reverse Shell: Raw Socket I/O Redirect"`.
@@ -1497,7 +1503,7 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
 ### Added
 - **Branch-coverage tests for four security-critical Core classes (test-only; no behavior change).** Targeted the lowest-coverage, highest-risk-per-untested-branch classes identified from the measured cobertura baseline and raised each materially:
   - **`QuarantineManager`** (18.8% line / 9.2% branch -> 44.3% / 50.0%). 15 new tests exercise the destructive quarantine/restore path that was effectively untested: full quarantine->restore round-trip recovers exact original bytes; the stored blob carries the `SENQ` vault magic and the plaintext marker is provably absent (DPAPI actually encrypts); the `MaxQuarantineFileBytes` cap refuses oversized files and leaves them on disk; a clean in-place delete does not set `WasLastQuarantineDeferred`; and every `RestoreAsync` guard throws as designed (blob outside the quarantine dir, `..` traversal destination, OS-critical destination, missing blob). Metadata parsing and `ListQuarantined` sidecar-skipping are covered. An anti-evasion invariant is now pinned both ways: an installer name in a trusted `\Downloads\` path is spared, but the same name in an arbitrary temp dir is still quarantined (name alone never self-authorizes, per `constraints.md`).
-  - **`InstallerHeuristics`** (-> 97.8% line / 93.0% branch). Added tests for the four previously-untested public allow-gates — `IsDirectXOrRuntimeRedist`, `IsPortableDownloadOrArchiveTool`, `IsOfflineImageWorkPath`, `IsBenignPortableWorkContext` — covering both the allow side and the anti-evasion deny side (e.g. a non-tool binary inside a folder named `uups` gets no blanket bypass).
+  - **`InstallerHeuristics`** (-> 97.8% line / 93.0% branch). Added tests for the four previously-untested public allow-gates â€” `IsDirectXOrRuntimeRedist`, `IsPortableDownloadOrArchiveTool`, `IsOfflineImageWorkPath`, `IsBenignPortableWorkContext` â€” covering both the allow side and the anti-evasion deny side (e.g. a non-tool binary inside a folder named `uups` gets no blanket bypass).
   - **`RulePackLoader` / `FragmentCorrelationRule`** (loader -> 51.6% line; rule -> 92.3% line / 77.8% branch). New fail-closed signature tests prove rejection of legacy HMAC packs, missing/invalid-base64/well-formed-but-untrusted RSA signatures, empty packs, and nonexistent files. The pure composite-correlation logic is covered: all-fragments-present fires `Tier1Behavioral` + `QuarantineAndKill` with `ChainConfirmed`, a missing fragment or below-floor signal count does not fire, matching is case-insensitive, and confidence is clamped into the `[0.85, 0.97]` band.
   - **`IsoOriginResolver`** (-> 40.3% line / 45.0% branch). Covered the deterministic fail-closed paths of this read-only resolver: null/empty/garbage image paths and system-drive paths are not treated as mounted ISOs, invalid drive letters yield empty/null, system PIDs (<=4) resolve to null, and every well-formed drive-letter spelling returns safely without throwing.
 - Net result: full suite **2696 -> 2784 tests, all green**; `Gnyida.Core` coverage **39.69% -> 40.05% line, 37.53% -> 37.85% branch**. Build remains 0W/0E. No production code changed - this release only adds regression protection to existing behavior.
@@ -1512,7 +1518,7 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
 
 ## [3.0.6] - 2026-10-11
 ### Added
-- **Agent dashboard now runs on Edge/Chromium (WebView2) with graceful fallback.** `AgentDashboardForm` prefers the `Microsoft.Web.WebView2` control (modern CSS grid/flexbox/JS, no IE11 quirks) instead of the legacy WinForms `WebBrowser` with its `FEATURE_BROWSER_EMULATION` IE11 shim. WebView2 is initialized without `await` on the Agent STA thread (NFR-6) via the `CoreWebView2InitializationCompleted` event; the per-user browser profile lives under `%LocalAppData%\Gnyida\WebView2` (the install dir may be read-only for the interactive user). The embedded host is locked down: DevTools off, default context menus off, accelerator keys off, `NewWindowRequested` suppressed. **Graceful degradation (NFR-2):** if the Edge WebView2 Runtime is missing, the managed assemblies can't construct the control, or init otherwise fails, the form falls back to the legacy `WebBrowser` so Settings always renders instead of crashing. The installer publishes the Agent for the `win-x64` RID (framework-dependent) so the correct-bitness `WebView2Loader.dll` (verified x64, `Machine=0x8664`) lands at the publish root — a no-RID publish dropped the x86 loader and WebView2 would have silently fallen back forever.
+- **Agent dashboard now runs on Edge/Chromium (WebView2) with graceful fallback.** `AgentDashboardForm` prefers the `Microsoft.Web.WebView2` control (modern CSS grid/flexbox/JS, no IE11 quirks) instead of the legacy WinForms `WebBrowser` with its `FEATURE_BROWSER_EMULATION` IE11 shim. WebView2 is initialized without `await` on the Agent STA thread (NFR-6) via the `CoreWebView2InitializationCompleted` event; the per-user browser profile lives under `%LocalAppData%\Gnyida\WebView2` (the install dir may be read-only for the interactive user). The embedded host is locked down: DevTools off, default context menus off, accelerator keys off, `NewWindowRequested` suppressed. **Graceful degradation (NFR-2):** if the Edge WebView2 Runtime is missing, the managed assemblies can't construct the control, or init otherwise fails, the form falls back to the legacy `WebBrowser` so Settings always renders instead of crashing. The installer publishes the Agent for the `win-x64` RID (framework-dependent) so the correct-bitness `WebView2Loader.dll` (verified x64, `Machine=0x8664`) lands at the publish root â€” a no-RID publish dropped the x86 loader and WebView2 would have silently fallen back forever.
 - **Code-coverage instrumentation (`coverlet.msbuild`) + `coverage.ps1` + CI step.** The test project gains `coverlet.msbuild` (MSBuild integration, since the VSTest `--collect` collector does not support .NET Framework targets) with cobertura output and sensible include/exclude defaults (`[Gnyida.Core]*`, generated/compiler code excluded). A new root `coverage.ps1` runs the suite instrumented and prints the line/branch summary (baseline ~39.7% line / 37.5% branch on `Gnyida.Core`), and the `Build & Test` workflow gains a `Coverage` step that uploads the cobertura report as a CI artifact so regressions are visible. Not threshold-gated yet; the number is now measurable and repeatable. Coverage artifacts write under the already-gitignored `TestResults/`.
 
 ### Changed
@@ -1520,46 +1526,46 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
 
 ## [3.0.5] - 2026-10-11
 ### Fixed
-- **Kill-grade composites no longer collapse to `Unknown` in `ScoringEngine.CategorizeDetection`.** The fallback string matcher had no branch for several multi-signal terminal composites, so `Fileless Attack Chain`, `In-Memory Implant Active`, `Dropped Payload Active` (and the `Local Payload: Staged Module + ...` / `Dormant Payload` seeds) and the lateral-movement composites (`Token Theft + Lateral Movement`) all resolved to `DetectionCategory.Unknown`. Because `ScoringEngine` keys corroboration on distinct categories, every one of these composites landing in the same `Unknown` bucket **undercounted** `GetCorroborationCount` and could suppress `ProcessProfile.IsMultiCategoryAttack` (which needs >= 3 distinct categories) — weakening the very multi-signal diversity signal the composites are meant to represent. It also left the `DetectionCategory.FilelessAttack` enum value (and its `Memory` weight bucket in `WeightedCorrelationEngine.MapWeightCategory`) **unreachable/dead** — no input ever produced it. Added explicit, order-safe branches so fileless/in-memory/payload composites resolve to `FilelessAttack` and lateral composites to `LateralMovement`. No change to kill authority, Tier contracts, or the attribute-registry preferred path; this only corrects the category of names that previously had none. Covered by new tests in `IntegrationPipelineTests` (category resolution) and `WeightedCorrelationEngineTests.MapWeightCategory_FilelessComposites_MapToMemoryBucket` (weight bucket: these composites now contribute the `Memory` weight of 40 instead of the `Generic` 10 they got via `Unknown`). Full suite green (2696 tests), Core 0W/0E.
+- **Kill-grade composites no longer collapse to `Unknown` in `ScoringEngine.CategorizeDetection`.** The fallback string matcher had no branch for several multi-signal terminal composites, so `Fileless Attack Chain`, `In-Memory Implant Active`, `Dropped Payload Active` (and the `Local Payload: Staged Module + ...` / `Dormant Payload` seeds) and the lateral-movement composites (`Token Theft + Lateral Movement`) all resolved to `DetectionCategory.Unknown`. Because `ScoringEngine` keys corroboration on distinct categories, every one of these composites landing in the same `Unknown` bucket **undercounted** `GetCorroborationCount` and could suppress `ProcessProfile.IsMultiCategoryAttack` (which needs >= 3 distinct categories) â€” weakening the very multi-signal diversity signal the composites are meant to represent. It also left the `DetectionCategory.FilelessAttack` enum value (and its `Memory` weight bucket in `WeightedCorrelationEngine.MapWeightCategory`) **unreachable/dead** â€” no input ever produced it. Added explicit, order-safe branches so fileless/in-memory/payload composites resolve to `FilelessAttack` and lateral composites to `LateralMovement`. No change to kill authority, Tier contracts, or the attribute-registry preferred path; this only corrects the category of names that previously had none. Covered by new tests in `IntegrationPipelineTests` (category resolution) and `WeightedCorrelationEngineTests.MapWeightCategory_FilelessComposites_MapToMemoryBucket` (weight bucket: these composites now contribute the `Memory` weight of 40 instead of the `Generic` 10 they got via `Unknown`). Full suite green (2696 tests), Core 0W/0E.
 
-- **Kill-grade composites no longer emit an empty `AttackTechniques` field.** `BehavioralCorrelationEngine.EmitCompositeAsync` built every composite `DetectionEvent` with no `SignalType` (defaulting to `Generic`). `AttackTechniqueMap.Enrich` resolves ATT&CK IDs from the rule *name* and only falls back to a `SignalType`-based technique when `SignalType != Generic` — so any composite whose **name matched no ATT&CK fragment** (`Fileless Attack Chain`, `In-Memory Implant Active`, `Dropped Payload Active`, `Spoofed Process Phoning Home`, the `Local Payload: Staged Module + …` chain) emitted with an **empty** `AttackTechniques`, weakening the FR-8 explainability and FR-12 evidence-pack contract. Added `ClassifyCompositeSignal` (name -> representative terminal `SignalType`) and set it on each composite, so the signal fallback now populates techniques for these cases. Metadata-only: response authority is driven by the `ChainConfirmed`/`Composite`/`QuarantineAndKill` fields, not `SignalType`; `ResponsePolicy.ClassifyTerminalOutcome` runs its benign-noise/weak-seed demotions before the `SignalType` switch, so a composite only resolves to the terminal family it already represented (one step sooner) — no change to kill scope. Covered by new theory tests in `WeightedCorrelationEngineTests`.
+- **Kill-grade composites no longer emit an empty `AttackTechniques` field.** `BehavioralCorrelationEngine.EmitCompositeAsync` built every composite `DetectionEvent` with no `SignalType` (defaulting to `Generic`). `AttackTechniqueMap.Enrich` resolves ATT&CK IDs from the rule *name* and only falls back to a `SignalType`-based technique when `SignalType != Generic` â€” so any composite whose **name matched no ATT&CK fragment** (`Fileless Attack Chain`, `In-Memory Implant Active`, `Dropped Payload Active`, `Spoofed Process Phoning Home`, the `Local Payload: Staged Module + â€¦` chain) emitted with an **empty** `AttackTechniques`, weakening the FR-8 explainability and FR-12 evidence-pack contract. Added `ClassifyCompositeSignal` (name -> representative terminal `SignalType`) and set it on each composite, so the signal fallback now populates techniques for these cases. Metadata-only: response authority is driven by the `ChainConfirmed`/`Composite`/`QuarantineAndKill` fields, not `SignalType`; `ResponsePolicy.ClassifyTerminalOutcome` runs its benign-noise/weak-seed demotions before the `SignalType` switch, so a composite only resolves to the terminal family it already represented (one step sooner) â€” no change to kill scope. Covered by new theory tests in `WeightedCorrelationEngineTests`.
 
 ### Changed
 - Version stamp 3.0.4 -> 3.0.5.
 
 ## [3.0.4] - 2026-10-10
 ### Added
-- **Autonomous suspicious-root guard (`RootStoreGuard`).** A new SYSTEM-session continuous monitor (SystemIntegrity group; startup sweep + 90s poll) that detects, removes, blocks, and cleans up after planted/distrusted root certificates **without waiting for a manual scan**. Detection uses a signal reverse-engineered from how Zemana AntiLogger flags "Suspicious Root CA" and verified against a live Windows root store: a root is suspicious when it carries **neither** authoritative, non-attacker-controllable OS stamp — **not** a member of the downloaded Microsoft AuthRoot CTL (`crypt32` prop 98) **and not** a Microsoft root-program policy root (prop 105, OID `1.3.6.1.4.1.311.60.3.2`) — i.e. it sits in a trusted store but nothing the OS trusted-root program vouches for anchors it. For each hit the guard (1) removes it from every trusted store and pins it to Disallowed via `CertRemediator`, and (2) quarantines files whose Authenticode chain roots at the removed cert (`CertSuspicionAnalyzer`, `GetSigningRootThumbprint`). This generalizes beyond any fixed list, so future MITM/planted roots are caught automatically.
-- **Hard safety floor against self-bricking.** Autonomous removal can **never** touch a root the OS vouches for: `CertSuspicionAnalyzer.IsSuspicious` requires the absence of BOTH stamps, and `CertRemediator.DistrustSuspiciousRoot` re-verifies the verdict against the **live, store-connected** cert context (the CTL stamps only exist there — a detached DER copy loses them) before acting. Verified on a live machine: the rule flags only orphaned/legacy roots and leaves all load-bearing OS roots (Microsoft Root CA 2010/2011) and every public CA (DigiCert, GlobalSign, ISRG, …) untouched. Quarantine is WRP-safe (never deletes under System32 / WinSxS / servicing) and blast-radius-capped. The whole autonomous path is gated on `ActiveResponse` (`ResponsePolicy.MayPerformInlineHostMutation`) and recorded as a Tier1 response; detection-only (ActiveResponse off) still surfaces the finding.
-- **Thumbprint-keyed certificate distrust list + remediation (`CertDistrustList`, `CertRemediator`).** The explicit blocklist seed — StartCom (globally distrusted since the 2016–2017 WoSign scandal, thumbprint `3E2BF7F2031B96F38CE6C4D8A85D3E2D58476A0F` read from the live store) plus the three Microsoft roots (`Time Stamp Root CA 2014`, `ECC TS Root CA 2018`, `ECC Product Root CA 2018`) from the owner's `Registry\Certificates.reg` and independently flagged by a Zemana AntiLogger scan. Keyed on SHA-1 **thumbprint** (non-attacker-controllable), not name. The one-time dashboard scan (`ScanEngine.ScanCertStore`) auto-remediates list hits on sight when the SYSTEM remediator is wired, else offers a one-click **Remove & Block** (Agent → signed IPC `cert_distrust` → SYSTEM service). `CertRemediator` removes from Root/CA/TrustedPublisher (LocalMachine+CurrentUser) and pins to **Disallowed**, with a thumbprint-only registry-block fallback. The by-thumbprint path is **fail-closed**: it refuses any thumbprint not on `CertDistrustList`.
+- **Autonomous suspicious-root guard (`RootStoreGuard`).** A new SYSTEM-session continuous monitor (SystemIntegrity group; startup sweep + 90s poll) that detects, removes, blocks, and cleans up after planted/distrusted root certificates **without waiting for a manual scan**. Detection uses a signal reverse-engineered from how Zemana AntiLogger flags "Suspicious Root CA" and verified against a live Windows root store: a root is suspicious when it carries **neither** authoritative, non-attacker-controllable OS stamp â€” **not** a member of the downloaded Microsoft AuthRoot CTL (`crypt32` prop 98) **and not** a Microsoft root-program policy root (prop 105, OID `1.3.6.1.4.1.311.60.3.2`) â€” i.e. it sits in a trusted store but nothing the OS trusted-root program vouches for anchors it. For each hit the guard (1) removes it from every trusted store and pins it to Disallowed via `CertRemediator`, and (2) quarantines files whose Authenticode chain roots at the removed cert (`CertSuspicionAnalyzer`, `GetSigningRootThumbprint`). This generalizes beyond any fixed list, so future MITM/planted roots are caught automatically.
+- **Hard safety floor against self-bricking.** Autonomous removal can **never** touch a root the OS vouches for: `CertSuspicionAnalyzer.IsSuspicious` requires the absence of BOTH stamps, and `CertRemediator.DistrustSuspiciousRoot` re-verifies the verdict against the **live, store-connected** cert context (the CTL stamps only exist there â€” a detached DER copy loses them) before acting. Verified on a live machine: the rule flags only orphaned/legacy roots and leaves all load-bearing OS roots (Microsoft Root CA 2010/2011) and every public CA (DigiCert, GlobalSign, ISRG, â€¦) untouched. Quarantine is WRP-safe (never deletes under System32 / WinSxS / servicing) and blast-radius-capped. The whole autonomous path is gated on `ActiveResponse` (`ResponsePolicy.MayPerformInlineHostMutation`) and recorded as a Tier1 response; detection-only (ActiveResponse off) still surfaces the finding.
+- **Thumbprint-keyed certificate distrust list + remediation (`CertDistrustList`, `CertRemediator`).** The explicit blocklist seed â€” StartCom (globally distrusted since the 2016â€“2017 WoSign scandal, thumbprint `3E2BF7F2031B96F38CE6C4D8A85D3E2D58476A0F` read from the live store) plus the three Microsoft roots (`Time Stamp Root CA 2014`, `ECC TS Root CA 2018`, `ECC Product Root CA 2018`) from the owner's `Registry\Certificates.reg` and independently flagged by a Zemana AntiLogger scan. Keyed on SHA-1 **thumbprint** (non-attacker-controllable), not name. The one-time dashboard scan (`ScanEngine.ScanCertStore`) auto-remediates list hits on sight when the SYSTEM remediator is wired, else offers a one-click **Remove & Block** (Agent â†’ signed IPC `cert_distrust` â†’ SYSTEM service). `CertRemediator` removes from Root/CA/TrustedPublisher (LocalMachine+CurrentUser) and pins to **Disallowed**, with a thumbprint-only registry-block fallback. The by-thumbprint path is **fail-closed**: it refuses any thumbprint not on `CertDistrustList`.
 
 ### Changed
 - Version stamp 3.0.3 -> 3.0.4.
 
 ## [3.0.3] - 2026-10-10
 ### Added
-- **Hardened quarantine removal** (`QuarantineManager.QuarantineFileAtomicAsync(..., hardenedRemoval: true)`) — mirrors the PowerShell `Antivirus.ps1` DLL remover. When the original cannot be deleted in place because it is mapped into a live process (delete lock) or its ACL denies delete, Gnyida now terminates the holder processes (`SafeKillProcessTree`, which still spares its own binaries and BSOD-critical processes) and seizes ownership (managed ACL first, `takeown`/`icacls` as fallback), then retries the delete — so a locked hostile module leaves disk immediately instead of only being scheduled for delete-on-reboot. Opt-in per call; the default callers (signed installers, routine detections) keep the conservative retry-then-reboot behavior unchanged.
+- **Hardened quarantine removal** (`QuarantineManager.QuarantineFileAtomicAsync(..., hardenedRemoval: true)`) â€” mirrors the PowerShell `Antivirus.ps1` DLL remover. When the original cannot be deleted in place because it is mapped into a live process (delete lock) or its ACL denies delete, Gnyida now terminates the holder processes (`SafeKillProcessTree`, which still spares its own binaries and BSOD-critical processes) and seizes ownership (managed ACL first, `takeown`/`icacls` as fallback), then retries the delete â€” so a locked hostile module leaves disk immediately instead of only being scheduled for delete-on-reboot. Opt-in per call; the default callers (signed installers, routine detections) keep the conservative retry-then-reboot behavior unchanged.
 
 ### Changed
 - **Aggressive unsigned-module sweep now covers every loadable-module extension**, not just `.dll`/`.winmd`. `AggressiveUnsignedDllSweepMonitor` enumerates each drive once and quarantines any unsigned module in `ModuleIdentity.ModuleExtensions` (`.dll`, `.winmd`, `.ocx`, `.cpl`, `.ax`, `.node`, `.drv`, `.acm`, `.tsp`, `.mui`, `.efi`), using hardened removal so locked modules are removed on sight. `DllUnloadEngine` mapped-DLL remediation also uses hardened removal (closes the "re-quarantined the same mapped DLL forever" path).
-- **`EnableAggressiveUnsignedDllSweep` now defaults TRUE.** The sweep is armed by default on this hardened product line. It remains compiled-only — disk JSON and `config.enc` can neither arm nor disarm it.
+- **`EnableAggressiveUnsignedDllSweep` now defaults TRUE.** The sweep is armed by default on this hardened product line. It remains compiled-only â€” disk JSON and `config.enc` can neither arm nor disarm it.
 - **Work-first USB restraint dropped: `AutoDisableFailedUsbEnumeration` now defaults TRUE.** A USB node that fails descriptor enumeration (VID_0000 / "Device Descriptor Request Failed") is disabled + ejected on sight as a BadUSB/rogue-HID tell. The unknown-HID disable path was already always-on (gated on the `RestrictivePortHardening` invariant); stale "work-first / log-only / Hardened-Mode-only" comments were corrected to match. Legitimate controllers/receivers must be allowlisted via `TrustedUsbDevices` (VID:PID) to survive.
-- Sabotage audit: all hardwired config invariants (`ActiveResponse`, `legacy chain-wait mode`, `ThreatIntelProactiveFirewall`, `BlockFcmPushChannel`, `RestrictivePortHardening`, `MitmDefense`/`VpnShield` `Enabled`) verified intact in HEAD and the working tree — none had been downgraded to a flippable default. `EnableHardwarePmuMonitor`/`EnableAiBehaviorScoring` left false (no wired consumer); `EnableIntelThreatIntel`/`EnableDynamicSandboxing` left false (placeholder feed / requires the Windows Sandbox feature).
+- Sabotage audit: all hardwired config invariants (`ActiveResponse`, `legacy chain-wait mode`, `ThreatIntelProactiveFirewall`, `BlockFcmPushChannel`, `RestrictivePortHardening`, `MitmDefense`/`VpnShield` `Enabled`) verified intact in HEAD and the working tree â€” none had been downgraded to a flippable default. `EnableHardwarePmuMonitor`/`EnableAiBehaviorScoring` left false (no wired consumer); `EnableIntelThreatIntel`/`EnableDynamicSandboxing` left false (placeholder feed / requires the Windows Sandbox feature).
 - Version stamp 3.0.2 -> 3.0.3.
 
 ## [3.0.2] - 2026-10-08
 ### Fixed
-- **`AcousticThreatMonitor` unregistered — no longer runs.** Once activated in 3.0.1, its WASAPI-loopback Goertzel analysis of the live audio *output* stream and its session-muting (`SimpleAudioVolume.Mute`) degraded legitimate playback: a user reported YouTube audio breaking up/stuttering and ear discomfort immediately after installing 3.0.1, and stopping the Gnyida service resolved it. The thresholds were too aggressive and the muting too blunt for normal content. The monitor's `AddHostedService<AcousticThreatMonitor>()` registration in the Agent composition root has been removed, reverting it to its prior dead-but-compiled state; the class and its detection logic remain in the tree untouched, pending a redesign (opt-in, lighter-weight, far narrower thresholds) before it is ever re-enabled.
+- **`AcousticThreatMonitor` unregistered â€” no longer runs.** Once activated in 3.0.1, its WASAPI-loopback Goertzel analysis of the live audio *output* stream and its session-muting (`SimpleAudioVolume.Mute`) degraded legitimate playback: a user reported YouTube audio breaking up/stuttering and ear discomfort immediately after installing 3.0.1, and stopping the Gnyida service resolved it. The thresholds were too aggressive and the muting too blunt for normal content. The monitor's `AddHostedService<AcousticThreatMonitor>()` registration in the Agent composition root has been removed, reverting it to its prior dead-but-compiled state; the class and its detection logic remain in the tree untouched, pending a redesign (opt-in, lighter-weight, far narrower thresholds) before it is ever re-enabled.
 
 ## [3.0.1] - 2026-10-07
 ### Added
-- **`InputIntegrityGuard`** (user-session, observe-only Tier2/LogOnly) — closes the three real gaps in the credential-capture / perceptual-manipulation ("read & write to the user") I/O channel: (a) genuine synthetic-input-injection detection via low-level `WH_KEYBOARD_LL`/`WH_MOUSE_LL` hooks on a dedicated message-pump thread, inspecting the `LLKHF_INJECTED`/`LLMHF_INJECTED` flags (behavioral, never name-based; honest `ProcessId=0` where Windows cannot attribute the source); (b) keylogger/raw-input hook observation with the userland limitation documented honestly rather than faked; (c) clipboard write-replace (ClipBanker) detection via `AddClipboardFormatListener` on a message-only window. Replaces the removed `PhantomKeystrokeGuard`.
-- **`TrustedHostModuleIntegrityMonitor`** (SYSTEM-scope, SystemIntegrity group, observe-only Tier2/LogOnly) — detects malicious/hijacked DLLs registered at registry-driven DLL-load points inside trusted Windows hosts (ATT&CK T1547 + T1574): audio APO `FxProperties` DLLs (ACL-safe best-effort read), print-monitor `Driver` values, and print-processor `Driver` values. Baselines at startup and alerts only on newly-added or untrusted modules. Trust is Authenticode-signature OR OS-trusted non-user-writable location only, fail-closed on unresolved paths; never name-based. Scope excludes Winsock LSP (`WinsockLspIntegrityMonitor`) and the print filesystem driver store / PrintNightmare surface (`PrintSpoolerMonitor`), which cover different layers.
+- **`InputIntegrityGuard`** (user-session, observe-only Tier2/LogOnly) â€” closes the three real gaps in the credential-capture / perceptual-manipulation ("read & write to the user") I/O channel: (a) genuine synthetic-input-injection detection via low-level `WH_KEYBOARD_LL`/`WH_MOUSE_LL` hooks on a dedicated message-pump thread, inspecting the `LLKHF_INJECTED`/`LLMHF_INJECTED` flags (behavioral, never name-based; honest `ProcessId=0` where Windows cannot attribute the source); (b) keylogger/raw-input hook observation with the userland limitation documented honestly rather than faked; (c) clipboard write-replace (ClipBanker) detection via `AddClipboardFormatListener` on a message-only window. Replaces the removed `PhantomKeystrokeGuard`.
+- **`TrustedHostModuleIntegrityMonitor`** (SYSTEM-scope, SystemIntegrity group, observe-only Tier2/LogOnly) â€” detects malicious/hijacked DLLs registered at registry-driven DLL-load points inside trusted Windows hosts (ATT&CK T1547 + T1574): audio APO `FxProperties` DLLs (ACL-safe best-effort read), print-monitor `Driver` values, and print-processor `Driver` values. Baselines at startup and alerts only on newly-added or untrusted modules. Trust is Authenticode-signature OR OS-trusted non-user-writable location only, fail-closed on unresolved paths; never name-based. Scope excludes Winsock LSP (`WinsockLspIntegrityMonitor`) and the print filesystem driver store / PrintNightmare surface (`PrintSpoolerMonitor`), which cover different layers.
 
 ### Fixed
 - **`AcousticThreatMonitor` is now registered and runs.** The harmful-audio-output defense (WASAPI-loopback Goertzel analysis of infrasound / "fear"/"nausea" bands / ultrasonic beacons) was a complete `BackgroundService` but was registered in no composition root, so it never executed. Now registered in the Agent (user audio session); detection logic unchanged.
-- **PPID name-demote tightened to the unresolved-path race window only.** `ParentPidSpoofDetector.ShouldDemotePpidToLogOnly` demoted a PPID-spoof kill to LogOnly for any allowlisted dev/browser process *name* unconditionally, before any path check — so an impostor merely named `gh.exe` running from a resolved untrusted path (e.g. `C:\Temp\gh.exe`) escaped the kill by name alone, an attacker-controllable-trust hole on a kill path. The demote now applies only when the image path is unresolved (the genuine transient race the 3.0.0 fix guarded, e.g. short-lived `gh`/`git-remote-https` that exits before the path resolves). A resolved path falls through to the `selfSigned` / stock-console-host / OS-critical-path checks, so a validly-signed real `git`/`gh` at a resolved path is still protected via `selfSigned`, while a resolved untrusted unsigned binary is no longer exonerated by name. Mirrors the existing `IsStockWindowsConsoleHost` empty-path carve-out.
-- **Removed `PhantomKeystrokeGuard`** — its class comment claimed an `LLKHF_INJECTED` hook but the implementation only name-matched `sendinput`/`autoit`/`nircmd`/`inputsimulator` binaries in `\Temp\`/`\Downloads\`, an attacker-controllable (rename-to-evade) filename trust forbidden by the no-attacker-controllable-trust constraint. Its only legitimate capability (real injected-flag detection) now lives in `InputIntegrityGuard`.
+- **PPID name-demote tightened to the unresolved-path race window only.** `ParentPidSpoofDetector.ShouldDemotePpidToLogOnly` demoted a PPID-spoof kill to LogOnly for any allowlisted dev/browser process *name* unconditionally, before any path check â€” so an impostor merely named `gh.exe` running from a resolved untrusted path (e.g. `C:\Temp\gh.exe`) escaped the kill by name alone, an attacker-controllable-trust hole on a kill path. The demote now applies only when the image path is unresolved (the genuine transient race the 3.0.0 fix guarded, e.g. short-lived `gh`/`git-remote-https` that exits before the path resolves). A resolved path falls through to the `selfSigned` / stock-console-host / OS-critical-path checks, so a validly-signed real `git`/`gh` at a resolved path is still protected via `selfSigned`, while a resolved untrusted unsigned binary is no longer exonerated by name. Mirrors the existing `IsStockWindowsConsoleHost` empty-path carve-out.
+- **Removed `PhantomKeystrokeGuard`** â€” its class comment claimed an `LLKHF_INJECTED` hook but the implementation only name-matched `sendinput`/`autoit`/`nircmd`/`inputsimulator` binaries in `\Temp\`/`\Downloads\`, an attacker-controllable (rename-to-evade) filename trust forbidden by the no-attacker-controllable-trust constraint. Its only legitimate capability (real injected-flag detection) now lives in `InputIntegrityGuard`.
 - **Stale `TlsCertificateMonitorTests` thresholds corrected (test-only).** Two self-signed-root tests asserted `< 0.60` / `< 0.65` but scored 0.65 after an intentional +0.25 "no-EKU / All-Purpose" scoring rule (a real T1553.004 / T1587.002 risk signal) was added in the same commit that left the tests on the pre-EKU model. Loosened both to `<= 0.65` with corrected comments; the product scoring is unchanged. Restores the full test suite to green.
 
 ### Changed
@@ -1580,7 +1586,7 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
 - **PPID-spoofing rule no longer kills signed dev tools whose transient image path fails to resolve.** `git-remote-https`/`gh` exit within the `ParentPidSpoofDetector` scan window, so `GetProcessImagePath` frequently returned null for them. With an empty path the signed-skip was bypassed and `ShouldDemotePpidToLogOnly` (which also depends on a non-empty path) returned false, so an allowlisted, validly signed `gh`/`git` helper was issued `KillProcess` at 0.85 confidence - breaking `git push` / `gh release`, and multiplied by `push.ps1 -LatestOnly`'s rapid `gh` calls. Now a dev/browser-allowlisted process whose image path cannot be resolved is demoted to LogOnly (Tier2) instead of killed, and the detector additionally falls back to the ancestry cache's recorded image path before giving up (so the signed-skip can still fire). Non-allowlisted names and unsigned binaries that are NOT on the dev/browser allowlist still escalate to KillProcess/Tier1 exactly as before.
 
 ### Changed
-- Version stamp 2.9.8 → 2.9.9.
+- Version stamp 2.9.8 â†’ 2.9.9.
 
 ## [2.9.8] - 2026-10-04
 
@@ -1590,7 +1596,7 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
 - **Torrent/P2P clients are no longer killed by the C2/beaconing response.** `BeaconingDetector` now consults the existing `BulkTransferNoise` allowlist (qbittorrent, utorrent, bittorrent, transmission[-qt/-daemon], deluge[d/-gtk], tixati, vuze, azureus, frostwire, aria2c, and other known clients). A recognized client's statistical-beacon detection is demoted to Tier2 + LogOnly (so the "Tier2 never acts" rule guarantees no kill and no NetworkIsolate); the detection is still logged.
 
 ### Changed
-- Version stamp 2.9.7 → 2.9.8.
+- Version stamp 2.9.7 â†’ 2.9.8.
 
 ## [2.9.7] - 2026-10-04
 
@@ -1598,15 +1604,15 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
 - **Opt-in aggressive unsigned-DLL sweep** (`AggressiveUnsignedDllSweepMonitor`, gated behind `GnyidaConfig.EnableAggressiveUnsignedDllSweep`, compiled default **false**). Walks ready Fixed/Removable/Network drives plus a System32 pass for `*.dll`/`*.winmd`, skips OS-critical/system/GAC/install/quarantine paths, verifies Authenticode, and quarantines unsigned candidates via the existing encrypted-vault `QuarantineManager`. Routed through SystemIntegrity (not Critical); no shelling out, no process-kill.
 - **IDS command-line detection rule** (`IdsCommandLineRule`, Tier2Indicator / LogOnly). Matches process command lines against 18 compiled LOLBin/evasion patterns (certutil download, encoded PowerShell, bitsadmin, mshta remote, etc.). Observe-only; never triggers a response.
 - **Pseudo-HIPS Phase 1** (userland, within hard constraints):
-  - *Audit-first ASR tier* in `HardeningModule` — new lockout-capable ASR rules ship in Audit (`2`) before enforcement; `c1db55ab` stays out of Block, Safe-Mode-reboot rule excluded.
+  - *Audit-first ASR tier* in `HardeningModule` â€” new lockout-capable ASR rules ship in Audit (`2`) before enforcement; `c1db55ab` stays out of Block, Safe-Mode-reboot rule excluded.
   - *Self-process mitigations* via `SetProcessMitigationPolicy` (CFG, DEP, strict-handle, extension-point-disable, image-load policy); `BlockNonMicrosoftBinaries` gated on a signed build. All fail-soft.
-  - *Terminal-class fast lane* in `DetectionEngine` — a priority `Channel<T>` routes `IsAttackClassTerminal` events to response ahead of the normal queue; Tier2-never-acts and the mandatory pre-action audit are preserved.
-- **GnyidaAutoRotate** — a standalone net48 tool (fully decoupled from the EDR runtime; no project references in either direction) that rotates a local account's password to a strong random value every 10 minutes and keeps the host auto-logged-in via the LSA `DefaultPassword` secret. Bundled in the installer behind an **unchecked-by-default** opt-in checkbox with a label stating the autologon + machine-recoverable-credential tradeoff. Never blanks the password.
+  - *Terminal-class fast lane* in `DetectionEngine` â€” a priority `Channel<T>` routes `IsAttackClassTerminal` events to response ahead of the normal queue; Tier2-never-acts and the mandatory pre-action audit are preserved.
+- **GnyidaAutoRotate** â€” a standalone net48 tool (fully decoupled from the EDR runtime; no project references in either direction) that rotates a local account's password to a strong random value every 10 minutes and keeps the host auto-logged-in via the LSA `DefaultPassword` secret. Bundled in the installer behind an **unchecked-by-default** opt-in checkbox with a label stating the autologon + machine-recoverable-credential tradeoff. Never blanks the password.
 
 ### Changed
 - **Quarantine git allowlist is now signer-based.** Replaced the hardcoded list of absolute `git.exe` paths in `QuarantineManager` with a trusted-publisher check (valid Authenticode signature + signer in a `TrustedPublishers` set, e.g. `Johannes Schindelin`). Path-independent and not attacker-controllable, per the "no attacker-controllable trust" constraint.
 - Removed stale build/test scratch files from the repo root; `*.trx` now git-ignored.
-- Version stamp 2.9.6 → 2.9.7.
+- Version stamp 2.9.6 â†’ 2.9.7.
 
 ### Notes
 - Investigation of a historical (several Windows installs ago) `git push` hang found **no current-code bug**: Tier2 observe-only network signals cannot drive an egress block. A possible future consistency improvement (a shared trusted-publisher gate before `NetworkIsolate`) is noted but not required for this release.
@@ -2478,7 +2484,7 @@ keyless direct call returned HTTP 401 and silently produced no signal. `HashRepu
 now employs all three sources again without committing an API key:
 
 - **CIRCL hashlookup** (keyless, SHA-256) - unchanged; can return `Safe` (trust > 60).
-- **Team Cymru MHR** (keyless, DNS, SHA-1/MD5) - new keyless source; a resolvable record →
+- **Team Cymru MHR** (keyless, DNS, SHA-1/MD5) - new keyless source; a resolvable record â†’
   `Unsafe`. Only queried when a SHA-1 is supplied (MHR does not accept SHA-256). Callers with
   the file on disk (e.g. `EphemeralProcessMonitor`) now compute SHA-1 alongside SHA-256 and pass
   it via the new optional `sha1:` parameter on `GetVerdictAsync` (backward compatible).
