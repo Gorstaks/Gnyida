@@ -1,4 +1,13 @@
 # Changelog
+## [3.9.7] - 2026-11-29
+### Added - remote input source monitor
+- New `RemoteInputSourceMonitor` (service, Tier2 / LogOnly, never acts) reports three remote-input signals: a new software-enumerated (ROOT/SWD) keyboard, mouse or HID device after startup, an active session with a non-console client protocol (RDP), and a known remote-control tool process. The tool match is a name hint only (an attacker controls the name) and is reported at 0.35 confidence. Devices present at startup are baselined and logged.
+- Complements `InputIntegrityGuard` (injected-input bursts) and `UsbHidWhitelist` (physical HID). All use the `PhantomKeystroke` signal so the correlation engine can chain them.
+- Test: `RemoteInputSourceMonitorTests`.
+### Fixed - UsbHidWhitelist ignored trusted devices that were later disabled
+- A HID device present at startup was trusted permanently, so a later disable (`ConfigFlags` bit 1, Device Manager Code 22) was never reported. It now raises `HID: Trusted Device Disabled` once per device (0.40 confidence, LogOnly, below the evidence-pack threshold). The startup baseline VID/PID inventory is also logged so it can be reviewed and allowlisted via `TrustedUsbDevices`.
+### Changed - version stamp
+- Version 3.9.6 -> 3.9.7.
 ## [3.9.6] - 2026-11-28
 ### Fixed - CachedLogonsCount was written twice with different values, and the effective one was neither
 - On every start `GSecurity.inf` (applied with `LGPO /s`) set `Winlogon\CachedLogonsCount` to the string "10", and `ApplyCredentialHardening` then wrote it as DWORD 2. Winlogon reads this value as REG_SZ only, so the DWORD was ignored and Windows kept its default of 10, not the 2 that `docs/design.md` documents. Both now write the REG_SZ "2" (`HardeningModule.CachedLogonsCount`), so a Group Policy baseline that sets the same string no longer flips type and value against Gnyida.

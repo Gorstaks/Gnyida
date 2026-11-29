@@ -964,6 +964,7 @@ namespace Gnyida.Service
                             ("SandboxEscapeMonitor",            s => s.GetRequiredService<SandboxEscapeMonitor>()),
                             ("HardwareSecurityGuard",           s => s.GetRequiredService<HardwareSecurityGuard>()),
                             ("UsbHidWhitelist",                 s => s.GetRequiredService<UsbHidWhitelist>()),
+                            ("RemoteInputSourceMonitor",          s => s.GetRequiredService<RemoteInputSourceMonitor>()),
                             ("PhysicalAccessMonitor",           s => s.GetRequiredService<PhysicalAccessMonitor>()),
                             ("CaptureDeviceUseMonitor",         s => s.GetRequiredService<CaptureDeviceUseMonitor>()),
                             ("LanDeviceInventoryMonitor",       s => s.GetRequiredService<LanDeviceInventoryMonitor>())
@@ -1001,6 +1002,7 @@ namespace Gnyida.Service
                     services.AddSingleton<SandboxEscapeMonitor>();
                     services.AddSingleton<HardwareSecurityGuard>();
                     services.AddSingleton<UsbHidWhitelist>();
+                    services.AddSingleton<RemoteInputSourceMonitor>();
                     services.AddSingleton<PhysicalAccessMonitor>();
                 });
     }

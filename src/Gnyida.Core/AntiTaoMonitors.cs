@@ -268,6 +268,7 @@ namespace Gnyida.Core
 
         private readonly HashSet<string> _baselineDevices = new(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _alertedDevices = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _reportedDisabled = new(StringComparer.OrdinalIgnoreCase);
 
         // Built-in HID receivers - extended at runtime from Gnyida:TrustedUsbDevices
         private static readonly HashSet<string> BuiltInTrustedDevices = new(StringComparer.OrdinalIgnoreCase)
@@ -304,6 +305,10 @@ namespace Gnyida.Core
             foreach (var dev in current)
                 _baselineDevices.Add(dev);
             _logger.LogInformation("[UsbHidWhitelist] Baseline: {Count} HID devices", _baselineDevices.Count);
+            // Baseline devices are trusted implicitly, so log the VID:PID inventory once. This lets an operator
+            // review what was trusted and allowlist it via TrustedUsbDevices.
+            foreach (var vp in _baselineDevices.Select(ExtractVidPid).Where(v => v != null).Distinct(StringComparer.OrdinalIgnoreCase))
+                _logger.LogInformation("[UsbHidWhitelist] Baseline VID/PID: {VidPid}", vp);
 
             while (!ct.IsCancellationRequested)
             {
@@ -312,6 +317,37 @@ namespace Gnyida.Core
                     await Task.Delay(15000, ct);
 
                     var nowDevices = EnumerateHidDevices();
+
+                    // Baseline devices are trusted, but a trusted device that is later disabled (ConfigFlags bit 0x1)
+                    // was changed by something. Report it once so it is not silent.
+                    foreach (var dev in nowDevices)
+                    {
+                        if (!_baselineDevices.Contains(dev)) continue;
+                        if (_reportedDisabled.Contains(dev)) continue;
+                        if (!IsDisabledInRegistry(dev)) continue;
+
+                        _reportedDisabled.Add(dev);
+                        var disabledVidPid = ExtractVidPid(dev);
+                        _logger.LogWarning("[UsbHidWhitelist] Baseline HID device is disabled (Code 22): {Dev}", dev);
+                        await _detectionEngine.EmitAsync(new DetectionEvent
+                        {
+                            RuleName = "HID: Trusted Device Disabled",
+                            Evidence = $"HID device '{dev}' (VID:PID={disabledVidPid ?? "none"}) is disabled (ConfigFlags=1). It was present at startup, so the new-device check did not cover it.",
+                            Reasoning = "Informational. Something disabled an input device that was already trusted. This is usually a driver, " +
+                                        "a hardware-button converter, or an earlier lockdown, and can also indicate tampering with input devices. " +
+                                        "No action is taken.",
+                            Confidence = 0.40, Tier = DetectionTier.Tier1Behavioral,
+                            AuthorizedResponse = ResponseAction.LogOnly,
+                            ProcessName = "SYSTEM", ProcessId = 0,
+                            SignalType = SignalType.PhantomKeystroke,
+                            Metadata = new Dictionary<string, string>
+                            {
+                                ["DeviceId"] = dev,
+                                ["VidPid"] = disabledVidPid ?? "none",
+                                ["Action"] = "LogOnly"
+                            }
+                        });
+                    }
                     foreach (var dev in nowDevices)
                     {
                         if (_baselineDevices.Contains(dev)) continue;
@@ -404,6 +440,15 @@ namespace Gnyida.Core
             catch { return null; }
         }
 
+        private static bool IsDisabledInRegistry(string deviceId)
+        {
+            try
+            {
+                using var key = Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Enum\HID\{deviceId}");
+                return key?.GetValue("ConfigFlags") is int flags && (flags & 1) != 0;
+            }
+            catch (Exception ex) { BestEffort.Debug(ex, "UsbHidWhitelist.IsDisabledInRegistry()"); return false; }
+        }
         private void DisableHidDevice(string deviceId)
         {
             try
