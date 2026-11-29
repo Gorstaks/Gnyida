@@ -41,6 +41,12 @@ namespace Gnyida.Core
         public bool ConsumerAlive { get; set; }
         public long EventsProcessed { get; set; }
         public long DispatchDrops { get; set; }
+        /// <summary>ProcessTrace callbacks rejected because a native callback failed.</summary>
+        public long CallbackFailures { get; set; }
+        /// <summary>Queued event handlers that threw after successful admission.</summary>
+        public long AnalysisHandlerFailures { get; set; }
+        /// <summary>Top process IDs that produced events rejected by the current lane queues.</summary>
+        public string DispatchDropProducers { get; set; } = "";
         public long EventsFiltered { get; set; }
         public long RegistryHintsCoalesced { get; set; }
         /// <summary>Repeat UDP datagrams to an already-analysed endpoint, skipped on purpose. Not a visibility loss.</summary>

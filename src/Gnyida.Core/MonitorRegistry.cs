@@ -126,7 +126,11 @@ namespace Gnyida.Core
                 status.State = MonitorState.Running;
                 status.LastError = null;
             }
-            if (status.State == MonitorState.Running) status.LastHeartbeat = DateTimeOffset.UtcNow;
+            if (status.State == MonitorState.Running)
+            {
+                status.LastHeartbeat = DateTimeOffset.UtcNow;
+                status.HeartbeatCount++;
+            }
         }
 
         public void ReportProgress(string name, SensorProgressSnapshot progress)
@@ -286,10 +290,12 @@ namespace Gnyida.Core
         public MonitorRegistryStats GetStats()
         {
             RefreshProgress();
+            var now = DateTimeOffset.UtcNow;
             return new MonitorRegistryStats
             {
                 TotalRegistered = _monitors.Count,
                 Running = _monitors.Count(m => m.Value.State == MonitorState.Running),
+                TaskLivenessConfirmed = _monitors.Count(m => IsTaskLivenessConfirmed(m.Value, now)),
                 Failed = _monitors.Count(m => m.Value.State == MonitorState.Failed),
                 Stale = _monitors.Count(m => m.Value.State == MonitorState.Running &&
                                              DateTimeOffset.UtcNow - m.Value.LastHeartbeat > HeartbeatTimeout),
@@ -304,6 +310,12 @@ namespace Gnyida.Core
                 CollectionUnverified = _monitors.Count(m => m.Value.State == MonitorState.Running &&
                     m.Value.Progress.State == "Unknown")
             };
+        }
+
+        internal static bool IsTaskLivenessConfirmed(MonitorStatus status, DateTimeOffset now)
+        {
+            var age = now - status.LastHeartbeat;
+            return status.State == MonitorState.Running && age >= TimeSpan.Zero && age <= HeartbeatTimeout;
         }
 
         // 
@@ -543,6 +555,7 @@ namespace Gnyida.Core
     {
         public int TotalRegistered { get; set; }
         public int Running { get; set; }
+        public int TaskLivenessConfirmed { get; set; }
         public int Failed { get; set; }
         public int Stale { get; set; }
         // Monitors intentionally not running (optional feature off by config, or a genuinely

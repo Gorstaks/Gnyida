@@ -554,6 +554,7 @@ namespace Gnyida.Core
                             version = ProductInfo.Version,
                             monitorsRegistered = stats?.TotalRegistered ?? 0,
                             monitorsRunning = stats?.Running ?? 0,
+                            monitorsLivenessConfirmed = stats?.TaskLivenessConfirmed ?? 0,
                             monitorsFailed = stats?.Failed ?? 0,
                             // Monitors intentionally off (optional feature disabled / capability
                             // absent). Reported so the dashboard shows an honest breakdown rather
@@ -568,6 +569,8 @@ namespace Gnyida.Core
                             monitorDetails = _registry?.GetAllStatuses().Select(m => new
                             {
                                 name = m.Name, state = m.State.ToString(), reason = m.LastError,
+                                taskAlive = MonitorRegistry.IsTaskLivenessConfirmed(m, DateTimeOffset.UtcNow),
+                                heartbeatCount = m.HeartbeatCount, lastHeartbeatUtc = m.LastHeartbeat,
                                 collection = m.Progress,
                                 queriesProcessed = (m.ServiceInstance as DnsQueryMonitor)?.QueriesProcessed
                             }).ToArray(),

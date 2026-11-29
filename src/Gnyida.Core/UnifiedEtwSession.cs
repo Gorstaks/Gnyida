@@ -39,6 +39,10 @@ namespace Gnyida.Core
 
         private long _eventsProcessed;
         private long _eventsDropped;
+        private long _callbackFailures;
+        private long _analysisHandlerFailures;
+        private long _lastCallbackFailureLogUtcTicks;
+        private readonly long[] _dispatchLaneDropsTotal = new long[5];
         private long _eventsFiltered;
         private long _registryHintsCoalesced;
         private readonly RegistryHintAdmission _registryAdmission = new();
@@ -55,6 +59,7 @@ namespace Gnyida.Core
             _providerStatus.TryGetValue(provider, out var status) && status == 0;
 
         public long EventsProcessed => Interlocked.Read(ref _eventsProcessed);
+        internal string DescribeDispatchDropProducers() => _dispatcher?.DescribeDropProducers() ?? "";
         public long EventsDropped => Interlocked.Read(ref _eventsDropped);
 
         private const string SessionName = "GnyidaUnifiedTrace";
@@ -329,8 +334,9 @@ namespace Gnyida.Core
                 _dispatcher = new PartitionedEtwDispatcher(ex =>
                 {
                     Interlocked.Increment(ref _eventsDropped);
+                    Interlocked.Increment(ref _analysisHandlerFailures);
                     _logger.LogDebug(ex, "[UnifiedEtwSession] Analysis handler failed");
-                }, fileLaneScale: 8, networkLaneScale: 4);
+                }, fileLaneScale: 8, networkLaneScale: 4, processLaneScale: 4);
                 // Start the processing thread
                 _stopping = false;
                 _processingThread = new Thread(ProcessTraceThread)
@@ -552,10 +558,16 @@ namespace Gnyida.Core
                 if (_dispatcher != null && _dispatcher.TryDispatch(rawEvent, handler)) pendingFiles = null;
                 else Interlocked.Increment(ref _eventsDropped);
             }
-            catch
+            catch (Exception ex)
             {
                 // Never throw from ETW callback - swallow all exceptions
+                Interlocked.Increment(ref _callbackFailures);
                 Interlocked.Increment(ref _eventsDropped);
+                long nowTicks = DateTime.UtcNow.Ticks;
+                long lastTicks = Interlocked.Read(ref _lastCallbackFailureLogUtcTicks);
+                if (nowTicks - lastTicks >= TimeSpan.FromSeconds(30).Ticks &&
+                    Interlocked.CompareExchange(ref _lastCallbackFailureLogUtcTicks, nowTicks, lastTicks) == lastTicks)
+                    _logger.LogDebug(ex, "[UnifiedEtwSession] ETW callback failed while copying or admitting an event");
             }
             finally
             {
@@ -632,7 +644,14 @@ namespace Gnyida.Core
 
                 // Wait for processing thread to exit
                 _processingThread?.Join(5000);
-                _dispatcher?.Dispose();
+                var stoppedDispatcher = _dispatcher;
+                stoppedDispatcher?.Dispose();
+                if (stoppedDispatcher != null)
+                {
+                    var stoppedDrops = stoppedDispatcher.DropCountSnapshot();
+                    for (int i = 0; i < stoppedDrops.Length; i++)
+                        Interlocked.Add(ref _dispatchLaneDropsTotal[i], stoppedDrops[i]);
+                }
                 _dispatcher = null;
             }
             catch (Exception ex)
@@ -682,6 +701,7 @@ namespace Gnyida.Core
         /// </summary>
         public EtwHealthSnapshot QueryHealth()
         {
+            var currentLaneDrops = _dispatcher?.DropCountSnapshot() ?? new long[5];
             var health = new EtwHealthSnapshot
             {
                 SampledUtc = DateTimeOffset.UtcNow, SessionPresent = IsActive,
@@ -690,11 +710,21 @@ namespace Gnyida.Core
                 DispatchHandlerBusyMs = _dispatcher?.HandlerBusyMs ?? 0,
                 DispatchQueuedBytes = _dispatcher?.QueuedBytes ?? 0,
                 EventsProcessed = EventsProcessed, DispatchDrops = EventsDropped,
+                CallbackFailures = Interlocked.Read(ref _callbackFailures),
+                AnalysisHandlerFailures = Interlocked.Read(ref _analysisHandlerFailures),
                 EventsFiltered = Interlocked.Read(ref _eventsFiltered),
                 RegistryHintsCoalesced = Interlocked.Read(ref _registryHintsCoalesced),
                 UdpDatagramsCoalesced = Interlocked.Read(ref _udpDatagramsCoalesced),
                 FileReadsNotQueued = Interlocked.Read(ref _fileReadsNotQueued),
-                DispatchLaneDrops = _dispatcher?.DropSnapshot() ?? new()
+                DispatchLaneDrops = new Dictionary<string, long>
+                {
+                    ["ProcessImage"] = Interlocked.Read(ref _dispatchLaneDropsTotal[0]) + currentLaneDrops[0],
+                    ["File"] = Interlocked.Read(ref _dispatchLaneDropsTotal[1]) + currentLaneDrops[1],
+                    ["Registry"] = Interlocked.Read(ref _dispatchLaneDropsTotal[2]) + currentLaneDrops[2],
+                    ["Other"] = Interlocked.Read(ref _dispatchLaneDropsTotal[3]) + currentLaneDrops[3],
+                    ["Network"] = Interlocked.Read(ref _dispatchLaneDropsTotal[4]) + currentLaneDrops[4]
+                },
+                DispatchDropProducers = _dispatcher?.DescribeDropProducers() ?? ""
             };
             foreach (var provider in _providerStatus) health.ProviderStatus[provider.Key.ToString()] = provider.Value;
             foreach (var provider in _providerFilterStatus) health.ProviderFilterStatus[provider.Key.ToString()] = provider.Value;

@@ -30,8 +30,22 @@ namespace Gnyida.Tests
 
             var stats = reg.GetStats();
             Assert.Equal(1, stats.Running);
+            Assert.Equal(1, stats.TaskLivenessConfirmed);
             Assert.Equal(0, stats.CollectionUnverified);
             Assert.Equal(0, stats.Unhealthy);
+        }
+
+        [Fact]
+        public void TaskLivenessRequiresRunningStateAndFreshHeartbeat()
+        {
+            var now = DateTimeOffset.UtcNow;
+            var status = new MonitorStatus { State = MonitorState.Running, LastHeartbeat = now.AddSeconds(-10) };
+            Assert.True(MonitorRegistry.IsTaskLivenessConfirmed(status, now));
+            status.LastHeartbeat = now.AddMinutes(-2);
+            Assert.False(MonitorRegistry.IsTaskLivenessConfirmed(status, now));
+            status.LastHeartbeat = now;
+            status.State = MonitorState.Failed;
+            Assert.False(MonitorRegistry.IsTaskLivenessConfirmed(status, now));
         }
 
         [Fact]

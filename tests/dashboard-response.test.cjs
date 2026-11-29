@@ -361,7 +361,7 @@ test('Overview cannot expand a native unsupported details element into the full 
 function coverageFixture() {
   const elements = {}, context = vm.createContext({ document: dashboardDocument(elements) });
   vm.runInContext(coverageCode(), context);
-  const monitors = Array.from({ length: 128 }, (_, i) => ({ name: 'LegacySensor' + i, state: 'Running', collection: { State: 'Unsupported', Scope: 'No progress source.' } }));
+  const monitors = Array.from({ length: 128 }, (_, i) => ({ name: 'LegacySensor' + i, state: 'Running', taskAlive: true, collection: { State: 'Unsupported', Scope: 'No collection progress contract.' } }));
   monitors.push({ name: 'FileVerdictScanner', state: 'Running', collection: { State: 'Failed', Error: '<script>scan pending</script>' } });
   monitors.push({ name: 'EtwSessionGuard', state: 'Running', collection: { State: 'Failed', Error: 'Access denied' } });
   monitors.push({ name: 'DnsQueryMonitor', state: 'Running', collection: { State: 'Healthy' } });
@@ -369,22 +369,26 @@ function coverageFixture() {
   return { context, elements, monitors };
 }
 
-test('large roster produces a small Overview with failures first and unverified coverage disclosed', () => {
+test('large roster separates confirmed task liveness from collection checks', () => {
   const { context, elements } = coverageFixture();
   const html = elements['ov-attention'].innerHTML;
   assert.match(html, /File scanning/);
   assert.match(html, /Windows event collection/);
   assert.doesNotMatch(html, /LegacySensor/);
   assert.match(html, /616072 native events/);
-  assert.match(elements['health-coverage-summary'].textContent, /128 collection unverified/);
-  assert.equal(context.renderCoverage.counts.unverified, 128);
+  assert.match(elements['health-coverage-summary'].textContent, /128 task running \(heartbeat confirmed\)/);
+  assert.equal(context.renderCoverage.counts.unverified, 0);
+  assert.equal(context.renderCoverage.counts['task-running'], 128);
   assert.doesNotMatch(html, /<script>/);
 });
 
 test('sensor inventory filters and searches the complete roster without dropping unknown states', () => {
   const { context, elements } = coverageFixture();
   assert.match(elements['sensor-result-count'].textContent, /131 of 131/);
-  assert.match(elements['ov-monitor-details'].innerHTML, /Collection unverified/);
+  assert.match(elements['ov-monitor-details'].innerHTML, /Task running/);
+  elements['sensor-filter'].value = 'task-running'; context.renderSensorInventory();
+  assert.match(elements['sensor-result-count'].textContent, /128 of 131/);
+  elements['sensor-filter'].value = 'all'; context.renderSensorInventory();
   elements['sensor-search'].value = 'unsupported'; context.renderSensorInventory();
   assert.match(elements['sensor-result-count'].textContent, /128 of 131/);
   elements['sensor-search'].value = '';
@@ -419,6 +423,33 @@ test('a successful service reply cannot show active coverage before health arriv
   assert.notEqual(verdictOf(elements), 'ok');
   // Nothing is written until health arrives, so the sidebar keeps its initial 'Checking...' label.
   assert.notEqual((elements['side-status-text'] || {}).textContent, 'Protected');
+});
+
+test('unsupported collection contract does not hold a live monitor at Limited', () => {
+  const elements = {}, context = vm.createContext({ document: dashboardDocument(elements) });
+  vm.runInContext(statusCode(), context);
+  context.renderCoverage({
+    monitorDetails: [{ name: 'LegacySensor', state: 'Running', taskAlive: true, collection: { State: 'Unsupported' } }],
+    monitorsUnhealthy: 0, collectionUnverified: 0
+  });
+  context.loadStatus = undefined;
+  const verdict = context.decideVerdict(
+    { ok: true, serviceState: 'Running', serviceRunning: true, ipcReachable: true, firewallPolicyCompliant: true },
+    { ok: true, monitorsUnhealthy: 0, collectionUnverified: 0, monitorsLivenessConfirmed: 1, monitorDetails: [] });
+  assert.equal(verdict.state, 'ok');
+});
+
+test('declared collection check that has not succeeded remains Limited', () => {
+  const elements = {}, context = vm.createContext({ document: dashboardDocument(elements) });
+  vm.runInContext(statusCode(), context);
+  context.renderCoverage({
+    monitorDetails: [{ name: 'ProgressSensor', state: 'Running', taskAlive: true, collection: { State: 'Unknown' } }],
+    monitorsUnhealthy: 0, collectionUnverified: 1
+  });
+  const verdict = context.decideVerdict(
+    { ok: true, serviceState: 'Running', serviceRunning: true, ipcReachable: true, firewallPolicyCompliant: true },
+    { ok: true, monitorsUnhealthy: 0, collectionUnverified: 1, monitorDetails: [] });
+  assert.equal(verdict.state, 'limited');
 });
 
 test('explicitly checked coverage can become active but unverified coverage stays amber', () => {

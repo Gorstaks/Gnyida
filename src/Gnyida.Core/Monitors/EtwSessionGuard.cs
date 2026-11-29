@@ -35,6 +35,8 @@ namespace Gnyida.Core
         private bool _coverageDegraded;
         private DateTimeOffset _lossSeenUtc = DateTimeOffset.MinValue;
         private DateTimeOffset _lastGapReportUtc = DateTimeOffset.MinValue;
+        private long _lastDispatchDropsLogged;
+        private DateTimeOffset _lastDropLogUtc = DateTimeOffset.MinValue;
         private const int AlertCooldownSeconds = 60;
 
         private DateTimeOffset _lastAlertUtc = DateTimeOffset.MinValue;
@@ -93,6 +95,15 @@ namespace Gnyida.Core
             _lastDispatchDrops = health.DispatchDrops;
             var now = DateTimeOffset.UtcNow;
             if (lossIncreased) _lossSeenUtc = now;
+            if (health.DispatchDrops > _lastDispatchDropsLogged && now - _lastDropLogUtc >= TimeSpan.FromSeconds(30))
+            {
+                long queueDrops = health.DispatchLaneDrops.Values.Sum();
+                _logger.LogWarning("[EtwSessionGuard] ETW lost {Drops} events inside Gnyida: bounded lane overflows={QueueDrops}, callback failures={CallbackFailures}, handler failures={HandlerFailures}; lane counts {Lanes}; top dropped-event PIDs {Producers}",
+                    health.DispatchDrops, queueDrops, health.CallbackFailures, health.AnalysisHandlerFailures,
+                    string.Join(", ", health.DispatchLaneDrops.Select(p => p.Key + "=" + p.Value)),
+                    _etwSession.DescribeDispatchDropProducers());
+                _lastDropLogUtc = now; _lastDispatchDropsLogged = health.DispatchDrops;
+            }
             bool inactive = !_etwSession.IsActive;
             bool stalled = health.QuerySucceeded && !health.ConsumerAlive;
             // Keep intermittent loss present for the same stable-recovery window.

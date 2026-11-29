@@ -200,6 +200,7 @@ pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; color:
 .sensor-state { font-size: 12px; font-weight: 600; }
 .sensor-state.attention { color: var(--warn); } .sensor-state.checked { color: var(--ok); }
 .sensor-state.unverified, .sensor-state.standby { color: var(--muted); }
+.sensor-state.task-running { color: var(--ok); }
 
 /* ---------- scrollbars ---------- */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -345,8 +346,8 @@ pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; color:
                 <div class="panel-header"><h3>Sensor coverage</h3><button type="button" class="btn" id="sensor-toggle" aria-controls="sensor-details" aria-expanded="false" onclick="toggleSensorDetails()">Show sensor details</button></div>
                 <div class="panel-body"><p id="health-coverage-summary" class="coverage-summary">Collection status unavailable.</p><p id="health-etw-note" class="coverage-note"></p>
                     <div id="sensor-details" style="display:none">
-                        <p class="coverage-note">A running task does not prove that its data source is working. Unverified means no collection check is available; it does not mean the entire feature is unsupported.</p>
-                        <div class="sensor-toolbar"><input id="sensor-search" type="search" aria-label="Search sensors" placeholder="Search by sensor or issue..." oninput="renderSensorInventory()"><label for="sensor-filter">Show</label><select id="sensor-filter" onchange="renderSensorInventory()"><option value="all">All sensors</option><option value="attention">Needs attention</option><option value="checked">Collection checked</option><option value="unverified">Collection unverified</option><option value="standby">Standby / completed</option></select></div>
+                        <p class="coverage-note">Task liveness is confirmed from recent monitor heartbeats. Collection checked means a sensor also completed a successful scan or poll; it does not prove complete telemetry coverage.</p>
+                        <div class="sensor-toolbar"><input id="sensor-search" type="search" aria-label="Search sensors" placeholder="Search by sensor or issue..." oninput="renderSensorInventory()"><label for="sensor-filter">Show</label><select id="sensor-filter" onchange="renderSensorInventory()"><option value="all">All sensors</option><option value="attention">Needs attention</option><option value="checked">Collection checked</option><option value="task-running">Task running</option><option value="unverified">Collection check unverified</option><option value="standby">Standby / completed</option></select></div>
                         <p id="sensor-result-count" class="coverage-summary"></p><div class="sensor-scroll"><table class="sensor-table"><thead><tr><th scope="col">Sensor</th><th scope="col" class="sensor-state-heading">Coverage</th><th scope="col">Details</th></tr></thead><tbody id="ov-monitor-details"></tbody></table></div>
                     </div>
                 </div>
@@ -688,25 +689,27 @@ function sensorRows(health) {
     var input = health && health.monitorDetails || [], rows = [];
     for (var i = 0; i < input.length; i++) {
         var m = input[i], collection = m.collection || {}, state = collection.State || collection.state || 'Unknown';
-        var task = m.state || 'Unknown', group = 'unverified', label = 'Collection unverified';
-        if (state === 'Failed' || state === 'Stale' || /Failed|Faulted|Restarting|Disabled/.test(task)) { group = 'attention'; label = state === 'Stale' ? 'Collection stale' : 'Needs attention'; }
+        var task = m.state || 'Unknown', taskAlive = m.taskAlive === true || (typeof m.taskAlive === 'undefined' && m.state === 'Running'), group = 'unverified', label = 'Collection unverified';
+        if (state === 'Failed' || state === 'Stale' || /Failed|Faulted|Restarting|Disabled|Unavailable|Stopped/.test(task)) { group = 'attention'; label = state === 'Stale' ? 'Collection stale' : 'Needs attention'; }
         else if (task === 'Standby' || task === 'Completed') { group = 'standby'; label = task === 'Standby' ? 'Fallback on standby' : 'Startup task completed'; }
         else if (state === 'Healthy') { group = 'checked'; label = 'Collection checked'; }
+        else if (state === 'Unsupported' && taskAlive) { group = 'task-running'; label = 'Task running'; }
+        else if (state === 'Unsupported' && task === 'Running') { group = 'attention'; label = 'Task heartbeat stale'; }
         var names = { FileVerdictScanner: 'File scanning', EtwSessionGuard: 'Windows event collection', EtwProcessMonitor: 'Process events', DnsQueryMonitor: 'DNS query collection', PersistentConnectionMonitor: 'Connection monitoring' };
         var name = m.name || 'Unnamed sensor';
         rows.push({ name: name, title: names[name] || name.replace(/([a-z0-9])([A-Z])/g, '$1 $2'), group: group, label: label,
             reason: collection.Error || collection.error || m.reason || '', scope: collection.Scope || collection.scope || '', task: task, rawState: state });
     }
-    var order = { attention: 0, unverified: 1, checked: 2, standby: 3 };
+    var order = { attention: 0, unverified: 1, checked: 2, 'task-running': 3, standby: 4 };
     rows.sort(function(a, b) { return order[a.group] - order[b.group] || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0); });
     return rows;
 }
 
 function renderCoverage(health) {
     renderCoverage.rows = sensorRows(health);
-    var rows = renderCoverage.rows, counts = { attention: 0, checked: 0, unverified: 0, standby: 0 }, html = '', shown = 0;
+    var rows = renderCoverage.rows, counts = { attention: 0, checked: 0, unverified: 0, 'task-running': 0, standby: 0 }, html = '', shown = 0;
     for (var i = 0; i < rows.length; i++) counts[rows[i].group]++;
-    var summary = health ? counts.attention + ' need attention / ' + counts.checked + ' collection checked / ' + counts.unverified + ' collection unverified / ' + counts.standby + ' standby or completed' : 'Collection health unavailable; current coverage is unknown.';
+    var summary = health ? counts.attention + ' need attention / ' + counts.checked + ' collection checked / ' + counts['task-running'] + ' task running (heartbeat confirmed) / ' + counts.unverified + ' collection check unverified / ' + counts.standby + ' standby or completed' : 'Collection health unavailable; current coverage is unknown.';
     if (health && !rows.length) summary = 'Sensor roster unavailable; ' + (health.collectionHealthy || 0) + ' collection checks healthy / ' + (health.collectionUnverified || 0) + ' unverified. Current failures: ' + (health.monitorsUnhealthy || 0) + '.';
     if (health && rows.length && health.monitorsRegistered > rows.length) summary += ' Only ' + rows.length + ' of ' + health.monitorsRegistered + ' task details returned.';
     renderCoverage.counts = counts;
@@ -720,9 +723,12 @@ function renderCoverage(health) {
     if (counts.attention > shown) html += '<p class="coverage-note">' + (counts.attention - shown) + ' more issues in sensor details.</p>';
         if (health && health.etwHealth) {
         var etw = health.etwHealth;
-        document.getElementById('health-etw-note').textContent = 'Cumulative ETW loss: ' + String(etw.NativeEventsLost || 0) + ' native events; ' + String(etw.DispatchDrops || 0) + ' dispatch drops. Recovery does not restore lost events.';
+        var laneDrops = etw.DispatchLaneDrops || {}, queueDrops = 0;
+        for (var laneName in laneDrops) if (laneDrops.hasOwnProperty(laneName)) queueDrops += Number(laneDrops[laneName] || 0);
+        var dispatchOther = Math.max(0, Number(etw.DispatchDrops || 0) - queueDrops);
+        document.getElementById('health-etw-note').textContent = 'Cumulative ETW loss: ' + String(etw.NativeEventsLost || 0) + ' native events; inside Gnyida: ' + String(etw.DispatchDrops || 0) + ' total (' + queueDrops + ' queue overflow, ' + String(etw.CallbackFailures || 0) + ' callback failures, ' + String(etw.AnalysisHandlerFailures || 0) + ' handler failures; other/unattributed ' + dispatchOther + '). Recovery does not restore lost events.';
         var lost = Number(etw.NativeEventsLost || 0) + Number(etw.DispatchDrops || 0);
-        if (lost > 0) html += '<p class="coverage-note">Windows dropped ' + esc(String(etw.NativeEventsLost || 0)) + ' native events (' + esc(String(etw.DispatchDrops || 0)) + ' more were dropped inside Gnyida) before they could be checked. Those events can\'t be recovered.</p>';
+        if (lost > 0) html += '<p class="coverage-note">Windows dropped ' + esc(String(etw.NativeEventsLost || 0)) + ' native events; Gnyida dropped ' + esc(String(etw.DispatchDrops || 0)) + ' (' + queueDrops + ' queue overflows, ' + esc(String(etw.CallbackFailures || 0)) + ' callback failures, ' + esc(String(etw.AnalysisHandlerFailures || 0)) + ' handler failures). Lane counts: process/image ' + esc(String(laneDrops.ProcessImage || 0)) + ', file ' + esc(String(laneDrops.File || 0)) + ', registry ' + esc(String(laneDrops.Registry || 0)) + ', other ' + esc(String(laneDrops.Other || 0)) + ', network ' + esc(String(laneDrops.Network || 0)) + '. Lost events can\'t be recovered.</p>';
     }
     var attention = document.getElementById('ov-attention');
     if (attention.innerHTML !== html) attention.innerHTML = html;
@@ -813,7 +819,7 @@ function technicalState(status, health) {
     var parts = [];
     if (status && status.ok) parts.push('Service: ' + (status.serviceState || 'unknown') + (status.firewallPolicyCompliant ? ', firewall policy compliant' : ', firewall policy not verified'));
     else parts.push('Service status unavailable');
-    if (health && health.ok) parts.push('Tasks: ' + health.monitorsRunning + '/' + health.monitorsRegistered + ' running, ' + (health.monitorsUnhealthy || 0) + ' failing, ' +
+    if (health && health.ok) parts.push('Tasks: ' + health.monitorsRunning + '/' + health.monitorsRegistered + ' running (' + (health.monitorsLivenessConfirmed || 0) + ' heartbeat-confirmed), ' + (health.monitorsUnhealthy || 0) + ' failing, ' +
         (health.collectionHealthy || 0) + ' collection checked, ' + (health.collectionUnverified || 0) + ' unverified');
     return parts.join('. ');
 }
@@ -836,7 +842,10 @@ function decideVerdict(status, health) {
         return { state: 'attention', title: "Gnyida's firewall rules need attention", body: "Gnyida is running, but some of its firewall rules aren't in place. A company policy or another firewall program can cause this.", action: 'Details', onAction: function() { goTo('safety'); }, detail: detail };
     if (!health || !health.ok)
         return { state: 'limited', title: 'Gnyida is running', body: "Gnyida is on, but it couldn't report how its features are doing just now.", action: 'Details', onAction: function() { openSensorHealth(); }, detail: detail };
-    if (health.collectionUnverified > 0)
+    var collectionUnverified = typeof health.collectionUnverified === 'number'
+        ? health.collectionUnverified
+        : ((renderCoverage.counts || {}).unverified || 0);
+    if (collectionUnverified > 0)
         return { state: 'limited', title: 'Gnyida is running, with some limits', body: "Everything that's running is working, but some features can't confirm they're collecting data on this PC, so Gnyida can't promise full coverage.", action: 'Details', onAction: function() { openSensorHealth(); }, detail: detail };
     return { state: 'ok', title: "You're protected", body: 'Gnyida is running and watching this PC. Nothing needs your attention.', action: 'Run a scan', onAction: function() { goTo('scan'); }, detail: detail };
 }
@@ -1148,7 +1157,7 @@ function loadOps() {
                 ['Oldest queued', ((ops.Pipeline || ops.pipeline || {}).OldestQueuedAgeMs || 0).toFixed(1) + 'ms'],
                 ['Correlation P50', (ops.CorrelationLatencyMsP50 || ops.correlationLatencyMsP50 || 0) + 'ms'],
                 ['Monitors', (ops.RunningMonitors || ops.runningMonitors || 0) + '/' + (ops.RegisteredMonitors || ops.registeredMonitors || 0)],
-                ['Sensor progress', healthy + ' checked / ' + degraded + ' need attention / ' + (unknown + unsupported) + ' unverified'],
+                ['Sensor progress', healthy + ' collection checks healthy / ' + degraded + ' need attention / ' + unknown + ' collection checks unverified / ' + unsupported + ' task-liveness only'],
                 ['Audit integrity', !ops.hasOwnProperty('AuditIntegrityDegraded') && !ops.hasOwnProperty('auditIntegrityDegraded') ? 'Unknown' : (ops.AuditIntegrityDegraded || ops.auditIntegrityDegraded) ? 'Degraded' : 'Available'],
                 ['ETW native events lost', (ops.Etw || ops.etw || {}).NativeEventsLost || 0],
                 ['ETW dispatch drops', (ops.Etw || ops.etw || {}).DispatchDrops || 0],
@@ -1159,6 +1168,9 @@ function loadOps() {
                 ['ETW unused event IDs filtered', (ops.Etw || ops.etw || {}).EventsFiltered || 0],
                 ['ETW registry hints coalesced', (ops.Etw || ops.etw || {}).RegistryHintsCoalesced || 0],
                 ['ETW analysis queue', (ops.Etw || ops.etw || {}).DispatchQueueDepth || 0],
+                ['ETW callback failures', (ops.Etw || ops.etw || {}).CallbackFailures || 0],
+                ['ETW handler failures', (ops.Etw || ops.etw || {}).AnalysisHandlerFailures || 0],
+                ['ETW top dropped-event PIDs', (ops.Etw || ops.etw || {}).DispatchDropProducers || ''],
                 ['ETW handler busy', ((ops.Etw || ops.etw || {}).DispatchHandlerBusyMs || 0).toFixed(1) + 'ms'],
                 ['ETW queued bytes', (ops.Etw || ops.etw || {}).DispatchQueuedBytes || 0],
                 ['ETW collection', ((ops.Etw || ops.etw || {}).EventsProcessed || 0) > 0 ? 'Events observed' : 'Unverified: no events observed'],

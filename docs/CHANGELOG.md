@@ -3,6 +3,11 @@
 ### Fixed - "Policy value budget exceeded; inventory incomplete" on machines with many persistent routes
 - The Network Policy Inventory Monitor fingerprints five registry roots. It stopped at 8,192 values per root, so `HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\PersistentRoutes` (29,168 values on a machine with a Pi-hole route set) could never be inventoried and the monitor reported failure on every scan.
 - The per-root value limit is now 65,536 (`MaxPolicyValues`). The 8 MB total and 1 MB per-value byte budgets are unchanged, so an oversized or runaway key still fails closed with "inventory incomplete".
+### Fixed - process/image events dropped inside Gnyida under image-load bursts
+- A machine showed `Windows dropped 0 native events (1377 more were dropped inside Gnyida)`. The observed overflows were in the ProcessImage dispatch lane (process start/stop and image loads), which had only 2,048 slots and 4 MB while the file and network lanes were already scaled 8x and 4x. The lane is now scaled 4x (8,192 slots / 16 MB); capacity remains bounded.
+- ETW health now separates bounded-lane overflows from native callback and analysis-handler failures, retains per-lane overflow counts across ETW restarts, and reports the top five PIDs that filled a lane. `EtwSessionGuard` logs this breakdown at a rate-limited interval. `EtwEventDispatcher` logs a rate-limited warning when one process/image handler takes at least 100 ms, to help identify slow work behind future overflows.
+### Fixed - dashboard confused task liveness with sensor collection checks
+- Sensors without a collection-progress contract were labelled “collection unverified” even while their supervised tasks had fresh heartbeats. The dashboard now reports those as “task running” and shows heartbeat confirmation separately. Only real collection checks that are pending or stale keep the verdict Limited.
 ### Changed - version stamp
 - Version 3.9.9 -> 4.0.0 (patch and minor carry on 9).
 ## [3.9.9] - 2026-11-29

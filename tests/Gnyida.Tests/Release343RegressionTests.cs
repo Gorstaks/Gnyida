@@ -130,6 +130,24 @@ namespace Gnyida.Tests
         }
 
         [Fact]
+        public void ScaledProcessImageLaneAbsorbsBurstAndReportsDroppedProducer()
+        {
+            using var entered = new ManualResetEventSlim(); using var release = new ManualResetEventSlim();
+            using var dispatcher = new PartitionedEtwDispatcher(_ => { }, laneCapacity: 2, laneByteLimit: 1024, processLaneScale: 4);
+            var processImage = new EtwRawEvent { ProviderId = UnifiedEtwSession.Providers.KernelProcess, ProcessId = 4242 };
+            try
+            {
+                Assert.True(dispatcher.TryDispatch(processImage, _ => { entered.Set(); release.Wait(TimeSpan.FromSeconds(10)); }));
+                Assert.True(entered.Wait(TimeSpan.FromSeconds(5)));
+                for (int i = 0; i < 7; i++) Assert.True(dispatcher.TryDispatch(processImage, _ => { }));
+                Assert.False(dispatcher.TryDispatch(processImage, _ => { }));
+                Assert.Equal(1, dispatcher.DropSnapshot()["ProcessImage"]);
+                Assert.Equal("PID 4242 x1", dispatcher.DescribeDropProducers());
+            }
+            finally { release.Set(); }
+        }
+
+        [Fact]
         public void FileLaneRetainsNameReadOrder()
         {
             using var entered = new ManualResetEventSlim(); using var release = new ManualResetEventSlim();

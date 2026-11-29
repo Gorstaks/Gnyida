@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Text;
 using Microsoft.Extensions.Logging;
 
@@ -125,22 +126,27 @@ namespace Gnyida.Core
         // Process Events (Microsoft-Windows-Kernel-Process)
         // 
 
+        private long _lastSlowProcessLaneTicks;
         private void OnKernelProcessEvent(EtwRawEvent evt)
         {
-            if (evt.EventId == ProcessStart)
+            long started = Stopwatch.GetTimestamp();
+            try
             {
-                HandleProcessStart(evt);
-                return;
+                if (evt.EventId == ProcessStart) HandleProcessStart(evt);
+                else if (evt.EventId == ImageLoad) HandleImageLoad(evt);
+                else if (evt.EventId == ProcessStop) HandleProcessStop(evt);
             }
-            if (evt.EventId == ImageLoad)
+            finally
             {
-                HandleImageLoad(evt);
-                return;
+                // A slow handler is what lets the single process/image worker fall behind and overflow its lane.
+                long now = Stopwatch.GetTimestamp();
+                double ms = (now - started) * 1000.0 / Stopwatch.Frequency;
+                long last = Interlocked.Read(ref _lastSlowProcessLaneTicks);
+                if (ms >= 100 && now - last > Stopwatch.Frequency * 30 &&
+                    Interlocked.CompareExchange(ref _lastSlowProcessLaneTicks, now, last) == last)
+                    _logger.LogWarning("[EtwEventDispatcher] Slow process/image handler: event {EventId} for PID {Pid} took {Ms:F0} ms", evt.EventId, evt.ProcessId, ms);
             }
-            if (evt.EventId == ProcessStop)
-                HandleProcessStop(evt);
         }
-
         private void HandleProcessStop(EtwRawEvent evt)
         {
             // Evict the dead PID from MappedModuleCache so its image ranges don't
