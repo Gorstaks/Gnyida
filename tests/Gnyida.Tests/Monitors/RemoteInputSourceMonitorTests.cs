@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Gnyida.Core;
 using Xunit;
@@ -17,7 +18,7 @@ namespace Gnyida.Tests.Monitors
 
             Assert.NotNull(devices);
             foreach (var dev in devices)
-                Assert.True(dev.StartsWith("ROOT\\") || dev.StartsWith("SWD\\"), dev);
+                Assert.True(dev.StartsWith("ROOT\\", StringComparison.Ordinal) || dev.StartsWith("SWD\\", StringComparison.Ordinal), dev);
         }
     }
 }
