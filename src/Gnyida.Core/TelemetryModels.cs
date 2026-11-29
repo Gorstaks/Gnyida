@@ -18,6 +18,12 @@ namespace Gnyida.Core
         public int ParentProcessId { get; set; }
         public string ParentProcessName { get; set; } = string.Empty;
         public string CommandLine { get; set; } = string.Empty;
+        /// <summary>
+        /// True when <see cref="CommandLine"/> holds PowerShell script-block text (ETW 4104) rather than
+        /// the command line of a created process. Script text can describe an attack without doing it
+        /// (detection rules, documentation, test fixtures), so keyword matches on it are not behavior.
+        /// </summary>
+        public bool IsScriptBlockText { get; set; }
     }
 
     public class NetworkTelemetry : TelemetryEvent

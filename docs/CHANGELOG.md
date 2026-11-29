@@ -1,4 +1,20 @@
 # Changelog
+## [3.9.8] - 2026-11-29
+### Fixed - Kaspersky Virus Removal Tool could not run ("database error")
+- KVRT extracts itself into `%TEMP%\{GUID}\` with its own `dbghelp.dll`. The hijack-name plant rule quarantined that file on every run, so the KVRT engine failed to load. All six vault copies from 2026-11-28/29 are the same genuine Microsoft file: dbghelp.dll 6.12.0002.633 (Debugging Tools for Windows), validly Microsoft-signed, SHA-256 `C06430B8CB025BE506BE50A756488E1BCC3827C4F45158D93E4E3EEB98CE1E4F`.
+- New `ApprovedBundledModules`: a compiled-in list of exact name + SHA-256 pairs. A listed file is left in place (on drop, `IsHijackPlantPath`, and at load time, `ModuleIdentity` reason `approved-bundled-module-hash`) only when its hash matches, it carries a valid Microsoft signature, and no non-Microsoft `symsrv.dll` or `srcsrv.dll` sits beside it (a genuine dbghelp loads those from its own folder). The file is held deny-write while it is hashed and verified. File name, folder and the signer of the extracting tool grant nothing, so a dbghelp plant with any other content is still quarantined.
+- A self-extractor may still be writing the file when `Created` fires. For listed names the drop handler now waits up to 5 s for the writer to close the file before hashing, instead of quarantining a half-written copy.
+### Fixed - one dropped DLL was quarantined twice
+- Each write raises `Created` plus one or more `Changed` events, and every event ran its own evaluation: each KVRT `dbghelp.dll` produced two vault entries a few milliseconds apart. `DllUnloadEngine.OnSideloadDllDroppedAsync` now runs one evaluation per path. An event that arrives during it requests exactly one re-check (atomic compare-and-remove), so a file replaced mid-evaluation is still evaluated again.
+### Fixed - AntivirusLite (a defensive PowerShell script) was killed at every logon
+- PowerShell script-block text (ETW 4104) is passed to rules as `ProcessTelemetry.CommandLine`. `LsassAccessRule` gave Tier1 `KillProcessTree` to any text containing "lsass" plus a dump keyword, so a script whose own detection rules mention `minidump via comsvcs.dll` and LSASS was killed six times between 2026-11-25 and 11-29. That was a keyword match, not behavior.
+- `ProcessTelemetry.IsScriptBlockText` marks 4104 events. For them `LsassAccessRule` emits `PowerShell Script Text: Memory Dump Keywords` (Tier2 / LogOnly, 0.50, no family, generic signal) with a 300-character excerpt. Real process command lines keep Tier1 kill authority, so a script that actually dumps LSASS is still contained through the `rundll32`/`procdump` child it starts and through LSASS handle monitoring.
+- Known limit: other command-line rules that also read 4104 text are unchanged in this release.
+### Fixed - incident reports showed "Windows NT 6.2.9200.0"
+- Reports used `Environment.OSVersion`, which reports every release since Windows 8 as 6.2.9200 without a supportedOS manifest. New `OsVersionInfo` reads `CurrentVersion` (product, display version, build, UBR) and corrects the "Windows 10" product name on build 22000 and later. Used by `AutoIncidentReporter`, `ApplicationIntegrityMonitor` and the Agent dashboard export.
+- Tests: `ApprovedModulesAndScriptTextTests` (hash pairing, unknown content under an approved name is still a plant even with a permissive signer check, fail-closed while the file is open for writing, script-text LSASS keywords stay Tier2 after `ApplyTierLaw`, a real `comsvcs.dll MiniDump` command line stays Tier1 kill, OS version formatting).
+### Changed - version stamp
+- Version 3.9.7 -> 3.9.8.
 ## [3.9.7] - 2026-11-29
 ### Added - remote input source monitor
 - New `RemoteInputSourceMonitor` (service, Tier2 / LogOnly, never acts) reports three remote-input signals: a new software-enumerated (ROOT/SWD) keyboard, mouse or HID device after startup, an active session with a non-console client protocol (RDP), and a known remote-control tool process. The tool match is a name hint only (an attacker controls the name) and is reported at 0.35 confidence. Devices present at startup are baselined and logged.

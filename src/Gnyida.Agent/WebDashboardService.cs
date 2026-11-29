@@ -946,7 +946,7 @@ namespace Gnyida.Agent
                 sb.AppendLine($"Service process: {(serviceRunning ? "running" : "not found")}");
                 sb.AppendLine($"Machine: {Environment.MachineName}");
                 sb.AppendLine($"User: {Environment.UserDomainName}\\{Environment.UserName}");
-                sb.AppendLine($"OS: {Environment.OSVersion}");
+                sb.AppendLine($"OS: {Gnyida.Core.OsVersionInfo.Describe()}");
                 sb.AppendLine($"Hardened Mode: ENABLED (always-on)");                sb.AppendLine();
                 sb.AppendLine("Paths:");
                 sb.AppendLine($"  Install:     {AppContext.BaseDirectory}");

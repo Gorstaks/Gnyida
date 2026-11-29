@@ -91,6 +91,15 @@ namespace Gnyida.Core
             if (image.Length > 0 && PathsEqual(mod, image))
                 return Allow("process-image");
 
+            // Exact-content exception for a genuine Microsoft module that a legitimate tool bundles
+            // under a hijack name (KVRT's dbghelp.dll). Anchored on SHA-256 + Microsoft signature,
+            // never on name or folder; see ApprovedBundledModules. Skipped when the caller cannot
+            // verify signatures (null), which keeps the fail-closed contract.
+            if (isMicrosoftSigned != null &&
+                DllUnloadEngine.IsSideloadTargetFileName(mod) &&
+                ApprovedBundledModules.IsApproved(modulePath, isMicrosoftSigned))
+                return Allow("approved-bundled-module-hash");
+
             // Roslyn build-server analyzer shadow-copy. VBCSCompiler / dotnet / MSBuild
             // shadow-copy NuGet-cached analyzers and source generators into
             // %TEMP%\VBCSCompiler\AnalyzerAssemblyLoader\<guid>\N\ and load them from there,

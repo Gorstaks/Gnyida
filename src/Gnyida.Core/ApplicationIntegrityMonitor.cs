@@ -446,7 +446,7 @@ namespace Gnyida.Core
             report.AppendLine($"Report ID:        {reportId}");
             report.AppendLine($"Generated:        {timestamp:yyyy-MM-dd HH:mm:ss} UTC");
             report.AppendLine($"Machine Name:     {Environment.MachineName}");
-            report.AppendLine($"OS Version:       {Environment.OSVersion}");
+            report.AppendLine($"OS Version:       {OsVersionInfo.Describe()}");
             report.AppendLine($"User Account:     {Environment.UserDomainName}\\{Environment.UserName}");
             report.AppendLine();
             report.AppendLine("");

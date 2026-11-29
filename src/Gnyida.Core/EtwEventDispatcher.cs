@@ -470,6 +470,7 @@ namespace Gnyida.Core
                 ProcessName = processName,
                 ProcessId = pid,
                 CommandLine = scriptBlock,
+                IsScriptBlockText = true,
                 ImagePath = "",
                 ParentProcessName = "",
                 Timestamp = evt.Timestamp

@@ -487,7 +487,7 @@ Organized by MonitorGroup. Each group has staggered startup, independent failure
 
 | Rule | Category | Key Signals | Confidence Range |
 |------|----------|-------------|-----------------|
-| `LsassAccessRule` | CredentialDump | LSASS-targeting cmdline tokens, dump file names | 0.85-0.92 |
+| `LsassAccessRule` | CredentialDump | LSASS-targeting cmdline tokens, dump file names. Script-block text (4104) is observe-only (`PowerShell Script Text: Memory Dump Keywords`, Tier2) | 0.85-0.92 |
 | `RansomwareDetectionRule` | Ransomware | Shadow copy deletion, bulk renames, I/O rate, 100+ extensions | 0.68-0.99 |
 | `ReverseShellRule` | ReverseShell | PowerShell/pwsh encoded or inline TCP socket command loop; ordinary encoding stays LogOnly. See [scope](EXPLOIT_PAYLOAD_PROTECTION.md). | 0.85 terminal / 0.50 observe |
 | `ThreatIntelInjectionRule` | ProcessInjection | Kernel-observed VirtualAllocEx, VirtualProtect RWX, APC, SetThreadContext | 0.72-0.93 |
@@ -950,7 +950,7 @@ Module identity is the PE-map backbone. Count is not a signal.
 
 | Item | Reality in 2.2.5 |
 |------|------------------|
-| `ModuleIdentity` | Path tree + Microsoft signature allow/deny. Keep: Windows/Edge WebView/GPU/.NET/WebView2 user-data, process image, app dir except unsigned sideload names, Microsoft-signed Program Files |
+| `ModuleIdentity` | Path tree + Microsoft signature allow/deny. Keep: Windows/Edge WebView/GPU/.NET/WebView2 user-data, process image, app dir except unsigned sideload names, Microsoft-signed Program Files, exact-hash `ApprovedBundledModules` |
 | `DllUnloadEngine` | Unloads mapped modules that fail identity. Hijack-name plants quarantined on drop (file only). explorer/svchost scanned. Never FreeLibrary lsass/csrss/wininit/DISM/NTLite |
 | `MemoryBehaviorAnalyzer` | 5s identity scan. "Module Count Growth" removed |
 | `EtwThreatIntelMonitor` | Ceprkac/WebView2/browsers high-value. MZ or compact unbacked RWX -> strip execute. Large non-MZ JIT ignored |

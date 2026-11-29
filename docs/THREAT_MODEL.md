@@ -226,7 +226,7 @@ Permanent WMI persistence is `__EventFilter` + EventConsumer + `__FilterToConsum
 
 ### v2.2.5 - module identity, not count
 
-A remote inject is a mapped PE that does not belong. `ModuleIdentity` allow/deny and `DllUnloadEngine` FreeLibrary-APC immediately (permanent Tier1). Hijack-name plants (`dbghelp.dll` next to Chrome **or** a Steam game) are quarantined **on drop** so search order cannot bind them. Module *count* is not a signal. Games are not VM_READ (Denuvo) - in-memory inject into a live game is a residual gap. Never FreeLibrary lsass/csrss/wininit/DISM/NTLite.
+A remote inject is a mapped PE that does not belong. `ModuleIdentity` allow/deny and `DllUnloadEngine` FreeLibrary-APC immediately (permanent Tier1). Hijack-name plants (`dbghelp.dll` next to Chrome **or** a Steam game) are quarantined **on drop** so search order cannot bind them. The only exception is an exact SHA-256 match on a Microsoft-signed file in `ApprovedBundledModules` (KVRT's bundled `dbghelp.dll` 6.12); a name or folder never earns it, and a non-Microsoft `symsrv.dll`/`srcsrv.dll` beside it voids it. Module *count* is not a signal. Games are not VM_READ (Denuvo) - in-memory inject into a live game is a residual gap. Never FreeLibrary lsass/csrss/wininit/DISM/NTLite.
 
 ### v2.1.2 - battle hackers, keep play/browse working
 

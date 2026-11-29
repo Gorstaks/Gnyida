@@ -71,6 +71,13 @@ namespace Gnyida.Core
                      cmd.Contains("minidump") || 
                      DumpToolTokens.Any(cmd.Contains)))
                 {
+                    // Script-block text is content, not an action: a defensive script whose rules
+                    // mention "lsass" and "minidump" was killed at every logon. Observe only. A script
+                    // that really dumps LSASS still trips Tier1 elsewhere: the rundll32/procdump child
+                    // it spawns has a real command line, and LSASS handle access is watched directly.
+                    if (pt.IsScriptBlockText)
+                        return BuildScriptTextObservation(pt);
+
                     return new DetectionEvent
                     {
                         RuleName = Name,
@@ -87,6 +94,39 @@ namespace Gnyida.Core
                 }
             }
             return null;
+        }
+
+        private const int ScriptExcerptLength = 300;
+
+        /// <summary>
+        /// Observe-only event for dump keywords inside script-block text. The rule name, signal type and
+        /// family are chosen so tier law cannot promote it (no credential-dump name fragments, no
+        /// LsassAccess signal, no family).
+        /// </summary>
+        internal static DetectionEvent BuildScriptTextObservation(ProcessTelemetry pt)
+        {
+            var text = pt.CommandLine ?? "";
+            var excerpt = text.Length > ScriptExcerptLength ? text.Substring(0, ScriptExcerptLength) + "..." : text;
+            return new DetectionEvent
+            {
+                RuleName = "PowerShell Script Text: Memory Dump Keywords",
+                ProcessName = pt.ProcessName,
+                ProcessId = pt.ProcessId,
+                SignalType = SignalType.Generic,
+                Confidence = 0.50,
+                Tier = DetectionTier.Tier2Indicator,
+                AuthorizedResponse = ResponseAction.LogOnly,
+                Evidence = $"Script block ({text.Length} chars) names the LSA process together with a dump technique. Excerpt: {excerpt}",
+                Reasoning = "Keywords in script text are not an action. Security tools, detection rules and documentation " +
+                            "contain these words. A real dump is detected from the process it spawns or from its handle " +
+                            "access to the LSA process, not from this text.",
+                Metadata = new Dictionary<string, string>
+                {
+                    ["Source"] = "ScriptBlockText",
+                    ["ScriptLength"] = text.Length.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["Action"] = "LogOnly"
+                }
+            };
         }
     }
 

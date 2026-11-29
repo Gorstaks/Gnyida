@@ -31,6 +31,10 @@ namespace Gnyida.Core
         private readonly ILogger<DllUnloadEngine> _logger;
         private readonly ConcurrentDictionary<string, DateTimeOffset> _alertHistory = new();
         private readonly ConcurrentDictionary<string, DateTimeOffset> _remediationHistory = new();
+        // Path -> "re-check requested" while a plant evaluation for that path is running.
+        private readonly ConcurrentDictionary<string, bool> _plantInFlight = new(StringComparer.Ordinal);
+        private const int MaxPlantRechecks = 3;
+        private static readonly TimeSpan ApprovedModuleSettleTimeout = TimeSpan.FromSeconds(5);
         // MBA runs every 5s. Re-Authenticode of the same mapped PE was the LatencyMon
         // hard-fault source (mba-hf.log: 30-107 faults/cycle). Evaluate+WinVerifyTrust
         // only on first sight of a path in that PID. New mapped modules still run identity.
@@ -321,8 +325,57 @@ namespace Gnyida.Core
         {
             var result = new DllUnloadResult { ProcessId = writerPid, ProcessName = writerName ?? "" };
             if (string.IsNullOrEmpty(dllPath) || !File.Exists(dllPath)) return result;
-            if (!IsHijackPlantPath(dllPath) && !ComHijackEvaluator.ShouldQuarantinePayload(dllPath))
+
+            // One write raises Created + Changed (often several Changed). Each event used to run its
+            // own evaluation, so one dbghelp.dll was quarantined twice within milliseconds. Now one
+            // evaluation runs per path; an event that arrives during it asks for exactly one re-check,
+            // so a file swapped mid-evaluation is still evaluated again.
+            var key = dllPath.ToLowerInvariant();
+            if (!_plantInFlight.TryAdd(key, false))
+            {
+                _plantInFlight[key] = true;
                 return result;
+            }
+
+            bool released = false;
+            try
+            {
+                for (int pass = 0; pass < MaxPlantRechecks; pass++)
+                {
+                    _plantInFlight[key] = false;
+                    result = await OnSideloadDllDroppedCoreAsync(dllPath, writerPid, writerName).ConfigureAwait(false);
+                    // Atomic remove only if no event asked for a re-check in the meantime.
+                    if (((ICollection<KeyValuePair<string, bool>>)_plantInFlight).Remove(new KeyValuePair<string, bool>(key, false)))
+                    {
+                        released = true;
+                        return result;
+                    }
+                }
+                return result;
+            }
+            finally
+            {
+                // Once released, the key may already belong to a newer evaluation; never remove that one.
+                if (!released) _plantInFlight.TryRemove(key, out _);
+            }
+        }
+
+        private async Task<DllUnloadResult> OnSideloadDllDroppedCoreAsync(string dllPath, int writerPid, string? writerName)
+        {
+            var result = new DllUnloadResult { ProcessId = writerPid, ProcessName = writerName ?? "" };
+            if (!File.Exists(dllPath)) return result;
+
+            // A self-extractor may still be writing an approved module when Created fires. Hashing a
+            // half-written file would mismatch and quarantine it, so wait for the writer to close it.
+            if (ApprovedBundledModules.HasApprovedName(dllPath))
+                await ApprovedBundledModules.WaitForWriterToFinishAsync(dllPath, ApprovedModuleSettleTimeout).ConfigureAwait(false);
+
+            if (!IsHijackPlantPath(dllPath) && !ComHijackEvaluator.ShouldQuarantinePayload(dllPath))
+            {
+                if (ApprovedBundledModules.IsApproved(dllPath))
+                    _logger.LogInformation("[DllUnloadEngine] Approved bundled module left in place (SHA-256 + Microsoft signature match): {Path}", dllPath);
+                return result;
+            }
 
             try
             {
@@ -425,6 +478,9 @@ namespace Gnyida.Core
                 if (ModuleIdentity.IsOsServicingPath(dllPath))
                     return false;
                 if (ModuleIdentity.IsKeepTree(dllPath) && !ModuleIdentity.IsUserWritableDrop(dllPath))
+                    return false;
+                // Exact-content exception (SHA-256 + Microsoft signature), e.g. KVRT's bundled dbghelp.
+                if (ApprovedBundledModules.IsApproved(dllPath))
                     return false;
                 return true;
             }
