@@ -379,15 +379,15 @@ namespace Gnyida.Tests
         };
 
         [Fact]
-        public void MassDeletion_StillFiresTier1OnUserDataDeletion()
+        public void MassDeletion_CountAloneStaysTier2LogOnly()
         {
             var rule = new SlidingWindowMassDeletionRule();
             DetectionEvent? result = null;
             for (int i = 0; i < 100 && result == null; i++)
                 result = rule.Evaluate(Delete(31001, $@"C:\Users\a\Documents\file{i}.docx"));
             Assert.NotNull(result);
-            Assert.Equal(DetectionTier.Tier1Behavioral, result!.Tier);
-            Assert.Equal(ResponseAction.KillProcessTree, result.AuthorizedResponse);
+            Assert.Equal(DetectionTier.Tier2Indicator, result!.Tier);
+            Assert.Equal(ResponseAction.LogOnly, result.AuthorizedResponse);
         }
 
         [Theory]
@@ -409,7 +409,10 @@ namespace Gnyida.Tests
             for (int i = 0; i < 300; i++)
                 rule.Evaluate(Delete(31003, $@"C:\Users\a\AppData\Local\Temp\t{i}.tmp"));
             for (int i = 0; i < 100 && result == null; i++)
-                result = rule.Evaluate(Delete(31003, $@"D:\Photos\img{i}.jpg"));
+            {
+                string[] extensions = { ".docx", ".xlsx", ".pdf", ".jpg" };
+                result = rule.Evaluate(Delete(31003, $@"D:\Photos\folder{i % 4}\img{i}{extensions[i % extensions.Length]}"));
+            }
             Assert.NotNull(result);
             Assert.Equal(DetectionTier.Tier1Behavioral, result!.Tier);
         }

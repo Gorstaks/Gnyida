@@ -1,4 +1,9 @@
 # Changelog
+## [4.0.3] - 2026-11-30
+### Fixed - bulk file deletion no longer kills tools on count alone
+- `SlidingWindowMassDeletionRule` previously authorized a process-tree kill at 100 deletions in 10 seconds, even when the deleted files were build outputs or image components. The 3.9.5 rename-pattern fix explicitly left this rule unchanged; that gap caused NTLite to be terminated in the 4.0.2 ProgramData logs.
+- A deletion count now emits one Tier2 / LogOnly observation per burst. Tier1 kill authority requires at least 100 sampled paths, at least 80% recognized user-data file types, and those files spread across at least four directories and four file types. A burst can move from an observation to Tier1 if later events in the same window establish this pattern. No process name, image path, signer, or file contents are used for trust, and no file is opened.
+- Tier1 protections for confirmed ransomware extensions, ransom notes, shadow-copy deletion, and rename bursts with a damage pattern are unchanged. This deletion rule remains limited to metadata evidence; a targeted deletion of one database/file type alone is LogOnly.
 ## [4.0.2] - 2026-11-30
 ### Changed - exclude high-volume Kernel-File read events
 - Kernel-File Read (event 15) is no longer enabled in the ETW session. On a busy host these events exceeded 117,000 per second and were rejected before the analysis queue; keeping them subscribed still consumed substantial CPU in the ETW callback. Kernel-File name create/delete events and the other ETW providers remain enabled.

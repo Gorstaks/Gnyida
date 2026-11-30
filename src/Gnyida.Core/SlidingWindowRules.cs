@@ -1,6 +1,6 @@
 // SlidingWindowRules.cs - ported from GorstaksProtection
 //
-// Two production-quality sliding-window detection rules that complement the existing
+// Sliding-window detection rules that complement the existing
 // single-event RansomwareDetectionRule (shadow-copy / renamed-extension):
 //
 //   SlidingWindowRansomwareRule (SENT-SW-001)
@@ -9,9 +9,8 @@
 //     Confidence: 0.90  ->  Tier1 / KillProcessTree
 //
 //   SlidingWindowMassDeletionRule (SENT-SW-002)
-//     Fires when a single process deletes more than DeletionThreshold files
-//     within a 10-second window.
-//     Confidence: 0.85  ->  Tier1 / KillProcessTree
+//     Observes a process deleting DeletionThreshold files within a 10-second window.
+//     Tier1 requires corroborating broad user-data deletion evidence; count alone is LogOnly.
 //
 // Both use:
 //   - Per-PID state in a ConcurrentDictionary
@@ -23,6 +22,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 
 namespace Gnyida.Core
@@ -153,9 +153,9 @@ namespace Gnyida.Core
     // 
 
     /// <summary>
-    /// Fires when a single process performs more than DeletionThreshold file
-    /// deletions within a 10-second sliding window.
-    /// Consistent with wiper malware or ransomware shadow-copy / backup deletion.
+    /// Observes a process deleting DeletionThreshold files within a 10-second sliding window.
+    /// A kill requires broad deletion evidence across user-data extensions and directories;
+    /// a deletion count alone is LogOnly because legitimate bulk-file tools do the same.
     /// </summary>
     public sealed class SlidingWindowMassDeletionRule : IDetectionRule
     {
@@ -175,7 +175,9 @@ namespace Gnyida.Core
                    p.IndexOf(@"\Windows\Temp\", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
-        private const int DeletionThreshold = 100;
+        private const int DeletionThreshold = RansomwareDeletionEvidence.MinFiles;
+        private const int MaxEvidencePaths = 512;
+        private const int EvidenceEvaluationStride = 100;
         private static readonly TimeSpan Window  = TimeSpan.FromSeconds(10);
         private static readonly TimeSpan IdleTtl = TimeSpan.FromMinutes(5);
         private const int EvictionInterval = 1_000;
@@ -199,28 +201,107 @@ namespace Gnyida.Core
             var now      = DateTime.UtcNow;
             var activity = _activity.GetOrAdd(ft.ProcessId, _ => new PidDeletionActivity());
             int count;
+            List<string> sample;
+            DeletionEvidence evidence;
+            bool emitKill;
+            bool evaluateEvidence;
 
             lock (activity)
             {
                 activity.Prune(now, Window);
-                activity.Record(now);
+                if (activity.Count < DeletionThreshold)
+                {
+                    activity.ObservationEmitted = false;
+                    activity.KillEmitted = false;
+                    activity.ThresholdActive = false;
+                    activity.EventsSinceEvidenceEvaluation = 0;
+                }
+                activity.Record(now, ft.FilePath, MaxEvidencePaths);
                 count = activity.Count;
+                if (count < DeletionThreshold)
+                {
+                    sample = new List<string>();
+                    evidence = new DeletionEvidence();
+                    emitKill = false;
+                    evaluateEvidence = false;
+                }
+                else
+                {
+                    evaluateEvidence = !activity.ThresholdActive
+                                       || ++activity.EventsSinceEvidenceEvaluation >= EvidenceEvaluationStride;
+                    if (evaluateEvidence)
+                    {
+                        activity.ThresholdActive = true;
+                        activity.EventsSinceEvidenceEvaluation = 0;
+                        sample = activity.SamplePaths();
+                        evidence = RansomwareDeletionEvidence.Evaluate(sample, count);
+                    }
+                    else
+                    {
+                        sample = new List<string>();
+                        evidence = new DeletionEvidence();
+                    }
+
+                    if (evidence.HasDamagePattern)
+                    {
+                        emitKill = !activity.KillEmitted;
+                        activity.KillEmitted = true;
+                    }
+                    else
+                    {
+                        emitKill = false;
+                    }
+                }
             }
 
             if (Interlocked.Increment(ref _evalCount) % EvictionInterval == 0)
                 EvictIdleEntries(now);
 
             if (count < DeletionThreshold) return null;
+            if (!evaluateEvidence) return null;
 
-            // v3.5.2: A genuine Windows OS-image servicing actor (TrustedInstaller/TiWorker,
-            // DISM, cleanmgr) legitimately deletes hundreds of superseded component files during
-            // update cleanup, which trips this rule. Suppress only when anchored on
-            // non-attacker-controllable facts: the binary lives in a trusted OS servicing tree
-            // AND is Microsoft-signed. Process name alone grants nothing - a dropped
-            // "tiworker.exe" in a user-writable path still fires. This closes the TiWorker.exe
-            // false positive at the source so no kill-grade event is even emitted.
+            if (!evidence.HasDamagePattern)
+            {
+                lock (activity)
+                {
+                    if (activity.ObservationEmitted) return null;
+                    activity.ObservationEmitted = true;
+                }
+                return new DetectionEvent
+                {
+                    RuleName = "File Activity: Rapid File Deletion",
+                    ProcessName = ft.ProcessName,
+                    ProcessId = ft.ProcessId,
+                    SignalType = SignalType.Generic,
+                    Confidence = 0.40,
+                    Tier = DetectionTier.Tier2Indicator,
+                    AuthorizedResponse = ResponseAction.LogOnly,
+                    Evidence = $"Process '{ft.ProcessName}' (PID {ft.ProcessId}) deleted {count} files in {Window.TotalSeconds}s, " +
+                               $"but only {evidence.UserDataFiles} sampled files matched user-data types across " +
+                               $"{evidence.DistinctUserDataDirectories} directories and {evidence.DistinctUserDataExtensions} extensions.",
+                    Reasoning = "A high deletion count alone is common during image building, installation, database maintenance and backup cleanup. " +
+                                "The observed paths do not show broad deletion of user data, so this is logged only.",
+                    Metadata = new Dictionary<string, string>
+                    {
+                        { "RuleId", "SENT-SW-002" },
+                        { "DeletionCount", count.ToString() },
+                        { "WindowSeconds", Window.TotalSeconds.ToString() },
+                        { "UserDataFiles", evidence.UserDataFiles.ToString() },
+                        { "SampledFiles", evidence.SampledFiles.ToString() },
+                        { "UserDataDirectories", evidence.DistinctUserDataDirectories.ToString() },
+                        { "UserDataExtensions", evidence.DistinctUserDataExtensions.ToString() },
+                        { "DamagePattern", "none" },
+                    }
+                };
+            }
+
+            // v3.5.2: A genuine Windows OS-image servicing actor legitimately deletes
+            // superseded component files. Suppress Tier1 only when anchored on a protected OS
+            // path and a valid Microsoft signature; process name alone grants nothing.
             if (WindowsServicingTrust.IsGenuineServicingActor(ft.ProcessId))
                 return null;
+
+            if (!emitKill) return null;
 
             return new DetectionEvent
             {
@@ -232,14 +313,21 @@ namespace Gnyida.Core
                 Tier              = DetectionTier.Tier1Behavioral,
                 AuthorizedResponse = ResponseAction.KillProcessTree,
                 Evidence          = $"Process '{ft.ProcessName}' (PID {ft.ProcessId}) deleted {count} files " +
-                                    $"in {Window.TotalSeconds}s (threshold: {DeletionThreshold}).",
-                Reasoning         = "Deleting over 100 files in 10 seconds is consistent with wiper malware " +
-                                    "or ransomware destroying backups / shadow copies prior to encryption. Kill authorised.",
-                Metadata          = new System.Collections.Generic.Dictionary<string, string>
+                                    $"in {Window.TotalSeconds}s with a broad user-data deletion pattern: " +
+                                    $"{evidence.UserDataFiles} user-data files across {evidence.DistinctUserDataDirectories} directories " +
+                                    $"and {evidence.DistinctUserDataExtensions} extensions. Sample: {string.Join("; ", sample.Take(3))}",
+                Reasoning         = "At least 80% of sampled deletions affect recognized user-data types across multiple directories and extensions, " +
+                                    "which is consistent with a broad data-wiping operation. A deletion count alone is not kill evidence.",
+                Metadata          = new Dictionary<string, string>
                 {
                     { "RuleId",          "SENT-SW-002" },
                     { "DeletionCount",   count.ToString() },
-                    { "WindowSeconds",   Window.TotalSeconds.ToString() }
+                    { "WindowSeconds",   Window.TotalSeconds.ToString() },
+                    { "UserDataFiles", evidence.UserDataFiles.ToString() },
+                    { "SampledFiles", evidence.SampledFiles.ToString() },
+                    { "UserDataDirectories", evidence.DistinctUserDataDirectories.ToString() },
+                    { "UserDataExtensions", evidence.DistinctUserDataExtensions.ToString() },
+                    { "DamagePattern", "broad-user-data-deletion" },
                 }
             };
         }
@@ -258,22 +346,35 @@ namespace Gnyida.Core
 
         private sealed class PidDeletionActivity
         {
-            private readonly List<DateTime> _timestamps = new();
+            private readonly Queue<DateTime> _timestamps = new();
+            private readonly Queue<(DateTime Timestamp, string Path)> _sample = new();
 
             public DateTime LastSeen { get; private set; } = DateTime.UtcNow;
             public int Count => _timestamps.Count;
+            public bool ObservationEmitted { get; set; }
+            public bool KillEmitted { get; set; }
+            public bool ThresholdActive { get; set; }
+            public int EventsSinceEvidenceEvaluation { get; set; }
 
-            public void Record(DateTime when)
+            public void Record(DateTime when, string path, int maxSamples)
             {
-                _timestamps.Add(when);
+                _timestamps.Enqueue(when);
+                if (!string.IsNullOrWhiteSpace(path))
+                {
+                    _sample.Enqueue((when, path));
+                    while (_sample.Count > maxSamples) _sample.Dequeue();
+                }
                 LastSeen = when;
             }
 
             public void Prune(DateTime now, TimeSpan window)
             {
                 var cutoff = now - window;
-                _timestamps.RemoveAll(t => t < cutoff);
+                while (_timestamps.Count > 0 && _timestamps.Peek() < cutoff) _timestamps.Dequeue();
+                while (_sample.Count > 0 && _sample.Peek().Timestamp < cutoff) _sample.Dequeue();
             }
+
+            public List<string> SamplePaths() => _sample.Select(s => s.Path).ToList();
         }
     }
 }
