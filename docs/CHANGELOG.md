@@ -1,4 +1,8 @@
 # Changelog
+## [4.0.2] - 2026-11-30
+### Changed - exclude high-volume Kernel-File read events
+- Kernel-File Read (event 15) is no longer enabled in the ETW session. On a busy host these events exceeded 117,000 per second and were rejected before the analysis queue; keeping them subscribed still consumed substantial CPU in the ETW callback. Kernel-File name create/delete events and the other ETW providers remain enabled.
+- Consequence: `SensitiveStoreReadRule` no longer receives credential-store read observations from ETW. This is a Tier 2 / LogOnly signal; Tier 1 detection and response policy is unchanged.
 ## [4.0.1] - 2026-11-30
 ### Changed - slow process-start diagnostics
 - Slow Kernel Process ETW warnings now include per-stage timings for image-path lookup, parent lookup, baseline update, process creation-time lookup, telemetry fusion, and detection submission. This identifies which synchronous operation is holding the bounded process/image worker when event bursts cause backlog; collection and response behavior are unchanged.

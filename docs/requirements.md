@@ -2,6 +2,11 @@
 
 **Version: 3.7.1**
 
+### ETW collection scope (4.0.2)
+
+- The unified ETW session excludes Microsoft-Windows-Kernel-File Read (event 15), which can fire for every system file read and overwhelm the callback on busy hosts. Kernel-File name create/delete and the other configured ETW event sources remain enabled.
+- Sensitive credential-store read observations from `SensitiveStoreReadRule` are unavailable because their ETW source is excluded. This signal was Tier 2 / LogOnly; Tier 1 response authorization and execution are unchanged.
+
 Primary audience: a standalone home/gaming PC owner, including a potentially targeted individual. Preserve normal browsing, games, downloads and user-initiated streaming/media use; do not assume another antivirus or corporate infrastructure. Security decisions must remain explainable under a source-aware attacker.
 
 ### Red/blue audit remediation (3.7.1)

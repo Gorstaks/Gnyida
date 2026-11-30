@@ -7,12 +7,13 @@ namespace Gnyida.Core
     internal static class EtwCollectionPolicy
     {
         // Same policy for native event-ID filters and the managed callback fallback.
-        // Header-only: never parse payloads or resolve processes on ProcessTrace. The one exception is
-        // Kernel-File admission (UnifiedEtwSession / CredentialReadTracker): a fixed-offset FileKey read.
+        // Header-only: never parse payloads or resolve processes on ProcessTrace. Kernel-File Read (15)
+        // is intentionally excluded: it fires for virtually every system read and overwhelmed the ETW
+        // callback on busy hosts. File name create/delete events remain enabled.
         internal static bool Consumes(Guid provider, ushort id)
         {
             if (provider == UnifiedEtwSession.Providers.KernelProcess) return id == 1 || id == 2 || id == 5;
-            if (provider == UnifiedEtwSession.Providers.KernelFile) return id == 10 || id == 11 || id == 15;
+            if (provider == UnifiedEtwSession.Providers.KernelFile) return id == 10 || id == 11;
             if (provider == UnifiedEtwSession.Providers.KernelRegistry) return id == 1 || id == 3 || id == 5 || id == 6;
             if (provider == UnifiedEtwSession.Providers.KernelNetwork) return id == 12 || id == 15 || id == 42 || id == 43 || id == 56 || id == 57;
             if (provider == UnifiedEtwSession.Providers.DnsClient) return id == 3006 || id == 3008;
@@ -27,7 +28,7 @@ namespace Gnyida.Core
         internal static ushort[] EventIds(Guid provider)
         {
             if (provider == UnifiedEtwSession.Providers.KernelProcess) return new ushort[] { 1, 2, 5 };
-            if (provider == UnifiedEtwSession.Providers.KernelFile) return new ushort[] { 10, 11, 15 };
+            if (provider == UnifiedEtwSession.Providers.KernelFile) return new ushort[] { 10, 11 };
             if (provider == UnifiedEtwSession.Providers.KernelRegistry) return new ushort[] { 1, 3, 5, 6 };
             if (provider == UnifiedEtwSession.Providers.KernelNetwork) return new ushort[] { 12, 15, 42, 43, 56, 57 };
             if (provider == UnifiedEtwSession.Providers.DnsClient) return new ushort[] { 3006, 3008 };
