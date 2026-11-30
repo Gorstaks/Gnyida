@@ -1,4 +1,8 @@
 # Changelog
+## [4.0.4] - 2026-11-30
+### Fixed - slow process identity reads no longer hold the ancestry cache lock
+- `ProcessAncestryCache` called the operating-system identity reader while holding its global cache lock. A slow process/image lookup could block unrelated ETW parent lookups and grow the service thread pool. The ProgramData diagnostics recorded parent-lookup stalls up to 879 ms and thread counts approaching 1,000 before restart.
+- Live process identity is now read before taking the cache lock; only the cache update is serialized. Creation-time checks prevent an older read from replacing a newer process after PID reuse. Unknown or stale identity remains fail-closed for response targeting.
 ## [4.0.3] - 2026-11-30
 ### Fixed - bulk file deletion no longer kills tools on count alone
 - `SlidingWindowMassDeletionRule` previously authorized a process-tree kill at 100 deletions in 10 seconds, even when the deleted files were build outputs or image components. The 3.9.5 rename-pattern fix explicitly left this rule unchanged; that gap caused NTLite to be terminated in the 4.0.2 ProgramData logs.

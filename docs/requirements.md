@@ -12,6 +12,10 @@
 - A burst of 100 or more deletes in 10 seconds is not sufficient for Tier1. It is reported once as Tier2 / LogOnly unless at least 100 sampled file paths show 80% or more recognized user-data extensions across at least four directories and four extensions. If the pattern emerges later in the same sliding window, Tier1 may be emitted then.
 - The decision uses file-event paths only and never opens files. Process names, image paths and signers do not grant trust. A mass deletion limited to a database file type or one directory is observe-only; separate ransomware extension, ransom-note, shadow-copy and rename-pattern detections retain their existing policy.
 
+### Process identity lookup contention (4.0.4)
+
+- Operating-system process identity reads must happen outside the shared ancestry-cache lock. Cache mutation stays serialized and must revalidate process creation time so a delayed result cannot replace a newer process that reused the PID. Unknown or stale identity cannot authorize a response.
+
 Primary audience: a standalone home/gaming PC owner, including a potentially targeted individual. Preserve normal browsing, games, downloads and user-initiated streaming/media use; do not assume another antivirus or corporate infrastructure. Security decisions must remain explainable under a source-aware attacker.
 
 ### Red/blue audit remediation (3.7.1)

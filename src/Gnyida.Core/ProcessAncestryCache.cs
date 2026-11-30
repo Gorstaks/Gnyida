@@ -108,16 +108,21 @@ namespace Gnyida.Core
 
         public void RecordProcessStart(int pid, int parentPid, string processName, string imagePath)
         {
+            // The OS read is slow (it enumerates every process) and must not run under _gate: callers on
+            // many threads used to queue and spin on the lock behind it. Only the cache update is serialized.
+            var live = _readIdentity(pid);
+            // Delayed telemetry for a different image cannot overwrite live identity.
+            if (live != null && (live.CreationTicks <= 0 ||
+                !SameName(live.Name, processName) ||
+                (!string.IsNullOrEmpty(imagePath) && !string.IsNullOrEmpty(live.ImagePath) &&
+                 !string.Equals(imagePath, live.ImagePath, StringComparison.OrdinalIgnoreCase)))) return;
+            live ??= new Identity { Pid = pid, Name = processName, ImagePath = imagePath ?? "" };
+            live.ParentPid = parentPid;
             lock (_gate)
             {
-                var live = _readIdentity(pid);
-                // Delayed telemetry for a different image cannot overwrite live identity.
-                if (live != null && (live.CreationTicks <= 0 ||
-                    !SameName(live.Name, processName) ||
-                    (!string.IsNullOrEmpty(imagePath) && !string.IsNullOrEmpty(live.ImagePath) &&
-                     !string.Equals(imagePath, live.ImagePath, StringComparison.OrdinalIgnoreCase)))) return;
-                live ??= new Identity { Pid = pid, Name = processName, ImagePath = imagePath ?? "" };
-                live.ParentPid = parentPid;
+                // A concurrent reader may already have stored a newer process on this PID; keep it.
+                if (live.CreationTicks > 0 && _cache.TryGetValue(pid, out var existing) &&
+                    existing.Process.CreationTicks > live.CreationTicks) return;
                 _cache[pid] = new Entry { Process = live };
             }
         }
@@ -132,12 +137,18 @@ namespace Gnyida.Core
         public bool TryGetLiveProcessInfo(int pid, out (int parentId, string name, string imagePath) info)
         {
             info = (0, "unknown", "");
+            // Read outside _gate (see RecordProcessStart); validate and update under it.
+            var live = _readIdentity(pid);
+            if (live == null || live.CreationTicks <= 0) return false;
             lock (_gate)
             {
-                var live = _readIdentity(pid);
-                if (live == null || live.CreationTicks <= 0) return false;
                 if (!_cache.TryGetValue(pid, out var entry) || entry.Process.CreationTicks != live.CreationTicks)
+                {
+                    // This read raced with PID reuse and another thread already stored the newer process.
+                    // The read describes a process that no longer owns the PID: fail closed.
+                    if (entry != null && entry.Process.CreationTicks > live.CreationTicks) return false;
                     _cache[pid] = entry = new Entry { Process = live };
+                }
                 entry.DeadSince = null;
                 info = (entry.Process.ParentPid, live.Name, live.ImagePath);
                 return true;
