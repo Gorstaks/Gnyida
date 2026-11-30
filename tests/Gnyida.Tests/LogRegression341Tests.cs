@@ -106,10 +106,12 @@ namespace Gnyida.Tests
         }
 
         [Fact]
-        public void CollectionRetainsCredentialNameAndReadEventsButOmitsUnusedHighVolumeEvents()
+        public void CollectionKeepsFileNameEventsButOmitsHighVolumeReadsAndUnusedWrites()
         {
             var files = EtwCollectionPolicy.EventIds(UnifiedEtwSession.Providers.KernelFile);
-            Assert.Contains((ushort)10, files); Assert.Contains((ushort)11, files); Assert.Contains((ushort)15, files);
+            Assert.Contains((ushort)10, files); Assert.Contains((ushort)11, files);
+            Assert.DoesNotContain((ushort)15, files); // every system file read overwhelmed the ETW callback on busy hosts
+            Assert.False(EtwCollectionPolicy.Consumes(UnifiedEtwSession.Providers.KernelFile, 15));
             Assert.DoesNotContain((ushort)16, files); // unused write events caused unnecessary traffic
             Assert.Equal(new ushort[] { 1, 2, 5 }, EtwCollectionPolicy.EventIds(UnifiedEtwSession.Providers.KernelProcess));
             Assert.Empty(EtwCollectionPolicy.EventIds(UnifiedEtwSession.Providers.ThreatIntelligence));
