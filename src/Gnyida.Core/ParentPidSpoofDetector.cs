@@ -31,6 +31,7 @@ namespace Gnyida.Core
         private readonly ILogger<ParentPidSpoofDetector> _logger;
         private readonly System.Threading.Timer _timer;
         private readonly HashSet<int> _alertedPids = new();
+        private int _scanning;
 
         // NtQueryInformationProcess resolved dynamically via NativeResolver (no PE import bait).
 
@@ -64,6 +65,19 @@ namespace Gnyida.Core
 
         private void Scan(object? state)
         {
+            // The timer fires every 10 s whether or not the last scan finished. Hashing large signed images
+            // could make one scan outlast the period, so scans stacked up on the thread pool and raced on
+            // _alertedPids. Skip a tick instead; the next one rescans everything.
+            if (Interlocked.CompareExchange(ref _scanning, 1, 0) != 0) return;
+            // One signature check per image path per scan: dozens of browser/Electron processes share one
+            // executable, and each check re-hashes the whole file.
+            var signedThisScan = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            bool IsSigned(string path)
+            {
+                if (!signedThisScan.TryGetValue(path, out var signed))
+                    signedThisScan[path] = signed = _signerTrust.IsSignedFile(path);
+                return signed;
+            }
             try
             {
                 foreach (var proc in Process.GetProcesses())
@@ -100,7 +114,7 @@ namespace Gnyida.Core
                         if (isDev || isBrowser)
                         {
                             // Only skip if the binary is validly signed - no path-based trust
-                            if (!string.IsNullOrEmpty(imagePath) && _signerTrust.IsSignedFile(imagePath!))
+                            if (!string.IsNullOrEmpty(imagePath) && IsSigned(imagePath!))
                             {
                                 continue;
                             }
@@ -115,7 +129,7 @@ namespace Gnyida.Core
                         // Signed official installers (Git-2.x-64-bit.exe, etc.)
                         if (!string.IsNullOrEmpty(imagePath) &&
                             InstallerHeuristics.LooksLikeInstallerName(proc.ProcessName, imagePath) &&
-                            (SecurityValidation.VerifyAuthenticodeSignature(imagePath!) || _signerTrust.IsSignedFile(imagePath!)))
+                            (SecurityValidation.VerifyAuthenticodeSignature(imagePath!) || IsSigned(imagePath!)))
                         {
                             continue;
                         }
@@ -169,6 +183,7 @@ namespace Gnyida.Core
             {
                 _logger.LogDebug(ex, "[ParentPidSpoofDetector] Scan error");
             }
+            finally { Interlocked.Exchange(ref _scanning, 0); }
         }
 
         private bool IsBenignInstallerParent(int parentPid)

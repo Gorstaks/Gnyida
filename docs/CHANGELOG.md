@@ -1,20 +1,31 @@
 # Changelog
-## [4.0.4] - 2026-11-30
+## [4.0.1] - 2026-11-30
+Consolidated release. Builds 4.0.1-4.0.6 were tested locally and are released together as 4.0.1; the earlier 4.0.1-4.0.4 GitHub releases were withdrawn.
+### Fixed - per-connection process lookups and signature checks still cost about 2 cores
+- After the two fixes below, a profile of the pre-release build showed 48% of service CPU in `ProcessAncestryCache.ReadIdentity`, called for every connection by `NetworkMonitor` and `AppNetworkPolicyMonitor`. Each call ran `Process.GetProcessById` twice, and each of those snapshots every process on the system.
+- `ReadIdentity` now opens one `PROCESS_QUERY_LIMITED_INFORMATION` handle and reads creation time, exit state, parent PID and image path from it. While the handle is open the PID cannot be reused, so the fields belong to one process without the old double read. An exited process (non-zero exit time) has no live identity. When the image path cannot be read, the snapshot reader is used as before. Because the handle asks for limited access instead of the full access `Process.Handle` requested, processes that refused full access (for example protected processes) now have a live identity; response policy and Tier law are unchanged.
+- `AppNetworkPolicyMonitor` re-verified (and re-hashed) each connected process image every 500 ms, about 24% of CPU. The staging-process signature verdict is now kept per running process instance (PID + creation time + image path). Windows refuses writes to an executable mapped as a running image, and replacing the file at that path does not change the running process. A new process or a different path is verified again, unknown creation time is never memoized, the table is pruned as processes exit and capped at 4,096 entries.
+- Tests: `HandleReader_MatchesProcessApiForLiveProcess`, `HandleReader_ExitedProcessHasNoLiveIdentity`, `ShortProcessName_MatchesProcessNameSemantics`. No detection rule, tier or response changed.
+### Fixed - signature cache re-hashing used most of the service's CPU
+- After the ancestry-cache lock fix below, an ETW CPU profile of the pre-release service (about 6 cores busy) showed 70% of samples in `SignerTrustService.FileFingerprint`. Since 3.7.1 every signer-cache hit re-hashes the whole file with SHA-256, and on .NET Framework `SHA256.Create()` is the managed implementation.
+- `ParentPidSpoofDetector` checked the signature once per browser/dev-tool process every 10 seconds, so dozens of Chrome or Electron processes re-hashed the same 3-200 MB executable. A scan could outlast its 10-second timer, and the next scan then started on top of it on another thread pool thread (also racing on its alerted-PID set). Scans now skip a tick while one is running, and each image path is verified once per scan.
+- `AppNetworkPolicyMonitor` re-checked the image of every established connection every 500 ms. The staging-process check now verifies each image path once per scan.
+- `FileFingerprint` hashes with CNG (`SHA256Cng`), which produces the identical digest faster. Cache validation is unchanged: size, both timestamps and a full-file SHA-256 must still match before a cached verdict is reused, and no verdict is reused across scans.
+- Test: `FingerprintDigestIsStandardSha256OfWholeFile`. No detection rule, tier or response changed.
 ### Fixed - slow process identity reads no longer hold the ancestry cache lock
 - `ProcessAncestryCache` called the operating-system identity reader while holding its global cache lock. A slow process/image lookup could block unrelated ETW parent lookups and grow the service thread pool. The ProgramData diagnostics recorded parent-lookup stalls up to 879 ms and thread counts approaching 1,000 before restart.
 - Live process identity is now read before taking the cache lock; only the cache update is serialized. Creation-time checks prevent an older read from replacing a newer process after PID reuse. Unknown or stale identity remains fail-closed for response targeting.
-## [4.0.3] - 2026-11-30
 ### Fixed - bulk file deletion no longer kills tools on count alone
-- `SlidingWindowMassDeletionRule` previously authorized a process-tree kill at 100 deletions in 10 seconds, even when the deleted files were build outputs or image components. The 3.9.5 rename-pattern fix explicitly left this rule unchanged; that gap caused NTLite to be terminated in the 4.0.2 ProgramData logs.
+- `SlidingWindowMassDeletionRule` previously authorized a process-tree kill at 100 deletions in 10 seconds, even when the deleted files were build outputs or image components. The 3.9.5 rename-pattern fix explicitly left this rule unchanged; that gap caused NTLite to be terminated in ProgramData logs from a pre-release build.
 - A deletion count now emits one Tier2 / LogOnly observation per burst. Tier1 kill authority requires at least 100 sampled paths, at least 80% recognized user-data file types, and those files spread across at least four directories and four file types. A burst can move from an observation to Tier1 if later events in the same window establish this pattern. No process name, image path, signer, or file contents are used for trust, and no file is opened.
 - Tier1 protections for confirmed ransomware extensions, ransom notes, shadow-copy deletion, and rename bursts with a damage pattern are unchanged. This deletion rule remains limited to metadata evidence; a targeted deletion of one database/file type alone is LogOnly.
-## [4.0.2] - 2026-11-30
 ### Changed - exclude high-volume Kernel-File read events
 - Kernel-File Read (event 15) is no longer enabled in the ETW session. On a busy host these events exceeded 117,000 per second and were rejected before the analysis queue; keeping them subscribed still consumed substantial CPU in the ETW callback. Kernel-File name create/delete events and the other ETW providers remain enabled.
 - Consequence: `SensitiveStoreReadRule` no longer receives credential-store read observations from ETW. This is a Tier 2 / LogOnly signal; Tier 1 detection and response policy is unchanged.
-## [4.0.1] - 2026-11-30
 ### Changed - slow process-start diagnostics
 - Slow Kernel Process ETW warnings now include per-stage timings for image-path lookup, parent lookup, baseline update, process creation-time lookup, telemetry fusion, and detection submission. This identifies which synchronous operation is holding the bounded process/image worker when event bursts cause backlog; collection and response behavior are unchanged.
+### Changed - version stamp
+- Version 4.0.0 -> 4.0.1.
 ## [4.0.0] - 2026-11-29
 ### Fixed - "Policy value budget exceeded; inventory incomplete" on machines with many persistent routes
 - The Network Policy Inventory Monitor fingerprints five registry roots. It stopped at 8,192 values per root, so `HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\PersistentRoutes` (29,168 values on a machine with a Pi-hole route set) could never be inventoried and the monitor reported failure on every scan.

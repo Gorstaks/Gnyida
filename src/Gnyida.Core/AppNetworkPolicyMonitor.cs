@@ -113,6 +113,7 @@ namespace Gnyida.Core
             try
             {
                 if (_disposed) return;
+                PruneSignedInstances();
 
                 // Helper to resolve process name and register the connection
                 void ProcessEstabConnection(int pid, string remoteIp)
@@ -411,6 +412,45 @@ namespace Gnyida.Core
         /// An attacker with persistence (Run key, scheduled task) would otherwise have their
         /// C2 subnets learned as normal within the first 30 minutes.
         /// </summary>
+        // Signature verdict per running process instance (PID + creation time + image path). Every established
+        // connection used to re-check, and re-hash, its process image every 500 ms. The verdict describes the image
+        // the process was started from: Windows refuses writes to an executable while it is mapped as a running
+        // image, and renaming it and dropping another file at that path does not change the running process. A new
+        // process (new creation time) or a different image path is verified again. Unknown creation time is never
+        // memoized. Pruned when processes exit.
+        private readonly ConcurrentDictionary<(int Pid, long StartTicks), (string ImagePath, bool Signed)> _signedByInstance = new();
+        private const int MaxSignedInstances = 4096;
+        private int _scansSincePrune;
+
+        private bool IsSignedStagingImage(int pid, string imagePath)
+        {
+            long start = SecurityValidation.TryGetProcessCreationTime(pid);
+            if (start <= 0) return _signerTrust!.IsSignedFile(imagePath);
+            var key = (pid, start);
+            if (_signedByInstance.TryGetValue(key, out var known) &&
+                string.Equals(known.ImagePath, imagePath, StringComparison.OrdinalIgnoreCase))
+                return known.Signed;
+            bool signed = _signerTrust!.IsSignedFile(imagePath);
+            // Re-read: if the PID was reused during verification, do not attribute the verdict to the new process.
+            if (SecurityValidation.TryGetProcessCreationTime(pid) == start)
+            {
+                if (_signedByInstance.Count >= MaxSignedInstances) _signedByInstance.Clear();
+                _signedByInstance[key] = (imagePath, signed);
+            }
+            return signed;
+        }
+
+        private void PruneSignedInstances()
+        {
+            if (++_scansSincePrune < 120) return; // about once a minute at 500 ms per scan
+            _scansSincePrune = 0;
+            ProcessInstanceTable.Prune(_signedByInstance, pid =>
+            {
+                long start = SecurityValidation.TryGetProcessCreationTime(pid);
+                return start > 0 ? start : (long?)null;
+            });
+        }
+
         private bool IsUntrustedStagingProcess(int pid)
         {
             try
@@ -419,7 +459,7 @@ namespace Gnyida.Core
                 if (string.IsNullOrEmpty(imagePath)) return true; // No path = suspicious
 
                 // If the binary is Authenticode-signed, allow it into the learning phase
-                if (_signerTrust != null && _signerTrust.IsSignedFile(imagePath!))
+                if (_signerTrust != null && IsSignedStagingImage(pid, imagePath!))
                     return false;
 
                 // v1.8.3: known portable UUP/download tools may be unsigned under Downloads -

@@ -31,6 +31,25 @@ namespace Gnyida.Tests
         }
 
         [Fact]
+        public void FingerprintDigestIsStandardSha256OfWholeFile()
+        {
+            // The CNG hasher must produce exactly the SHA-256 the managed implementation did.
+            var path = Path.GetTempFileName();
+            try
+            {
+                var data = new byte[3 * 1024 * 1024 + 17];
+                new Random(7).NextBytes(data);
+                File.WriteAllBytes(path, data);
+                string expected;
+                using (var managed = new System.Security.Cryptography.SHA256Managed())
+                    expected = Convert.ToBase64String(managed.ComputeHash(data));
+                var fingerprint = SignerTrustService.FileFingerprint(path);
+                Assert.EndsWith("|" + expected, fingerprint, StringComparison.Ordinal);
+                Assert.StartsWith(data.Length + "|", fingerprint, StringComparison.Ordinal);
+            }
+            finally { File.Delete(path); }
+        }
+        [Fact]
         public void PruneRemovesOldEdgesFromLiveProcesses()
         {
             var graph = new EventGraph();

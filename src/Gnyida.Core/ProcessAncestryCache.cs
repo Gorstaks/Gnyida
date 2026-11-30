@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -44,7 +46,73 @@ namespace Gnyida.Core
             }
         }
 
+        private const uint ProcessQueryLimitedInformation = 0x1000;
+        private const int ErrorInvalidParameter = 87;
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool GetProcessTimes(IntPtr process, out long creation, out long exit, out long kernel, out long user);
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "QueryFullProcessImageNameW")]
+        private static extern bool QueryFullProcessImageName(IntPtr process, uint flags, StringBuilder path, ref int size);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr handle);
+
+        /// <summary>
+        /// Every lookup reads live identity. The previous reader called Process.GetProcessById twice, and each
+        /// call snapshots every process on the system; with per-connection lookups from the network monitors this
+        /// was the service's largest CPU cost. This reader opens one QUERY_LIMITED handle and reads creation time,
+        /// exit state, parent and image path from it. While the handle is open the PID cannot be reused, so all
+        /// fields belong to one process without the old double read. Falls back to the snapshot reader only when
+        /// the image path cannot be read from the handle.
+        /// </summary>
         private static Identity? ReadIdentity(int pid, ILogger<ProcessAncestryCache> logger)
+        {
+            if (pid <= 0) return null;
+            IntPtr handle = NativeResolver.OpenProcess(ProcessQueryLimitedInformation, false, pid);
+            if (handle == IntPtr.Zero)
+            {
+                int error = Marshal.GetLastWin32Error();
+                // Exited (87) or not openable: the old reader also returned no live identity for both.
+                if (error != ErrorInvalidParameter) logger.LogDebug("Process identity unavailable for PID {Pid} (open error {Error})", pid, error);
+                return null;
+            }
+            try
+            {
+                if (!GetProcessTimes(handle, out long created, out long exited, out _, out _) || created <= 0)
+                    return null;
+                // A handle keeps an exited process object alive; it is not a live process.
+                if (exited != 0) return null;
+                var builder = new StringBuilder(1024);
+                int size = builder.Capacity;
+                if (!QueryFullProcessImageName(handle, 0, builder, ref size) || size <= 0)
+                    return ReadIdentityFromSnapshot(pid, logger);
+                string imagePath = builder.ToString();
+                var pbi = new ParentPidSpoofDetector.PROCESS_BASIC_INFORMATION();
+                int status = NativeResolver.NtQueryInformationProcess(handle, 0, ref pbi, out _);
+                return new Identity
+                {
+                    Pid = pid,
+                    // Same value the snapshot reader produced (Process.StartTime converted to UTC).
+                    CreationTicks = DateTime.FromFileTime(created).ToUniversalTime().Ticks,
+                    Name = ShortProcessName(imagePath),
+                    ParentPid = status == 0 ? pbi.InheritedFromUniqueProcessId.ToInt32() : 0,
+                    ImagePath = imagePath
+                };
+            }
+            finally { CloseHandle(handle); }
+        }
+
+        /// <summary>Process.ProcessName semantics: file name with a trailing ".exe" removed, other extensions kept.</summary>
+        internal static string ShortProcessName(string imagePath)
+        {
+            string name;
+            try { name = System.IO.Path.GetFileName(imagePath); }
+            catch (ArgumentException) { return ""; }
+            return name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name.Substring(0, name.Length - 4) : name;
+        }
+
+        private static Identity? ReadIdentityFromSnapshot(int pid, ILogger<ProcessAncestryCache> logger)
         {
             try
             {

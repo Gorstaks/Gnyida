@@ -283,7 +283,10 @@ namespace Gnyida.Core
                 var info = new FileInfo(filePath);
                 if (!info.Exists) return "";
                 using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                using var sha = System.Security.Cryptography.SHA256.Create();
+                // Every cache hit re-hashes the whole file. On .NET Framework SHA256.Create() is the managed
+                // implementation, which made re-hashing large Electron/browser images the service's main CPU
+                // cost. CNG (BCrypt) produces the identical digest several times faster.
+                using var sha = new System.Security.Cryptography.SHA256Cng();
                 var digest = sha.ComputeHash(stream);
                 return info.Length + "|" + info.LastWriteTimeUtc.Ticks + "|" + info.CreationTimeUtc.Ticks + "|" + Convert.ToBase64String(digest);
             }

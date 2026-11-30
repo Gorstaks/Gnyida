@@ -93,6 +93,36 @@ namespace Gnyida.Tests
         }
 
         [Fact]
+        public void HandleReader_MatchesProcessApiForLiveProcess()
+        {
+            using var me = System.Diagnostics.Process.GetCurrentProcess();
+            using var cache = new ProcessAncestryCache();
+            Assert.True(cache.TryGetLiveProcessInfo(me.Id, out var info));
+            Assert.Equal(me.ProcessName, info.name, ignoreCase: true);
+            Assert.Equal(SecurityValidation.GetProcessImagePath(me.Id), info.imagePath, ignoreCase: true);
+            Assert.True(info.parentId > 0);
+        }
+
+        [Fact]
+        public void HandleReader_ExitedProcessHasNoLiveIdentity()
+        {
+            using var child = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c exit 0")
+            { UseShellExecute = false, CreateNoWindow = true })!;
+            int pid = child.Id;
+            Assert.True(child.WaitForExit(10000));
+            // The Process object still holds a handle, so the exited process object (and its PID) stay reserved.
+            using var cache = new ProcessAncestryCache();
+            Assert.False(cache.TryGetLiveProcessInfo(pid, out _));
+        }
+
+        [Theory]
+        [InlineData(@"C:\Program Files\App\app.exe", "app")]
+        [InlineData(@"C:\Tools\name.with.dots.EXE", "name.with.dots")]
+        [InlineData(@"C:\Windows\System32\screen.scr", "screen.scr")]
+        public void ShortProcessName_MatchesProcessNameSemantics(string path, string expected)
+            => Assert.Equal(expected, ProcessAncestryCache.ShortProcessName(path));
+
+        [Fact]
         public void UnknownCreationTime_IsNeverALiveResponseTarget()
         {
             using var cache = new ProcessAncestryCache(_ => Process(0), false);
