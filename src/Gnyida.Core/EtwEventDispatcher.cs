@@ -130,9 +130,10 @@ namespace Gnyida.Core
         private void OnKernelProcessEvent(EtwRawEvent evt)
         {
             long started = Stopwatch.GetTimestamp();
+            EtwProcessStartStageTimings? processStartTimings = null;
             try
             {
-                if (evt.EventId == ProcessStart) HandleProcessStart(evt);
+                if (evt.EventId == ProcessStart) processStartTimings = HandleProcessStart(evt);
                 else if (evt.EventId == ImageLoad) HandleImageLoad(evt);
                 else if (evt.EventId == ProcessStop) HandleProcessStop(evt);
             }
@@ -144,7 +145,14 @@ namespace Gnyida.Core
                 long last = Interlocked.Read(ref _lastSlowProcessLaneTicks);
                 if (ms >= 100 && now - last > Stopwatch.Frequency * 30 &&
                     Interlocked.CompareExchange(ref _lastSlowProcessLaneTicks, now, last) == last)
-                    _logger.LogWarning("[EtwEventDispatcher] Slow process/image handler: event {EventId} for PID {Pid} took {Ms:F0} ms", evt.EventId, evt.ProcessId, ms);
+                    _logger.LogWarning("[EtwEventDispatcher] Slow process/image handler: event {EventId} for PID {Pid} took {Ms:F0} ms; process-start stages (ms): imagePath={ImagePathMs}, parentLookup={ParentLookupMs}, baseline={BaselineMs}, creationTime={CreationTimeMs}, fusion={FusionMs}, detectionSubmit={DetectionSubmitMs}",
+                        evt.EventId, evt.ProcessId, ms,
+                        processStartTimings?.ImagePathMs ?? 0,
+                        processStartTimings?.ParentLookupMs ?? 0,
+                        processStartTimings?.BaselineMs ?? 0,
+                        processStartTimings?.CreationTimeMs ?? 0,
+                        processStartTimings?.FusionMs ?? 0,
+                        processStartTimings?.DetectionSubmitMs ?? 0);
             }
         }
         private void HandleProcessStop(EtwRawEvent evt)
@@ -190,37 +198,48 @@ namespace Gnyida.Core
             _ = _dllUnloadEngine.NotifyMappedModuleAsync(pid, name, path);
         }
 
-        private void HandleProcessStart(EtwRawEvent evt)
+        private EtwProcessStartStageTimings? HandleProcessStart(EtwRawEvent evt)
         {
-            if (evt.UserData == IntPtr.Zero || evt.UserDataLength < 24) return;
+            if (evt.UserData == IntPtr.Zero || evt.UserDataLength < 24) return null;
+
+            long imagePathMs = 0, parentLookupMs = 0, baselineMs = 0;
+            long creationTimeMs = 0, fusionMs = 0, detectionSubmitMs = 0;
 
             int pid = Marshal.ReadInt32(evt.UserData, 0);
             int parentPid = Marshal.ReadInt32(evt.UserData, 12);
 
-            if (pid <= 4) return;
+            if (pid <= 4) return null;
 
             // Resolve process details via PID (more reliable than variable-length ETW payload)
+            long phaseStarted = Stopwatch.GetTimestamp();
             string imagePath = SecurityValidation.GetProcessImagePath(pid) ?? "";
+            imagePathMs = ElapsedMilliseconds(phaseStarted);
             string processName = !string.IsNullOrEmpty(imagePath) ? Path.GetFileName(imagePath) : "";
 
             if (string.IsNullOrEmpty(processName))
             {
-                try { processName = ReadProcessName(pid); } catch { return; }
+                phaseStarted = Stopwatch.GetTimestamp();
+                try { processName = ReadProcessName(pid); } catch { return null; }
+                finally { imagePathMs += ElapsedMilliseconds(phaseStarted); }
             }
 
             // Resolve parent
             string parentName = "";
+            phaseStarted = Stopwatch.GetTimestamp();
             try { parentName = _ancestryCache.GetProcessInfo(parentPid).name; } catch (Exception ex) { _logger.LogDebug(ex, "[EtwEventDispatcher] HandleProcessStart failed"); }
+            finally { parentLookupMs = ElapsedMilliseconds(phaseStarted); }
 
             // Update baseline
+            phaseStarted = Stopwatch.GetTimestamp();
             _baseline?.RecordProcess(processName, imagePath, pid, parentName);
+            baselineMs = ElapsedMilliseconds(phaseStarted);
 
             // Emit telemetry
             var telemetry = new ProcessTelemetry
             {
                 ProcessName = processName,
                 ProcessId = pid,
-                CreationTime = SecurityValidation.TryGetProcessCreationTime(pid, _logger),
+                CreationTime = GetProcessCreationTime(pid, _logger, out creationTimeMs),
                 ParentProcessId = parentPid,
                 ParentProcessName = parentName,
                 ImagePath = imagePath,
@@ -228,8 +247,12 @@ namespace Gnyida.Core
                 Timestamp = evt.Timestamp
             };
 
+            phaseStarted = Stopwatch.GetTimestamp();
             var context = _fusionEngine.FeedEvent(telemetry);
+            fusionMs = ElapsedMilliseconds(phaseStarted);
+            phaseStarted = Stopwatch.GetTimestamp();
             _detectionEngine.SubmitTelemetry(context);
+            detectionSubmitMs = ElapsedMilliseconds(phaseStarted);
 
             if (!string.IsNullOrEmpty(imagePath) &&
                 !imagePath.StartsWith(@"\\", StringComparison.Ordinal) &&
@@ -254,6 +277,38 @@ namespace Gnyida.Core
                     }
                 });
             }
+
+            // These stage measurements explain which synchronous process-start operation held the
+            // dedicated ETW process/image worker when its existing slow-handler warning fires.
+            return new EtwProcessStartStageTimings
+            {
+                ImagePathMs = imagePathMs,
+                ParentLookupMs = parentLookupMs,
+                BaselineMs = baselineMs,
+                CreationTimeMs = creationTimeMs,
+                FusionMs = fusionMs,
+                DetectionSubmitMs = detectionSubmitMs
+            };
+        }
+
+        private static long GetProcessCreationTime(int pid, ILogger logger, out long elapsedMs)
+        {
+            long started = Stopwatch.GetTimestamp();
+            try { return SecurityValidation.TryGetProcessCreationTime(pid, logger); }
+            finally { elapsedMs = ElapsedMilliseconds(started); }
+        }
+
+        private static long ElapsedMilliseconds(long started)
+            => (long)((Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency);
+
+        private sealed class EtwProcessStartStageTimings
+        {
+            internal long ImagePathMs { get; set; }
+            internal long ParentLookupMs { get; set; }
+            internal long BaselineMs { get; set; }
+            internal long CreationTimeMs { get; set; }
+            internal long FusionMs { get; set; }
+            internal long DetectionSubmitMs { get; set; }
         }
 
         // 

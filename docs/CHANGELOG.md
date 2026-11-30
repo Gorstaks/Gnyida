@@ -1,4 +1,7 @@
 # Changelog
+## [4.0.1] - 2026-11-30
+### Changed - slow process-start diagnostics
+- Slow Kernel Process ETW warnings now include per-stage timings for image-path lookup, parent lookup, baseline update, process creation-time lookup, telemetry fusion, and detection submission. This identifies which synchronous operation is holding the bounded process/image worker when event bursts cause backlog; collection and response behavior are unchanged.
 ## [4.0.0] - 2026-11-29
 ### Fixed - "Policy value budget exceeded; inventory incomplete" on machines with many persistent routes
 - The Network Policy Inventory Monitor fingerprints five registry roots. It stopped at 8,192 values per root, so `HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\PersistentRoutes` (29,168 values on a machine with a Pi-hole route set) could never be inventoried and the monitor reported failure on every scan.
