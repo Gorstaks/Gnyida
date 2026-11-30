@@ -41,8 +41,9 @@ namespace Gnyida.Tests
                 new Random(7).NextBytes(data);
                 File.WriteAllBytes(path, data);
                 string expected;
-                using (var managed = new System.Security.Cryptography.SHA256Managed())
-                    expected = Convert.ToBase64String(managed.ComputeHash(data));
+                // Reference digest from a different implementation (managed on .NET Framework).
+                using (var reference = System.Security.Cryptography.SHA256.Create())
+                    expected = Convert.ToBase64String(reference.ComputeHash(data));
                 var fingerprint = SignerTrustService.FileFingerprint(path);
                 Assert.EndsWith("|" + expected, fingerprint, StringComparison.Ordinal);
                 Assert.StartsWith(data.Length + "|", fingerprint, StringComparison.Ordinal);

@@ -286,7 +286,12 @@ namespace Gnyida.Core
                 // Every cache hit re-hashes the whole file. On .NET Framework SHA256.Create() is the managed
                 // implementation, which made re-hashing large Electron/browser images the service's main CPU
                 // cost. CNG (BCrypt) produces the identical digest several times faster.
+#if NETFRAMEWORK
                 using var sha = new System.Security.Cryptography.SHA256Cng();
+#else
+                // Modern .NET (portable audit tests) already returns the native implementation here.
+                using var sha = System.Security.Cryptography.SHA256.Create();
+#endif
                 var digest = sha.ComputeHash(stream);
                 return info.Length + "|" + info.LastWriteTimeUtc.Ticks + "|" + info.CreationTimeUtc.Ticks + "|" + Convert.ToBase64String(digest);
             }
