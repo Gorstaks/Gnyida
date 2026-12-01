@@ -35,6 +35,7 @@ Add-Type -TypeDefinition $clientSource -OutputAssembly (Join-Path $fixture 'Gnyi
 Copy-Item (Join-Path $fixture 'Gnyida.Agent.exe') (Join-Path $fixture 'control.exe')
 Copy-Item (Join-Path $repo 'src/Gnyida.Service/bin/Release/net48-windows/Gnyida.Service.exe') $fixture
 Copy-Item (Join-Path $repo 'tools/Gnyida.AutoRotate/bin/Release/net48-windows/GnyidaAutoRotate.exe') $fixture
+Copy-Item (Join-Path $core 'LocalFirewallPolicy.ps1') $fixture
 $listener = $null
 $mutated = $false
 function Invoke-Policy($operation, $store = $null, $name = $null) {
