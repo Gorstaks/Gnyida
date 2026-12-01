@@ -414,8 +414,7 @@ namespace Gnyida.Tests
                 result = rule.Evaluate(Delete(31003, $@"D:\Photos\folder{i % 4}\img{i}{extensions[i % extensions.Length]}"));
             }
             Assert.NotNull(result);
-            Assert.Equal(DetectionTier.Tier2Indicator, result!.Tier);
-            Assert.Equal(ResponseAction.LogOnly, result.AuthorizedResponse);
+            Assert.Equal(DetectionTier.Tier1Behavioral, result!.Tier);
         }
 
         [Theory]

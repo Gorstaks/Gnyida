@@ -17,8 +17,8 @@ namespace Gnyida.Core
 
     /// <summary>
     /// A deletion count alone cannot separate ransomware from installers, OS-image builders,
-    /// database maintenance or backup cleanup. A broad deletion pattern can corroborate an
-    /// already widespread user-data rename burst in the same RansomwareIoMonitor window. No file is opened.
+    /// database maintenance or backup cleanup. Tier1 requires a broad deletion pattern across
+    /// user-data file types and directories. No file is opened.
     /// </summary>
     public static class RansomwareDeletionEvidence
     {

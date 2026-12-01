@@ -1,9 +1,4 @@
 # Changelog
-## [4.0.2] - 2026-12-01
-### Changed - make Core resources directly inspectable
-- Removed the custom Deflate resource packing. Detection indicators are now a normal readable .NET resource, and the firewall policy is shipped as a plain `.ps1` file executed from the install directory. The PowerShell launcher no longer compiles script text from stdin with `ScriptBlock.Create`; request values remain separate JSON data. Detection and firewall policy behavior is unchanged.
-- Added `installer/build.ps1 -NoRestore` to build the installer from existing local NuGet assets without restoring packages.
-- This makes the Core payload easier for antivirus scanners to inspect. It does not guarantee a clean verdict; the unsigned Core DLL still needs exact-file review by Kaspersky if its generic detection remains.
 ## [4.0.1] - 2026-11-30
 Consolidated release. Builds 4.0.1-4.0.6 were tested locally and are released together as 4.0.1; the earlier 4.0.1-4.0.4 GitHub releases were withdrawn.
 ### Fixed - per-connection process lookups and signature checks still cost about 2 cores
@@ -20,10 +15,10 @@ Consolidated release. Builds 4.0.1-4.0.6 were tested locally and are released to
 ### Fixed - slow process identity reads no longer hold the ancestry cache lock
 - `ProcessAncestryCache` called the operating-system identity reader while holding its global cache lock. A slow process/image lookup could block unrelated ETW parent lookups and grow the service thread pool. The ProgramData diagnostics recorded parent-lookup stalls up to 879 ms and thread counts approaching 1,000 before restart.
 - Live process identity is now read before taking the cache lock; only the cache update is serialized. Creation-time checks prevent an older read from replacing a newer process after PID reuse. Unknown or stale identity remains fail-closed for response targeting.
-### Fixed - deletion evidence is combined with rename evidence
-- ProgramData logs showed the standalone `SlidingWindowMassDeletionRule` still killed NTLite at exactly 100 deletes in 10 seconds using count-only reasoning. The installed binaries therefore did not contain the claimed deletion safeguard.
-- Deletions now enter the same `RansomwareIoMonitor` activity window as renames. A deletion burst alone is always Tier2 / LogOnly, even when its paths resemble broad user-data damage. It can corroborate Tier1 only alongside at least 25 user-data renames across four or more directories in that same window. Rename-only Tier1 still requires the existing encryption-like type-change pattern. Per-user and Windows Temp scratch paths are excluded from deletion evidence.
-- The standalone deletion rule is permanently LogOnly and is no longer registered in the Service or Agent. No process name, image path, signer, or file contents are used for the combined decision, and no file is opened.
+### Fixed - bulk file deletion no longer kills tools on count alone
+- `SlidingWindowMassDeletionRule` previously authorized a process-tree kill at 100 deletions in 10 seconds, even when the deleted files were build outputs or image components. The 3.9.5 rename-pattern fix explicitly left this rule unchanged; that gap caused NTLite to be terminated in ProgramData logs from a pre-release build.
+- A deletion count now emits one Tier2 / LogOnly observation per burst. Tier1 kill authority requires at least 100 sampled paths, at least 80% recognized user-data file types, and those files spread across at least four directories and four file types. A burst can move from an observation to Tier1 if later events in the same window establish this pattern. No process name, image path, signer, or file contents are used for trust, and no file is opened.
+- Tier1 protections for confirmed ransomware extensions, ransom notes, shadow-copy deletion, and rename bursts with a damage pattern are unchanged. This deletion rule remains limited to metadata evidence; a targeted deletion of one database/file type alone is LogOnly.
 ### Changed - exclude high-volume Kernel-File read events
 - Kernel-File Read (event 15) is no longer enabled in the ETW session. On a busy host these events exceeded 117,000 per second and were rejected before the analysis queue; keeping them subscribed still consumed substantial CPU in the ETW callback. Kernel-File name create/delete events and the other ETW providers remain enabled.
 - Consequence: `SensitiveStoreReadRule` no longer receives credential-store read observations from ETW. This is a Tier 2 / LogOnly signal; Tier 1 detection and response policy is unchanged.

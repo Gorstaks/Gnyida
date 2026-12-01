@@ -178,48 +178,6 @@ namespace Gnyida.Tests
         }
 
         [Fact]
-        public void BroadDeletionWithoutRenameEvidence_IsTier2LogOnly()
-        {
-            var m = Create();
-            for (int i = 0; i < 120; i++)
-                m.RecordDelete(91007, "bulk-tool", $@"C:\Users\a\Documents\folder{i % 4}\file{i}{Exts[i % Exts.Length]}");
-
-            var d = Assert.Single(m.EvaluateWindowAndReset());
-            Assert.Equal(DetectionTier.Tier2Indicator, d.Tier);
-            Assert.Equal(ResponseAction.LogOnly, d.AuthorizedResponse);
-            Assert.Equal("120", d.Metadata!["DeletionCount"]);
-        }
-
-        [Fact]
-        public void BroadDeletionCorroboratesWidespreadUserDataRenames()
-        {
-            var m = Create();
-            const int pid = 91008;
-            for (int i = 0; i < RansomwareRenameEvidence.MinRenamesForEvidence; i++)
-            {
-                var dir = $@"C:\Users\a\Documents\folder{i % 4}";
-                m.RecordRename(pid, "behavioral-tool", $@"{dir}\file{i}.docx", $@"{dir}\file{i}_new.docx");
-            }
-            for (int i = 0; i < 120; i++)
-                m.RecordDelete(pid, "behavioral-tool", $@"C:\Users\a\Documents\folder{i % 4}\deleted{i}{Exts[i % Exts.Length]}");
-
-            var d = Assert.Single(m.EvaluateWindowAndReset());
-            Assert.Equal(DetectionTier.Tier1Behavioral, d.Tier);
-            Assert.Equal(ResponseAction.KillProcessTree, d.AuthorizedResponse);
-            Assert.Equal("rename-support+delete-corroboration", d.Metadata!["DamagePattern"]);
-        }
-
-        [Fact]
-        public void TempScratchDeletionIsIgnored()
-        {
-            var m = Create();
-            for (int i = 0; i < 120; i++)
-                m.RecordDelete(91009, "image-builder", $@"C:\Users\a\AppData\Local\Temp\NLMount01\Windows\System32\file{i}.dll");
-
-            Assert.Empty(m.EvaluateWindowAndReset());
-        }
-
-        [Fact]
         public void WindowResetsAfterEvaluation()
         {
             var m = Create();

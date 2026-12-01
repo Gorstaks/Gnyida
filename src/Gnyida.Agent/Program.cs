@@ -365,6 +365,7 @@ namespace Gnyida.Agent
                     services.AddSingleton<IDetectionRule, DynamicRulesEvaluator>();
                     // GorstaksProtection-ported rules (v2.4.0)
                     services.AddSingleton<IDetectionRule, SlidingWindowRansomwareRule>();
+                    services.AddSingleton<IDetectionRule, SlidingWindowMassDeletionRule>();
                     services.AddSingleton<IDetectionRule, FullPathParentChildRule>();
 
                     // Web dashboard served on localhost + native WinForms shell.

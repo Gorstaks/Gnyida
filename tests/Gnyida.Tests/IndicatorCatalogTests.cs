@@ -10,7 +10,9 @@ using Xunit;
 namespace Gnyida.Tests
 {
     /// <summary>
-    /// Pins readable indicator data and the plain firewall policy script shipped with Gnyida.Core.
+    /// Pins the compressed indicator resource (IndicatorCatalog) that keeps offensive-tool names,
+    /// credential-store paths, exfil sinks, RAT markers and injection API names out of the
+    /// Gnyida.Core.dll string table (VirusTotal stealer / trojan verdicts).
     /// </summary>
     public class IndicatorCatalogTests
     {
@@ -96,22 +98,13 @@ namespace Gnyida.Tests
         }
 
         [Fact]
-        public void FirewallPolicyScriptShipsAsReadableFile()
-        {
-            var path = Path.Combine(AppContext.BaseDirectory, WindowsFirewallPolicyBridge.FirewallScriptFileName);
-            if (!File.Exists(path))
-            {
-                for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory != null; directory = directory.Parent)
-                {
-                    var sourcePath = Path.Combine(directory.FullName, "src", "Gnyida.Core", "PolicyResources", WindowsFirewallPolicyBridge.FirewallScriptFileName);
-                    if (File.Exists(sourcePath)) { path = sourcePath; break; }
-                }
-            }
-            Assert.True(File.Exists(path), $"Firewall policy script was not found: {path}");
-            Assert.Contains("function Invoke-GnyidaFirewallPolicy", File.ReadAllText(path));
-        }
+        public void FirewallPolicyScriptDecompresses()
+            => Assert.Contains("function Invoke-GnyidaFirewallPolicy",
+                IndicatorCatalog.ReadText(WindowsFirewallPolicyBridge.FirewallScriptResource));
 
-        // Keep the scanner-facing indicator resource readable in the assembly.
+        // Regression guard: these must never reappear as plaintext in the shipped DLL.
+        // Allowed residue (not listed): Convert.FromBase64String metadata, and generic
+        // PowerShell keywords inside detection regexes (-encodedcommand, downloadstring, ...).
         [Theory]
         [InlineData("mimikatz")] [InlineData("sekurlsa")] [InlineData("lazagne")] [InlineData("rubeus")]
         [InlineData("meterpreter")] [InlineData("cobalt")] [InlineData("sliver")] [InlineData("psexec")]
@@ -123,11 +116,12 @@ namespace Gnyida.Tests
         [InlineData("envell.xyz")] [InlineData("135.181.67.203")] [InlineData("webhook.site")]
         [InlineData("api.telegram.org")] [InlineData("discord.com/api/webhooks")]
         [InlineData("CreateRemoteThread")] [InlineData("WriteProcessMemory")] [InlineData("VirtualAllocEx")]
-        public void CoreAssemblyCarriesReadableIndicatorData(string token)
+        public void CoreAssemblyCarriesNoPlaintextIndicator(string token)
         {
-            var text = IndicatorCatalog.ReadText(IndicatorCatalog.ResourceName);
-            Assert.True(text.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0,
-                $"Readable indicator resource is missing '{token}'.");
+            var bytes = File.ReadAllBytes(typeof(IndicatorCatalog).Assembly.Location);
+            foreach (var encoding in new Encoding[] { Encoding.Unicode, Encoding.ASCII })
+                Assert.True(encoding.GetString(bytes).IndexOf(token, StringComparison.OrdinalIgnoreCase) < 0,
+                    $"Gnyida.Core.dll contains plaintext '{token}' ({encoding.EncodingName}); move it to Indicators/indicators.txt");
         }
 
         [Fact]

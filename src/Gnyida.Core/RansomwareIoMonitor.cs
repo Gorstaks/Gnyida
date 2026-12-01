@@ -32,11 +32,9 @@ namespace Gnyida.Core
     {
         /// <summary>Renames in one 5-second window above which a bare burst is worth logging.</summary>
         internal const int ObserveRenameThreshold = 50;
-        internal const int ObserveDeleteThreshold = RansomwareDeletionEvidence.MinFiles;
         private const int MaxSamplePerWindow = 2000;
         private const int MaxAttributionSamples = 8;
         private const int MinAttributionAgreement = 2;
-        private const int MinDeleteCorroborationDirectories = 4;
 
         private readonly DetectionEngine _detectionEngine;
         private readonly ILogger<RansomwareIoMonitor> _logger;
@@ -81,8 +79,6 @@ namespace Gnyida.Core
             public string Name = "";
             public int Count;
             public readonly List<(string OldPath, string NewPath)> Sample = new();
-            public int DeleteCount;
-            public readonly List<string> DeletedSample = new();
         }
 
         private sealed class WindowBucket
@@ -127,42 +123,6 @@ namespace Gnyida.Core
                 target.Count++;
                 if (hasPaths && target.Sample.Count < MaxSamplePerWindow)
                     target.Sample.Add((oldPath, newPath));
-            }
-        }
-
-        /// <summary>
-        /// Adds a deletion to the same short file-damage window as renames. A deletion burst by
-        /// itself can produce only a Tier2 observation; it can corroborate an otherwise
-        /// non-terminal rename burst only when the rename and deletion evidence both span user
-        /// data, directories, and file types. Temporary image/build scratch trees are ignored.
-        /// </summary>
-        public void RecordDelete(int processId, string processName, string path)
-        {
-            if (string.IsNullOrWhiteSpace(path) || SlidingWindowMassDeletionRule.IsTempScratchPath(path)) return;
-
-            lock (_gate)
-            {
-                PidRenames target;
-                if (processId > 4)
-                {
-                    if (!_current.ByPid.TryGetValue(processId, out target!))
-                    {
-                        target = new PidRenames { Name = processName };
-                        _current.ByPid[processId] = target;
-                    }
-                    else if (string.IsNullOrEmpty(target.Name) && !string.IsNullOrEmpty(processName))
-                    {
-                        target.Name = processName;
-                    }
-                }
-                else
-                {
-                    target = _current.Unattributed;
-                }
-
-                target.DeleteCount++;
-                if (target.DeletedSample.Count < MaxSamplePerWindow)
-                    target.DeletedSample.Add(path);
             }
         }
 
@@ -246,43 +206,27 @@ namespace Gnyida.Core
             {
                 var renames = kv.Value;
                 var evidence = RansomwareRenameEvidence.Evaluate(renames.Sample, renames.Count);
-                var deletionEvidence = RansomwareDeletionEvidence.Evaluate(renames.DeletedSample, renames.DeleteCount);
-                bool deletionCorroboratesRenames = deletionEvidence.HasDamagePattern
-                    && evidence.UserDataSources >= RansomwareRenameEvidence.MinRenamesForEvidence
-                    && evidence.DistinctDirectories >= MinDeleteCorroborationDirectories;
-
-                if (evidence.HasDamagePattern || deletionCorroboratesRenames)
-                    results.Add(BuildKill(kv.Key, renames.Name, evidence, renames.Sample,
-                        "ProcessAttributedAtEvent", renames.DeleteCount, deletionEvidence, deletionCorroboratesRenames));
-                else if (renames.Count > ObserveRenameThreshold || renames.DeleteCount >= ObserveDeleteThreshold)
-                    results.Add(BuildObserve(kv.Key, renames.Name, renames.Count, renames.DeleteCount,
-                        evidence, deletionEvidence));
+                if (evidence.HasDamagePattern)
+                    results.Add(BuildKill(kv.Key, renames.Name, evidence, renames.Sample, "ProcessAttributedAtEvent"));
+                else if (renames.Count > ObserveRenameThreshold)
+                    results.Add(BuildObserve(kv.Key, renames.Name, renames.Count, evidence));
             }
 
             var unknown = window.Unattributed;
-            if (unknown.Count > 0 || unknown.DeleteCount > 0)
+            if (unknown.Count > 0)
             {
                 var evidence = RansomwareRenameEvidence.Evaluate(unknown.Sample, unknown.Count);
-                var deletionEvidence = RansomwareDeletionEvidence.Evaluate(unknown.DeletedSample, unknown.DeleteCount);
-                bool deletionCorroboratesRenames = deletionEvidence.HasDamagePattern
-                    && evidence.UserDataSources >= RansomwareRenameEvidence.MinRenamesForEvidence
-                    && evidence.DistinctDirectories >= MinDeleteCorroborationDirectories;
-
-                if (evidence.HasDamagePattern || deletionCorroboratesRenames)
+                if (evidence.HasDamagePattern)
                 {
                     var (pid, name, votes, resolved) = Attribute(unknown.Sample);
                     if (pid > 4 && !IsLegitimateHighIo(pid, name) && !IsProtectedServicingProcess(pid, name))
-                        results.Add(BuildKill(pid, name, evidence, unknown.Sample,
-                            $"RestartManagerVote {votes}/{resolved}", unknown.DeleteCount, deletionEvidence,
-                            deletionCorroboratesRenames));
+                        results.Add(BuildKill(pid, name, evidence, unknown.Sample, $"RestartManagerVote {votes}/{resolved}"));
                     else
-                        results.Add(BuildObserve(0, "unknown", unknown.Count, unknown.DeleteCount,
-                            evidence, deletionEvidence, unattributed: true));
+                        results.Add(BuildObserve(0, "unknown", unknown.Count, evidence, unattributed: true));
                 }
-                else if (unknown.Count > ObserveRenameThreshold || unknown.DeleteCount >= ObserveDeleteThreshold)
+                else if (unknown.Count > ObserveRenameThreshold)
                 {
-                    results.Add(BuildObserve(0, "unknown", unknown.Count, unknown.DeleteCount,
-                        evidence, deletionEvidence, unattributed: true));
+                    results.Add(BuildObserve(0, "unknown", unknown.Count, evidence, unattributed: true));
                 }
             }
 
@@ -332,26 +276,19 @@ namespace Gnyida.Core
         }
 
         private static DetectionEvent BuildKill(int pid, string? name, RenameEvidence evidence,
-            List<(string OldPath, string NewPath)> sample, string attribution,
-            int deleteCount, DeletionEvidence deletionEvidence, bool deletionCorroborated)
+            List<(string OldPath, string NewPath)> sample, string attribution)
         {
-            var renamePattern = evidence.Funnel && evidence.TypeChange ? "funnel+type-change"
-                : evidence.Funnel ? "funnel" : evidence.TypeChange ? "type-change" : "rename-support";
-            var pattern = deletionCorroborated ? renamePattern + "+delete-corroboration" : renamePattern;
-            var deletionSummary = deleteCount > 0
-                ? $" The same process also deleted {deleteCount} files, including {deletionEvidence.UserDataFiles} sampled user-data files across {deletionEvidence.DistinctUserDataDirectories} directories and {deletionEvidence.DistinctUserDataExtensions} extensions."
-                : "";
+            var pattern = evidence.Funnel && evidence.TypeChange ? "funnel+type-change"
+                : evidence.Funnel ? "funnel" : "type-change";
             return new DetectionEvent
             {
                 RuleName = "Ransomware: Mass File Rename",
                 Evidence = $"Process '{name ?? "unknown"}' (PID {pid}) renamed {evidence.Total} files in 5 seconds with a damage pattern ({pattern}): " +
-                           Describe(evidence) + deletionSummary + " Sample: " + SamplePaths(sample),
-                Reasoning = deletionCorroborated
-                    ? "The process renamed many user-data files across several directories and also deleted a broad mix of user-data files in the same activity window. The combined pattern supports destructive ransomware activity."
-                    : "The renames strip the type from user files. Either many different file types were renamed to " +
-                      "one new extension, or most renamed files were user documents that each lost their extension. " +
-                      "Installers, builds and backup tools do not do this.",
-                Confidence = deletionCorroborated || (evidence.Funnel && evidence.TypeChange) ? 0.97 : 0.92,
+                           Describe(evidence) + " Sample: " + SamplePaths(sample),
+                Reasoning = "The renames strip the type from user files. Either many different file types were renamed to " +
+                            "one new extension, or most renamed files were user documents that each lost their extension. " +
+                            "Installers, builds and backup tools do not do this.",
+                Confidence = evidence.Funnel && evidence.TypeChange ? 0.97 : 0.92,
                 Tier = DetectionTier.Tier1Behavioral,
                 AuthorizedResponse = ResponseAction.KillProcessTree,
                 ProcessName = name ?? "unknown",
@@ -359,37 +296,33 @@ namespace Gnyida.Core
                 SignalType = SignalType.Ransomware,
                 Family = TerminalFamily.Ransomware,
                 Timestamp = DateTime.UtcNow,
-                Metadata = EvidenceMetadata(evidence, pattern, attribution, deleteCount, deletionEvidence),
+                Metadata = EvidenceMetadata(evidence, pattern, attribution),
             };
         }
 
-        private static DetectionEvent BuildObserve(int pid, string? name, int renameCount, int deleteCount,
-            RenameEvidence evidence, DeletionEvidence deletionEvidence, bool unattributed = false)
+        private static DetectionEvent BuildObserve(int pid, string? name, int count, RenameEvidence evidence, bool unattributed = false)
         {
-            string activitySummary = renameCount > 0 ? $"renamed {renameCount} files" : "had no rename activity";
-            if (deleteCount > 0) activitySummary += $" and deleted {deleteCount} files";
             return new DetectionEvent
             {
                 // Name avoids the ransomware terminal-family fragments on purpose: a rename burst
                 // without a damage pattern is not terminal and must never be promoted.
                 RuleName = "File Activity: Rapid Rename Burst",
-                Evidence = $"{(unattributed ? "Unattributed writers" : $"Process '{name ?? "unknown"}' (PID {pid})")} {activitySummary} in 5 seconds without a combined file-damage pattern. " +
-                           Describe(evidence) + $" Deletion sample: {deletionEvidence.UserDataFiles}/{deletionEvidence.SampledFiles} user-data files across {deletionEvidence.DistinctUserDataDirectories} directories and {deletionEvidence.DistinctUserDataExtensions} extensions.",
-                Reasoning = "A deletion count alone does not authorize a kill. Tier1 requires an encryption-like rename pattern, or a broad user-data deletion pattern corroborated by widespread user-data renames in the same activity window. This burst did not meet that combined rule.",
-                Confidence = deletionEvidence.HasDamagePattern ? 0.55 : 0.40,
+                Evidence = $"{(unattributed ? "Unattributed writers" : $"Process '{name ?? "unknown"}' (PID {pid})")} renamed {count} files in 5 seconds " +
+                           "without a file-damage pattern. " + Describe(evidence),
+                Reasoning = "A rename count alone does not separate ransomware from installers, builds, OS-image tools or backup jobs. " +
+                            "No funnel into one new extension and no mass loss of user-document types was seen, so this is logged only.",
+                Confidence = 0.40,
                 Tier = DetectionTier.Tier2Indicator,
                 AuthorizedResponse = ResponseAction.LogOnly,
                 ProcessName = name ?? "unknown",
                 ProcessId = pid,
                 SignalType = SignalType.Generic,
                 Timestamp = DateTime.UtcNow,
-                Metadata = EvidenceMetadata(evidence, "none", unattributed ? "Unattributed" : "ProcessAttributedAtEvent",
-                    deleteCount, deletionEvidence),
+                Metadata = EvidenceMetadata(evidence, "none", unattributed ? "Unattributed" : "ProcessAttributedAtEvent"),
             };
         }
 
-        private static Dictionary<string, string> EvidenceMetadata(RenameEvidence e, string pattern, string attribution,
-            int deleteCount = 0, DeletionEvidence? deletionEvidence = null) => new()
+        private static Dictionary<string, string> EvidenceMetadata(RenameEvidence e, string pattern, string attribution) => new()
         {
             ["RenameCount"] = e.Total.ToString(CultureInfo.InvariantCulture),
             ["UserDataSources"] = e.UserDataSources.ToString(CultureInfo.InvariantCulture),
@@ -399,12 +332,6 @@ namespace Gnyida.Core
             ["DominantSourceExtensions"] = e.DominantDistinctSourceExtensions.ToString(CultureInfo.InvariantCulture),
             ["DamagePattern"] = pattern,
             ["Attribution"] = attribution,
-            ["DeletionCount"] = deleteCount.ToString(CultureInfo.InvariantCulture),
-            ["DeletionUserDataFiles"] = (deletionEvidence?.UserDataFiles ?? 0).ToString(CultureInfo.InvariantCulture),
-            ["DeletionSampledFiles"] = (deletionEvidence?.SampledFiles ?? 0).ToString(CultureInfo.InvariantCulture),
-            ["DeletionUserDataDirectories"] = (deletionEvidence?.DistinctUserDataDirectories ?? 0).ToString(CultureInfo.InvariantCulture),
-            ["DeletionUserDataExtensions"] = (deletionEvidence?.DistinctUserDataExtensions ?? 0).ToString(CultureInfo.InvariantCulture),
-            ["DeletionDamagePattern"] = (deletionEvidence?.HasDamagePattern ?? false).ToString(),
         };
 
         private static string Describe(RenameEvidence e) =>

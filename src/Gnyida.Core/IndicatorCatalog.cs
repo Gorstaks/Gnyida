@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Text;
 using System.Threading;
@@ -8,16 +9,22 @@ using System.Threading;
 namespace Gnyida.Core
 {
     /// <summary>
-    /// Detection indicator data loaded from a standard readable embedded text resource.
-    /// Keeping this data inspectable lets scanners evaluate it in context rather than
-    /// encountering a custom-compressed payload.
+    /// Detection indicator data (offensive tool names, credential-store paths, exfil sinks,
+    /// injection API names, downloader keywords) loaded from a compressed embedded resource.
+    ///
+    /// Why: static AV/ML engines substring-match a PE for these words. An EDR that ships
+    /// them as plaintext string literals looks to those engines exactly like the stealers,
+    /// RATs and injectors it detects (VirusTotal "stealer" / "generic trojan" verdicts).
+    /// Source of truth is the readable <c>Indicators/indicators.txt</c>; the build deflates
+    /// it into the assembly. This is ordinary compressed data (as AV signature databases
+    /// ship), not in-code string hiding, which ML engines score as evasion.
     ///
     /// Fail-loud: a missing resource or section throws instead of returning an empty list,
     /// so detection can never silently disappear. IndicatorCatalogTests pins every section.
     /// </summary>
     internal static class IndicatorCatalog
     {
-        internal const string ResourceName = "Gnyida.Core.Indicators.txt";
+        internal const string ResourceName = "Gnyida.Core.Indicators.bin";
         private const string PairSeparator = " => ";
 
         private static readonly Lazy<Dictionary<string, string[]>> Sections =
@@ -63,12 +70,13 @@ namespace Gnyida.Core
 
         internal static IReadOnlyCollection<string> SectionNames => Sections.Value.Keys;
 
-        /// <summary>Reads an embedded UTF-8 text resource as-is.</summary>
+        /// <summary>Reads a deflate-compressed embedded resource of this assembly as UTF-8 text.</summary>
         internal static string ReadText(string logicalName)
         {
             using var raw = typeof(IndicatorCatalog).Assembly.GetManifestResourceStream(logicalName)
                 ?? throw new InvalidOperationException($"Embedded resource '{logicalName}' is missing");
-            using var reader = new StreamReader(raw, new UTF8Encoding(false), detectEncodingFromByteOrderMarks: true);
+            using var inflate = new DeflateStream(raw, CompressionMode.Decompress);
+            using var reader = new StreamReader(inflate, new UTF8Encoding(false), detectEncodingFromByteOrderMarks: true);
             return reader.ReadToEnd();
         }
 

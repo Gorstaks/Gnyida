@@ -193,8 +193,9 @@ jobs:
       # Reuse the exact local build path: stamps every csproj + setup.iss from version.txt,
       # publishes Service + Agent (net48, framework-dependent), compiles the installer with
       # Inno Setup, and copies it to releases\<version>\.
-      # Signing is REQUIRED when a signing source is configured as a repository secret. With no
-      # secret configured, the build stays unsigned and the release notes say so.
+      # 3.7.1: signing is REQUIRED whenever a signing source is configured as a repository secret, so
+      # a misconfigured certificate fails the release instead of silently shipping unsigned. With no
+      # secret configured the build stays unsigned and the release notes say so (next step).
       - name: Build installer
         if: steps.exists.outputs.skip == 'false'
         shell: pwsh
@@ -265,23 +266,11 @@ jobs:
       - name: Prepare Worker copy and checksums
         if: steps.exists.outputs.skip == 'false'
         shell: pwsh
-        env:
-          GNYIDA_SIGN_CERT_THUMBPRINT: ${{ secrets.GNYIDA_SIGN_CERT_THUMBPRINT }}
-          GNYIDA_SIGN_DLIB: ${{ secrets.GNYIDA_SIGN_DLIB }}
-          GNYIDA_SIGN_METADATA: ${{ secrets.GNYIDA_SIGN_METADATA }}
         run: |
           $v = "${{ steps.ver.outputs.version }}"
           Copy-Item worker/src/index.js "releases/$v/GnyidaWorker-$v.js"
           dotnet publish tools/Gnyida.Diagnostics/Gnyida.Diagnostics.csproj -c Release -f net48-windows -r win-x64 --self-contained false -o "releases/$v/diagnostics"
           if ($LASTEXITCODE -ne 0) { throw "Diagnostic publication failed" }
-          if ($env:GNYIDA_SIGN_CERT_THUMBPRINT -or ($env:GNYIDA_SIGN_DLIB -and $env:GNYIDA_SIGN_METADATA)) {
-            $env:GNYIDA_REQUIRE_SIGNING = '1'
-            ./tools/sign-binaries.ps1 -TargetDirectory "releases/$v/diagnostics" -Required
-            if ($LASTEXITCODE -ne 0) { throw "Diagnostic binary signing failed" }
-          } else {
-            ./tools/sign-binaries.ps1 -TargetDirectory "releases/$v/diagnostics"
-            if ($LASTEXITCODE -ne 0) { throw "Diagnostic binary signing failed" }
-          }
           Compress-Archive -Path "releases/$v/diagnostics/*" -DestinationPath "releases/$v/GnyidaDiagnostics-$v.zip"
           $files = @("releases/$v/GnyidaSetup-$v.exe", "releases/$v/GnyidaWorker-$v.js", "releases/$v/GnyidaDiagnostics-$v.zip")
           $lines = foreach ($file in $files) {

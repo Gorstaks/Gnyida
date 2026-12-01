@@ -1,4 +1,4 @@
-# Fixed, inspectable firewall management script. Request data is passed separately as JSON.
+# Embedded, fixed management code. Request data is JSON on stdin, never executable text.
 function Invoke-GnyidaFirewallPolicy {
     param($Request)
     $ErrorActionPreference = 'Stop'

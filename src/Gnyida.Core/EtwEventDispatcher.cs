@@ -30,7 +30,6 @@ namespace Gnyida.Core
         private readonly ProcessAncestryCache _ancestryCache;
         private readonly BehavioralBaselineService? _baseline;
         private readonly DllUnloadEngine? _dllUnloadEngine;
-        private readonly RansomwareIoMonitor? _ransomwareIoMonitor;
         private readonly ILogger<EtwEventDispatcher> _logger;
         private readonly CredentialReadTracker _credentialReads = new();
         private readonly UdpDatagramCoalescer _udpFlows = new();
@@ -93,15 +92,13 @@ namespace Gnyida.Core
             ProcessAncestryCache ancestryCache,
             ILogger<EtwEventDispatcher> logger,
             BehavioralBaselineService? baseline = null,
-            DllUnloadEngine? dllUnloadEngine = null,
-            RansomwareIoMonitor? ransomwareIoMonitor = null)
+            DllUnloadEngine? dllUnloadEngine = null)
         {
             _fusionEngine = fusionEngine;
             _detectionEngine = detectionEngine;
             _ancestryCache = ancestryCache;
             _baseline = baseline;
             _dllUnloadEngine = dllUnloadEngine;
-            _ransomwareIoMonitor = ransomwareIoMonitor;
             _logger = logger;
         }
 
@@ -378,12 +375,6 @@ namespace Gnyida.Core
                 OperationType = operationType,
                 Timestamp = evt.Timestamp
             };
-
-            // Feed ETW deletions into the same short ransomware file-activity window as
-            // FileSystemWatcher renames. Deletions alone stay LogOnly; they can only corroborate
-            // a rename burst inside RansomwareIoMonitor.
-            if (operationType == "DELETE")
-                _ransomwareIoMonitor?.RecordDelete(pid, processName, filePath);
 
             var context = _fusionEngine.FeedEvent(telemetry);
             _detectionEngine.SubmitTelemetry(context);

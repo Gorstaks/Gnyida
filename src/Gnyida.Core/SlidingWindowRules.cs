@@ -9,8 +9,8 @@
 //     Confidence: 0.90  ->  Tier1 / KillProcessTree
 //
 //   SlidingWindowMassDeletionRule (SENT-SW-002)
-//     Emits Tier2 observations only. Deletion evidence is combined with rename evidence by
-//     RansomwareIoMonitor; a deletion-only rule never authorizes a response.
+//     Observes a process deleting DeletionThreshold files within a 10-second window.
+//     Tier1 requires corroborating broad user-data deletion evidence; count alone is LogOnly.
 //
 // Both use:
 //   - Per-PID state in a ConcurrentDictionary
@@ -154,8 +154,8 @@ namespace Gnyida.Core
 
     /// <summary>
     /// Observes a process deleting DeletionThreshold files within a 10-second sliding window.
-    /// This standalone rule is permanently LogOnly. Deletion evidence can corroborate a
-    /// widespread rename burst only through RansomwareIoMonitor.
+    /// A kill requires broad deletion evidence across user-data extensions and directories;
+    /// a deletion count alone is LogOnly because legitimate bulk-file tools do the same.
     /// </summary>
     public sealed class SlidingWindowMassDeletionRule : IDetectionRule
     {
@@ -203,6 +203,7 @@ namespace Gnyida.Core
             int count;
             List<string> sample;
             DeletionEvidence evidence;
+            bool emitKill;
             bool evaluateEvidence;
 
             lock (activity)
@@ -211,6 +212,7 @@ namespace Gnyida.Core
                 if (activity.Count < DeletionThreshold)
                 {
                     activity.ObservationEmitted = false;
+                    activity.KillEmitted = false;
                     activity.ThresholdActive = false;
                     activity.EventsSinceEvidenceEvaluation = 0;
                 }
@@ -220,6 +222,7 @@ namespace Gnyida.Core
                 {
                     sample = new List<string>();
                     evidence = new DeletionEvidence();
+                    emitKill = false;
                     evaluateEvidence = false;
                 }
                 else
@@ -239,6 +242,15 @@ namespace Gnyida.Core
                         evidence = new DeletionEvidence();
                     }
 
+                    if (evidence.HasDamagePattern)
+                    {
+                        emitKill = !activity.KillEmitted;
+                        activity.KillEmitted = true;
+                    }
+                    else
+                    {
+                        emitKill = false;
+                    }
                 }
             }
 
@@ -248,37 +260,74 @@ namespace Gnyida.Core
             if (count < DeletionThreshold) return null;
             if (!evaluateEvidence) return null;
 
-            lock (activity)
+            if (!evidence.HasDamagePattern)
             {
-                if (activity.ObservationEmitted) return null;
-                activity.ObservationEmitted = true;
+                lock (activity)
+                {
+                    if (activity.ObservationEmitted) return null;
+                    activity.ObservationEmitted = true;
+                }
+                return new DetectionEvent
+                {
+                    RuleName = "File Activity: Rapid File Deletion",
+                    ProcessName = ft.ProcessName,
+                    ProcessId = ft.ProcessId,
+                    SignalType = SignalType.Generic,
+                    Confidence = 0.40,
+                    Tier = DetectionTier.Tier2Indicator,
+                    AuthorizedResponse = ResponseAction.LogOnly,
+                    Evidence = $"Process '{ft.ProcessName}' (PID {ft.ProcessId}) deleted {count} files in {Window.TotalSeconds}s, " +
+                               $"but only {evidence.UserDataFiles} sampled files matched user-data types across " +
+                               $"{evidence.DistinctUserDataDirectories} directories and {evidence.DistinctUserDataExtensions} extensions.",
+                    Reasoning = "A high deletion count alone is common during image building, installation, database maintenance and backup cleanup. " +
+                                "The observed paths do not show broad deletion of user data, so this is logged only.",
+                    Metadata = new Dictionary<string, string>
+                    {
+                        { "RuleId", "SENT-SW-002" },
+                        { "DeletionCount", count.ToString() },
+                        { "WindowSeconds", Window.TotalSeconds.ToString() },
+                        { "UserDataFiles", evidence.UserDataFiles.ToString() },
+                        { "SampledFiles", evidence.SampledFiles.ToString() },
+                        { "UserDataDirectories", evidence.DistinctUserDataDirectories.ToString() },
+                        { "UserDataExtensions", evidence.DistinctUserDataExtensions.ToString() },
+                        { "DamagePattern", "none" },
+                    }
+                };
             }
+
+            // v3.5.2: A genuine Windows OS-image servicing actor legitimately deletes
+            // superseded component files. Suppress Tier1 only when anchored on a protected OS
+            // path and a valid Microsoft signature; process name alone grants nothing.
+            if (WindowsServicingTrust.IsGenuineServicingActor(ft.ProcessId))
+                return null;
+
+            if (!emitKill) return null;
 
             return new DetectionEvent
             {
-                RuleName = "File Activity: Rapid File Deletion",
-                ProcessName = ft.ProcessName,
-                ProcessId = ft.ProcessId,
-                SignalType = SignalType.Generic,
-                Confidence = evidence.HasDamagePattern ? 0.55 : 0.40,
-                Tier = DetectionTier.Tier2Indicator,
-                AuthorizedResponse = ResponseAction.LogOnly,
-                Evidence = $"Process '{ft.ProcessName}' (PID {ft.ProcessId}) deleted {count} files in {Window.TotalSeconds}s, " +
-                           $"with {evidence.UserDataFiles} sampled user-data files across {evidence.DistinctUserDataDirectories} directories " +
-                           $"and {evidence.DistinctUserDataExtensions} extensions.",
-                Reasoning = "A deletion count, even across a broad mix of user-data files, is not enough to distinguish image builders, " +
-                            "database maintenance and backup cleanup from wipers. Deletions are LogOnly here; a destructive response " +
-                            "requires corroboration from the same process's rename evidence in RansomwareIoMonitor.",
-                Metadata = new Dictionary<string, string>
+                RuleName          = Name,
+                ProcessName       = ft.ProcessName,
+                ProcessId         = ft.ProcessId,
+                SignalType        = SignalType.Ransomware,
+                Confidence        = 0.85,
+                Tier              = DetectionTier.Tier1Behavioral,
+                AuthorizedResponse = ResponseAction.KillProcessTree,
+                Evidence          = $"Process '{ft.ProcessName}' (PID {ft.ProcessId}) deleted {count} files " +
+                                    $"in {Window.TotalSeconds}s with a broad user-data deletion pattern: " +
+                                    $"{evidence.UserDataFiles} user-data files across {evidence.DistinctUserDataDirectories} directories " +
+                                    $"and {evidence.DistinctUserDataExtensions} extensions. Sample: {string.Join("; ", sample.Take(3))}",
+                Reasoning         = "At least 80% of sampled deletions affect recognized user-data types across multiple directories and extensions, " +
+                                    "which is consistent with a broad data-wiping operation. A deletion count alone is not kill evidence.",
+                Metadata          = new Dictionary<string, string>
                 {
-                    { "RuleId", "SENT-SW-002" },
-                    { "DeletionCount", count.ToString() },
-                    { "WindowSeconds", Window.TotalSeconds.ToString() },
+                    { "RuleId",          "SENT-SW-002" },
+                    { "DeletionCount",   count.ToString() },
+                    { "WindowSeconds",   Window.TotalSeconds.ToString() },
                     { "UserDataFiles", evidence.UserDataFiles.ToString() },
                     { "SampledFiles", evidence.SampledFiles.ToString() },
                     { "UserDataDirectories", evidence.DistinctUserDataDirectories.ToString() },
                     { "UserDataExtensions", evidence.DistinctUserDataExtensions.ToString() },
-                    { "DamagePattern", evidence.HasDamagePattern ? "broad-user-data-deletion-observed" : "none" },
+                    { "DamagePattern", "broad-user-data-deletion" },
                 }
             };
         }
@@ -303,6 +352,7 @@ namespace Gnyida.Core
             public DateTime LastSeen { get; private set; } = DateTime.UtcNow;
             public int Count => _timestamps.Count;
             public bool ObservationEmitted { get; set; }
+            public bool KillEmitted { get; set; }
             public bool ThresholdActive { get; set; }
             public int EventsSinceEvidenceEvaluation { get; set; }
 

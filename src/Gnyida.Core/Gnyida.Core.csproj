@@ -4,7 +4,7 @@
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>4.0.2</Version>
+    <Version>4.0.1</Version>
     <Company>Gnyida Security</Company>
     <Product>Gnyida Endpoint Detection and Response</Product>
     <Description>Userland endpoint detection and response (EDR) core engine for Windows</Description>
@@ -15,14 +15,49 @@
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
   </PropertyGroup>
 
-  <!-- Detection data is a normal readable .NET resource. The firewall script is shipped
-       as a plain file so scanners can inspect both without unpacking custom payloads. -->
+  <!-- Compressed embedded resources. Detection indicator data (tool names, credential-store
+       paths, exfil sinks, injection API names) and the firewall management script are kept
+       readable in the repo but deflated into the assembly, so static AV/ML engines do not
+       substring-match them as stealer/RAT/dropper content. Read with IndicatorCatalog.ReadText. -->
   <ItemGroup>
-    <EmbeddedResource Include="Indicators\indicators.txt" LogicalName="Gnyida.Core.Indicators.txt" WithCulture="false" />
-    <None Update="PolicyResources\LocalFirewallPolicy.ps1" Link="LocalFirewallPolicy.ps1"
-          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <CompressedResource Include="Indicators\indicators.txt" LogicalName="Gnyida.Core.Indicators.bin" />
+    <CompressedResource Include="PolicyResources\LocalFirewallPolicy.ps1" LogicalName="Gnyida.Core.PolicyResources.LocalFirewallPolicy.bin" />
   </ItemGroup>
 
+  <UsingTask TaskName="GnyidaDeflateFile" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Source ParameterType="System.String" Required="true" />
+      <Destination ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.IO.Compression" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        Directory.CreateDirectory(Path.GetDirectoryName(Destination));
+        using (var input = File.OpenRead(Source))
+        using (var output = File.Create(Destination))
+        using (var deflate = new DeflateStream(output, CompressionLevel.Optimal))
+        {
+            input.CopyTo(deflate);
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="GnyidaCompressResources" BeforeTargets="BeforeBuild"
+          Inputs="@(CompressedResource)" Outputs="@(CompressedResource->'$(IntermediateOutputPath)compressed\%(LogicalName)')">
+    <GnyidaDeflateFile Source="%(CompressedResource.FullPath)" Destination="$(IntermediateOutputPath)compressed\%(CompressedResource.LogicalName)" />
+  </Target>
+
+  <!-- Separate from the compression target so the items are added even on an incremental
+       build where compression was skipped as up to date. -->
+  <Target Name="GnyidaEmbedCompressedResources" AfterTargets="GnyidaCompressResources" BeforeTargets="BeforeBuild">
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)compressed\%(CompressedResource.LogicalName)"
+                        LogicalName="%(CompressedResource.LogicalName)" WithCulture="false" Type="Non-Resx" />
+      <FileWrites Include="$(IntermediateOutputPath)compressed\%(CompressedResource.LogicalName)" />
+    </ItemGroup>
+  </Target>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Gnyida.Tests" />

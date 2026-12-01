@@ -1,7 +1,7 @@
 # Gnyida detection indicators - source of truth.
 #
 # This readable file is deflate-compressed into the assembly at build time
-# Embedded as the readable text resource "Gnyida.Core.Indicators.txt".
+# (Gnyida.Core.csproj -> CompressedResource -> resource "Gnyida.Core.Indicators.bin")
 # and read at runtime via IndicatorCatalog. It is NOT shipped as a loose file.
 #
 # WHY: static AV/ML engines substring-match a PE's string table. An EDR that embeds

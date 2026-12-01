@@ -4,7 +4,7 @@
 # Usage: .\build.ps1
 # Upgrade ACLs / stop / rename live in setup.iss (ResetInstallDirAcls + --prepare-upgrade).
 
-param([switch]$StampOnly, [switch]$NoRestore)
+param([switch]$StampOnly)
 
 $ErrorActionPreference = "Stop"
 
@@ -94,14 +94,12 @@ Get-ChildItem $PSScriptRoot -Filter "*.old" -ErrorAction SilentlyContinue |
 
 $Dotnet = "C:\Program Files\dotnet\dotnet.exe"
 if (-not (Test-Path $Dotnet)) { $Dotnet = "dotnet" }
-$PublishRestoreArgs = @()
-if ($NoRestore) { $PublishRestoreArgs = @('--no-restore') }
 
 # 2. Publish Service - framework-dependent net48 (small; uses installed .NET 4.8)
 Write-Host "Publishing Gnyida Service (net48-windows, framework-dependent)..." -ForegroundColor Yellow
 $ServiceProj = Join-Path $PSScriptRoot "..\src\Gnyida.Service\Gnyida.Service.csproj"
 $ServiceOut = Join-Path $PublishDir "service"
-& $Dotnet publish $ServiceProj -c Release -f net48-windows @PublishRestoreArgs -o $ServiceOut
+& $Dotnet publish $ServiceProj -c Release -f net48-windows -o $ServiceOut
 if ($LASTEXITCODE -ne 0) { throw "Service publish failed" }
 
 # 3. Publish Agent - framework-dependent net48
@@ -113,7 +111,7 @@ $AgentOut = Join-Path $PublishDir "agent"
 # (its ML.NET natives are x64); a no-RID publish would drop the x86 loader at the root -
 # wrong bitness - and WebView2 would silently fall back to the legacy IE11 WebBrowser forever.
 # AgentDashboardForm still degrades gracefully if the Edge WebView2 *Runtime* is absent.
-& $Dotnet publish $AgentProj -c Release -f net48-windows -r win-x64 --self-contained false @PublishRestoreArgs -o $AgentOut
+& $Dotnet publish $AgentProj -c Release -f net48-windows -r win-x64 --self-contained false -o $AgentOut
 if ($LASTEXITCODE -ne 0) { throw "Agent publish failed" }
 
 # 3-WebView2. Verify the correct-bitness native loader reached the publish root.
@@ -135,13 +133,13 @@ if (Test-Path $WebView2Root) {
 Write-Host "Publishing Gnyida AutoRotate (net48-windows, framework-dependent)..." -ForegroundColor Yellow
 $AutoRotateProj = Join-Path $PSScriptRoot "..\tools\Gnyida.AutoRotate\Gnyida.AutoRotate.csproj"
 $AutoRotateOut = Join-Path $PublishDir "autorotate"
-& $Dotnet publish $AutoRotateProj -c Release -f net48-windows @PublishRestoreArgs -o $AutoRotateOut
+& $Dotnet publish $AutoRotateProj -c Release -f net48-windows -o $AutoRotateOut
 if ($LASTEXITCODE -ne 0) { throw "AutoRotate publish failed" }
 
 # Online CVE/PoC companion; monitoring executables retain their offline policy.
 $ExploitShieldProj = Join-Path $PSScriptRoot "..\tools\Gnyida.ExploitShield\Gnyida.ExploitShield.csproj"
 $ExploitShieldOut = Join-Path $PublishDir "exploitshield"
-& $Dotnet publish $ExploitShieldProj -c Release -f net48-windows @PublishRestoreArgs -o $ExploitShieldOut
+& $Dotnet publish $ExploitShieldProj -c Release -f net48-windows -o $ExploitShieldOut
 if ($LASTEXITCODE -ne 0) { throw "ExploitShield publish failed" }
 
 

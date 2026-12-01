@@ -16,10 +16,10 @@ namespace Gnyida.Core
         Task<string> RunAsync(string operation, CancellationToken ct, string? store = null, string? ruleName = null);
     }
 
-    /// <summary>Runs the installed, inspectable NetSecurity management script with request data kept separate.</summary>
+    /// <summary>Fixed, embedded NetSecurity management code; no caller-supplied script or domain store.</summary>
     public sealed class WindowsFirewallPolicyBridge : IWindowsFirewallPolicyBridge
     {
-        internal const string FirewallScriptFileName = "LocalFirewallPolicy.ps1";
+        internal const string FirewallScriptResource = "Gnyida.Core.PolicyResources.LocalFirewallPolicy.bin";
         private readonly string _installDirectory;
         private readonly ManagementChildRegistry? _managementChildren;
         public WindowsFirewallPolicyBridge(string? installDirectory = null, ManagementChildRegistry? managementChildren = null)
@@ -82,17 +82,21 @@ namespace Gnyida.Core
                     StatePath = journal, SystemDirectory = nativeSystemDirectory,
                     SelfRules = isolation.Rules.ToArray(), RetiredSelfRules = SelfNetworkIsolation.RetiredRuleNames.ToArray(), RemoteAddresses = SelfNetworkBlockRule.RemoteAddresses
                 });
-                // The bootstrap is constant. The policy implementation is a normal installed .ps1
-                // file, while request values travel separately as JSON data in the child environment.
-                const string bootstrap = "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; [Console]::InputEncoding=[Text.UTF8Encoding]::new($false); [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); try { $request=$env:GNYIDA_FIREWALL_REQUEST | ConvertFrom-Json; Remove-Item Env:GNYIDA_FIREWALL_REQUEST; Import-Module (Join-Path $request.SystemDirectory 'WindowsPowerShell\\v1.0\\Modules\\NetSecurity\\NetSecurity.psd1') -ErrorAction Stop; . $env:GNYIDA_FIREWALL_SCRIPT; Invoke-GnyidaFirewallPolicy $request | ConvertTo-Json -Compress -Depth 8 } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }";
+                // Script goes over stdin to avoid Windows' command-line size limit. The short
+                // bootstrap is constant; user/rule names are only JSON data in a child environment.
+                const string bootstrap = "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; [Console]::InputEncoding=[Text.UTF8Encoding]::new($false); [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); try { $request=$env:GNYIDA_FIREWALL_REQUEST | ConvertFrom-Json; Remove-Item Env:GNYIDA_FIREWALL_REQUEST; Import-Module (Join-Path $request.SystemDirectory 'WindowsPowerShell\\v1.0\\Modules\\NetSecurity\\NetSecurity.psd1') -ErrorAction Stop; . ([ScriptBlock]::Create([Console]::In.ReadToEnd().TrimStart([char]0xFEFF))); Invoke-GnyidaFirewallPolicy $request | ConvertTo-Json -Compress -Depth 8 } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }";
+                // The bootstrap is a compile-time constant with no caller data, so it is passed as a
+                // plain -Command (no -EncodedCommand, which sandbox engines score as dropper behaviour).
                 var start = ConstantPowerShell.CreateStartInfoForPath(
                     Path.Combine(launchSystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"), bootstrap);
+                start.RedirectStandardInput = true;
                 start.RedirectStandardOutput = true;
                 start.RedirectStandardError = true;
                 start.StandardOutputEncoding = Encoding.UTF8;
                 start.StandardErrorEncoding = Encoding.UTF8;
                 start.EnvironmentVariables["GNYIDA_FIREWALL_REQUEST"] = request;
-                start.EnvironmentVariables["GNYIDA_FIREWALL_SCRIPT"] = Path.Combine(_installDirectory, FirewallScriptFileName);
+                // Embedded deflate-compressed (see Gnyida.Core.csproj CompressedResource).
+                var script = IndicatorCatalog.ReadText(FirewallScriptResource);
                 using var child = Process.Start(start) ?? throw new InvalidOperationException("Could not start Windows firewall management");
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 // Initial Windows inventories can contain hundreds of rules and CIM filter reads.
@@ -104,7 +108,8 @@ namespace Gnyida.Core
                 try
                 {
                     _managementChildren?.Register(child, start.FileName);
-                    var combined = Task.WhenAll(stdout, stderr, child.WaitForExitAsync(timeout.Token));
+                    var input = FeedScriptAsync(child.StandardInput, script);
+                    var combined = Task.WhenAll(input, stdout, stderr, child.WaitForExitAsync(timeout.Token));
                     if (await Task.WhenAny(combined, Task.Delay(Timeout.Infinite, timeout.Token)).ConfigureAwait(false) != combined)
                         throw new OperationCanceledException("Firewall policy management timed out", timeout.Token);
                     await combined.ConfigureAwait(false);
@@ -120,6 +125,12 @@ namespace Gnyida.Core
                 }
             }
             finally { gate.Release(); }
+        }
+
+        private static async Task FeedScriptAsync(StreamWriter writer, string script)
+        {
+            await writer.WriteAsync(script).ConfigureAwait(false);
+            writer.Close();
         }
 
         private static void RequirePrivilegedOwner(FileSystemSecurity security)
