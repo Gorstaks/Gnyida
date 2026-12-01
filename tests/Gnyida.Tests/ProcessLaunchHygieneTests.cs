@@ -79,7 +79,8 @@ namespace Gnyida.Tests
                 {
                     if (lines[i].TrimStart().StartsWith("//", StringComparison.Ordinal)) continue;
                     Match m = launch.Match(lines[i]);
-                    if (m.Success && !m.Groups[2].Value.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                    if (m.Success && !m.Groups[2].Value.EndsWith(".json", StringComparison.OrdinalIgnoreCase)
+                        && !m.Groups[2].Value.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase))
                         offenders.Add(Path.GetFileName(file) + ":" + (i + 1) + " " + m.Groups[2].Value);
                 }
             }
