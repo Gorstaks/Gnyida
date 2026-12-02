@@ -220,7 +220,6 @@ Organized by MonitorGroup. Each group has staggered startup, independent failure
 | `AsrPolicyGuard` | Verifies Defender ASR Block rules (Policy hive); re-applies on drift/tamper | 60s |
 | `AgentWatchdog` | Polls for Agent process; relaunches via CreateProcessAsUser if absent | 10s |
 | `SyscallStubMonitor` | Compares ntdll/amsi function prologues against startup baseline; indirect syscall pattern detection | 30s |
-| `ConnectivityCanaryMonitor` | Verifies Gnyida can reach threat intel endpoints; detects EDRSilencer | 45s |
 | `EtwSessionGuard` | Checks UnifiedEtwSession IsActive + events/sec floor; auto-recreates | 3s |
 | `EtwProviderTamperMonitor` | Checks EtwEventWrite patches in critical processes; detects logman/wevtutil manipulation | 30s |
 | ~~`AmsiIntegrityCheck`~~ | **Removed v2.3.10** (its `AmsiScanBuffer`/`amsi.dll` string literals were a Kaspersky ML trigger on `Gnyida.Core.dll`). AMSI/ETW integrity coverage preserved via `SyscallStubMonitor` (ntdll prologue baseline) + `ScriptExecutionMonitor.CheckAmsiIntegrity` (Event 4104). | - |
@@ -288,8 +287,6 @@ Organized by MonitorGroup. Each group has staggered startup, independent failure
 | Component | Mechanism | Interval |
 |-----------|-----------|----------|
 | `ArpSpoofMonitor` | GetIpNetTable P/Invoke; detects gateway MAC change, ARP poisoning, virtual OUI | 15s |
-| `DnsResponseValidationMonitor` | Retired compatibility type; no external validation | inactive |
-| `PublicIpMonitor` | Checks public IP via Cloudflare/ipify/icanhazip; detects geo/ASN shift | 5min |
 | `WifiSecurityMonitor` | Polls Wi-Fi state via netsh; detects deauth flood, open network, encryption downgrade | 15s |
 | `LanDeviceInventoryMonitor` | **3.7.4.** Reports a new device in the ARP table (Tier2 / LogOnly) | 2m |
 | `CaptureDeviceUseMonitor` | **3.7.4.** Reports camera/microphone use by an app outside Program Files/System32 (Tier2 / LogOnly). **3.9.2:** also screen capture recorded by Windows (`graphicsCaptureProgrammatic`, `graphicsCaptureWithoutBorder`), correlated with the capturing process's established outbound TCP connections and its signature (Tier2 / LogOnly, weak observe seed). Desktop Duplication and GDI capture leave no consent-store record and are not covered | 20s |
@@ -303,7 +300,6 @@ Organized by MonitorGroup. Each group has staggered startup, independent failure
 | `NetworkShareMonitor` | Monitors SMB shares, admin share access (C$/ADMIN$/IPC$), inbound sessions | 15s |
 | `NetworkReinfectionDetector` | Monitors NIC state changes; flags new suspicious processes after network reconnection | on NIC event |
 | `ReinfectionCorrelator` | Tracks killed/quarantined hashes across reboots; scans for reappearance | 60s |
-| `DnsCrossValidator` | Retired compatibility type; no external validation | inactive |
 | `TrafficVolumeBaseline` | NIC BytesSent spikes; bulk-transfer clients (torrent/P2P) -> observe-only, not Exfil | 30s |
 | `OutboundConnectionWhitelist` | Monitors/enforces outbound connections against allowed IP subnets | periodic |
 | `RemoteAccessMonitor` | Scans for 35+ remote access tools; TeamViewer/AnyDesk/cloudflared LogOnly; **v2.5.3** ngrok/chisel/frpc/tailcat kill-grade | 60s |
@@ -386,7 +382,7 @@ Organized by MonitorGroup. Each group has staggered startup, independent failure
 | `CredentialCanaryMonitor` | Plants/monitors honeypot credentials in Windows Credential Manager | periodic |
 | `LocalServerMonitor` | Detects suspicious processes listening on localhost (mounted ISO/VHD origins) | 20s |
 | `AppNetworkPolicyMonitor` | Per-app network destination learning and enforcement (30-min learning phase) | 15s |
-| `UsbDeviceFingerprinter` | USB device baseline via VID:PID:Serial; BadUSB detection; failed-enum disable + verified PnP removal (pnputil fallback, periodic zombie re-sweep) | 30s |
+| `UsbDeviceFingerprinter` | Supervised USB device baseline and Tier2 connection observations; HID response belongs to audited `UsbHidWhitelist` | 30s |
 
 ### Agent-Side Monitors (user session)
 

@@ -50,7 +50,6 @@ namespace Gnyida.Tests.Monitors
         }
 
         // 
-        // ConnectivityCanaryMonitor detection model
         // 
 
         [Fact]

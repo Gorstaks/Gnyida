@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -303,6 +305,32 @@ namespace Gnyida.Core
         private static string AdsPath(string filePath)
             => filePath + ":gnyida_verdict";
 
+        [DllImport("kernel32.dll", EntryPoint = "CreateFileW", SetLastError = true, CharSet = CharSet.Unicode)]
+        private static extern SafeFileHandle CreateFileForAlternateStream(
+            string fileName, uint desiredAccess, uint shareMode, IntPtr securityAttributes,
+            uint creationDisposition, uint flagsAndAttributes, IntPtr templateFile);
+
+        // FileStream's .NET Framework path validation rejects ADS syntax before Windows sees it.
+        // Open the constant-named stream through Win32, then use a managed stream for its contents.
+        internal static FileStream OpenAlternateStream(string filePath, FileAccess access, bool create)
+        {
+            var handle = CreateFileForAlternateStream(
+                AdsPath(filePath),
+                access == FileAccess.Read ? 0x80000000u : 0x40000000u,
+                0x00000007u,
+                IntPtr.Zero,
+                create ? 2u : 3u,
+                0x00000080u,
+                IntPtr.Zero);
+            if (handle == null || handle.IsInvalid)
+            {
+                int error = Marshal.GetLastWin32Error();
+                handle?.Dispose();
+                throw new Win32Exception(error, "Could not open Gnyida verdict alternate stream.");
+            }
+            return new FileStream(handle, access, 4096, isAsync: false);
+        }
+
         /// <summary>
         /// Central content-addressed cache under ProgramData\Gnyida\Secure\VerdictCache.
         /// Avoids sprinkling *.gnyida_verdict next to every scanned PE on every drive.
@@ -561,9 +589,7 @@ namespace Gnyida.Core
 
             try
             {
-                var ads = AdsPath(filePath);
-                using (var fs = new FileStream(ads, FileMode.Create, FileAccess.Write,
-                    FileShare.ReadWrite | FileShare.Delete))
+                using (var fs = OpenAlternateStream(filePath, FileAccess.Write, create: true))
                 using (var sw = new StreamWriter(fs, Encoding.UTF8))
                 {
                     sw.Write(payload);
@@ -610,9 +636,7 @@ namespace Gnyida.Core
             {
                 try
                 {
-                    var ads = AdsPath(filePath);
-                    using (var fs = new FileStream(ads, FileMode.Open, FileAccess.Read,
-                        FileShare.ReadWrite | FileShare.Delete))
+                    using (var fs = OpenAlternateStream(filePath, FileAccess.Read, create: false))
                     using (var sr = new StreamReader(fs, Encoding.UTF8))
                     {
                         return sr.ReadToEnd();

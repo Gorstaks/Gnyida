@@ -147,12 +147,6 @@ namespace Gnyida.Core
         // Optional modern detection extensions
         // Local process-memory injection scanner. It does not use an online IOC feed.
         public bool EnableIntelThreatIntel { get; set; } = true;
-        public string IntelFeedUrl { get; set; } = "https://intel-ti-feed.example.com/iocs.json";
-        // NOTE: these two flags are currently NOT read by any consumer (no wired monitor/engine
-        // references them). Left FALSE so the config does not advertise behavior that does not
-        // exist. If/when a PMU monitor or AI-scoring engine is wired up, flip the relevant flag.
-        public bool EnableHardwarePmuMonitor { get; set; } = false;
-        public bool EnableAiBehaviorScoring { get; set; } = false; // AI model based scoring
         // NOTE: EnableDynamicSandboxing stays FALSE by default - it executes suspicious binaries
         // in Windows Sandbox, which requires the optional Windows Sandbox feature installed and
         // carries real performance/compat cost. Enable only on hosts that have it.
@@ -320,17 +314,6 @@ namespace Gnyida.Core
         /// <c>Gnyida.Service.exe --set-config "RansomwareIoApprovedImages=C:\Program Files\Vendor\agent.exe|..."</c>.
         /// </summary>
         public string[] RansomwareIoApprovedImages { get; set; } = Array.Empty<string>();
-
-        /// <summary>
-        /// v1.9.7: When true, auto-disable USB nodes that fail descriptor requests
-        /// (VID_0000 / "Device Descriptor Request Failed") via registry ConfigFlags.
-        /// Default TRUE (v3.0.3): the "work-first" restraint is dropped on this hardened host -
-        /// a device that fails descriptor enumeration is treated as a BadUSB / rogue-HID tell and
-        /// disabled on sight. Trade-off accepted: a genuinely flaky-but-legitimate USB device may
-        /// be disabled; re-enable it in Device Manager if that happens. HID BadUSB rules continue
-        /// to apply to unknown keyboards regardless of this flag.
-        /// </summary>
-        public bool AutoDisableFailedUsbEnumeration { get; set; } = true;
 
         public CveShieldConfig CveShield { get; set; } = new();
 

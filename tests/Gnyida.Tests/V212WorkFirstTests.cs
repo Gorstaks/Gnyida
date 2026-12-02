@@ -15,8 +15,6 @@ namespace Gnyida.Tests
             Assert.True(c.RestrictivePortHardening);
             // v2.9.4: MitmDefense is armed by default (post-incident hardened product line).
             Assert.True(c.MitmDefense.Enabled);
-            // v3.0.3: work-first restraint dropped - descriptor-fail USB is auto-disabled by default.
-            Assert.True(c.AutoDisableFailedUsbEnumeration);
             Assert.True(ProductPosture.AllowsProactiveHostLockdown(c));
             Assert.True(ProductPosture.AllowsMitmDefenseMutations(c));
         }

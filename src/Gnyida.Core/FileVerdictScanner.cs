@@ -17,6 +17,7 @@ namespace Gnyida.Core
             { Scope = "File watcher subscription checks; does not prove every file was delivered/scanned. Overflow starts local watcher recovery and a fresh content walk; healthy subscriptions do not establish recovery until enumeration completes." };
         private readonly HashReputationService _reputationService;
         private readonly FileReputationEngine _reputationEngine;
+        private readonly FileVerdictAds _verdictAds;
         private readonly DetectionEngine _detectionEngine;
         private readonly FileScanIndex _scanIndex;
         private readonly QuarantineManager? _quarantine;
@@ -104,6 +105,7 @@ namespace Gnyida.Core
             GnyidaConfig? config = null)
         {
             _reputationService = reputationService;
+            _verdictAds = verdictAds;
             _reputationEngine = reputationEngine;
             _detectionEngine = detectionEngine;
             _scanIndex = scanIndex;
@@ -573,7 +575,7 @@ namespace Gnyida.Core
                     if (contained.Status == ResponseExecutionStatus.PartiallyCompleted) return;
                 }
 
-                // Map composite verdict to legacy HashVerdict for ADS tagging
+                // Map the composite verdict into the authenticated central cache and NTFS ADS.
                 HashVerdict verdict;
                 switch (reputationResult.Verdict)
                 {
@@ -590,8 +592,10 @@ namespace Gnyida.Core
                         break;
                 }
 
-                // Reputation stays in the central cache. Writing an ADS here would generate
-                // Changed events for our own writes and can create an endless rescan feedback loop.
+                // The ADS/cache writer is idempotent for a matching verdict. This is the runtime
+                // producer consumed by VerdictGateRule; without it, fresh scans never reach that gate.
+                if (verdict != HashVerdict.Unknown)
+                    _verdictAds.SetVerdict(filePath, hash, verdict);
 
                 // v1.6.4: Observe-only - log verdict but NEVER modify file permissions.
                 // Gnyida is an EDR (detect + respond to behavior), not an antivirus.

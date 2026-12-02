@@ -75,6 +75,8 @@ namespace Gnyida.Tests
                 // Set verdict to Safe
                 ads.SetVerdict(testFile, sha256, HashVerdict.Safe);
                 Assert.Equal(HashVerdict.Safe, ads.GetVerdict(testFile, sha256));
+                using (var stream = FileVerdictAds.OpenAlternateStream(testFile, FileAccess.Read, create: false))
+                    Assert.True(stream.Length > 0, "SetVerdict should persist the authenticated verdict to the target NTFS alternate stream.");
 
                 // Must not pollute adjacent path with legacy sidecars
                 Assert.False(File.Exists(testFile + ".gnyida_verdict"),
@@ -153,12 +155,14 @@ namespace Gnyida.Tests
                 var payload = File.ReadAllText(cachePath);
 
                 // Simulate legacy pollution: copy payload to sidecar and wipe central cache
-                var sidecar = testFile + ".gnyida_verdict";
+                var legacyTarget = Path.Combine(tempDir, "legacy_only.exe");
+                File.WriteAllText(legacyTarget, "legacy-only content"); // Deliberately has no ADS.
+                var sidecar = legacyTarget + ".gnyida_verdict";
                 File.WriteAllText(sidecar, payload);
                 Directory.Delete(ads.VerdictCacheDirectory, true);
 
                 // Read should recover via sidecar, re-populate cache, and delete sidecar
-                Assert.Equal(HashVerdict.Safe, ads.GetVerdict(testFile, sha256));
+                Assert.Equal(HashVerdict.Safe, ads.GetVerdict(legacyTarget, sha256));
                 Assert.True(File.Exists(cachePath), "Legacy sidecar should migrate into central cache");
                 Assert.False(File.Exists(sidecar), "Legacy sidecar should be deleted after migration");
             }

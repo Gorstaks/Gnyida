@@ -106,7 +106,6 @@ namespace Gnyida.Tests
         public void Config_Defaults_UsbHardening()
         {
             var cfg = new GnyidaConfig();
-            Assert.True(cfg.AutoDisableFailedUsbEnumeration); // v3.0.3: work-first dropped - auto-disable on
             Assert.Empty(cfg.TrustedUsbDevices);
         }
     }

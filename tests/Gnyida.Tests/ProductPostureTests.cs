@@ -18,8 +18,6 @@ namespace Gnyida.Tests
             // v2.9.4: armed-by-default posture
 
             Assert.True(c.SilentObserve);
-            // v3.0.3: work-first dropped - descriptor-fail USB is auto-disabled by default.
-            Assert.True(c.AutoDisableFailedUsbEnumeration);
             Assert.True(c.ThreatIntelProactiveFirewall);
             Assert.True(c.BlockFcmPushChannel);
             Assert.True(ProductPosture.AllowsProactiveHostLockdown(c));

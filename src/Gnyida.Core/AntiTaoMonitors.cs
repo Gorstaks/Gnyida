@@ -248,15 +248,6 @@ namespace Gnyida.Core
     }
 
     // 
-    // DNS Cross Validator - detects router-level DNS poisoning by comparing
-    // system resolver results against a direct DNS query to Cloudflare (1.1.1.1)
-    // 
-    public sealed class DnsCrossValidator : BackgroundService
-    {
-        public DnsCrossValidator(DetectionEngine de, GnyidaConfig config, ILogger<DnsCrossValidator> l) { }
-        protected override Task ExecuteAsync(CancellationToken ct) => Task.CompletedTask;
-    }
-
     // 
     // USB HID Whitelist - protects physical USB keyboard/mouse input against replacement devices.
     // Baselines devices that are present at startup and groups HID child collections by USB parent.

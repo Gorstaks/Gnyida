@@ -414,7 +414,6 @@ See [design.md](design.md) for the full component inventory (all MonitorGroups +
 - **WslMonitor expanded** (v1.6.8) - Container-to-host lateral movement
 - **WfpIntegrityMonitor** (v1.6.8) - WFP filter tamper detection
 - **WmiProviderIntegrityMonitor** (v1.6.6) - Malicious WMI provider DLLs
-- **ConnectivityCanaryMonitor** - EDRSilencer detection
 - **EtwSessionGuard** (v1.6.1) - Self-healing ETW session
 - **EtwProviderTamperMonitor** - EtwEventWrite patch detection
 - **ThreatIntelFeedBlocker** (v1.7.4) - Spamhaus/Feodo/ET IP blocklists
@@ -702,7 +701,7 @@ signature anchor and fail closed.
 - Signature-check exceptions fail closed under Windows / Program Files
 - `IncidentResponseService` skips OS-critical paths before quarantine
 - System PowerShell hosts missing amsi.dll -> LogOnly only (not kill)
-- USB failed-enumeration Tier1 + auto-disable; trusted VID:PID allowlist
+- USB failed-enumeration is a Tier1 / LogOnly observation. HID disable remains in `UsbHidWhitelist`, which records audit intent before acting; VID:PID allowlisting is context only.
 
 **Residual risk:** LOW for System32 hosts. Impostor `powershell.exe` outside system paths can still be killed. Catalog verify failures on non-Windows paths may still quarantine unsigned drops (intended).
 
@@ -947,7 +946,7 @@ Certificate metadata and absent OS trust markers do not establish hostile instal
 
 In the published 3.2.2 build, the cross-validator probes cloudflare.com against 1.1.1.1 over ordinary UDP and compares IPv4 /16 subnets. This is heuristic evidence, not an authenticated independent view; interception of both paths, same-subnet manipulation, IPv6-only behavior and domains outside the probe can evade it. Critical-domain resolution shifts can also reflect legitimate infrastructure changes.
 
-In the 3.2.3 offline implementation, DnsCrossValidator and DnsResponseValidationMonitor are no-op compatibility types and are not active DNS-answer validation. In 3.2.4, local IPv4/IPv6/effective resolver monitoring remains passive and startup-baseline restoration is removed. Explicit administrator repair uses fresh fingerprints, protected snapshots, audit acceptance and bounded verification/rollback; see [DNS repair](DNS_REPAIR.md). A startup observation is not proof that the resolver was trustworthy. Live adapter mutation/reset validation remains separate from read-only CI. Browser DNS policy enforcement does not independently authenticate the OS resolver. Gnyida does not repair router firmware, authenticate DHCP or verify Wi-Fi password strength.
+DNS cross-validation and external DNS-answer validation are retired; their former no-op compatibility types have been removed. In 3.2.4, local IPv4/IPv6/effective resolver monitoring remains passive and startup-baseline restoration is removed. Explicit administrator repair uses fresh fingerprints, protected snapshots, audit acceptance and bounded verification/rollback; see [DNS repair](DNS_REPAIR.md). A startup observation is not proof that the resolver was trustworthy. Live adapter mutation/reset validation remains separate from read-only CI. Browser DNS policy enforcement does not independently authenticate the OS resolver. Gnyida does not repair router firmware, authenticate DHCP or verify Wi-Fi password strength.
 
 ## Interrupted DNS transaction boundary (3.2.5)
 

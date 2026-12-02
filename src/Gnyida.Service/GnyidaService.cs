@@ -24,7 +24,6 @@ namespace Gnyida.Service
         private readonly EtwEventDispatcher _etwEventDispatcher;
 
         // Constructor-injected singletons that self-start
-        private readonly UsbDeviceFingerprinter _usbDeviceFingerprinter;
         private readonly AppNetworkPolicyMonitor _networkPolicyMonitor;
         private readonly WmiProcessMonitor _wmiProcessMonitor;
         private readonly FileActivityMonitor _fileActivityMonitor;
@@ -49,7 +48,6 @@ namespace Gnyida.Service
             IEnumerable<IMonitor> monitors,
             UnifiedEtwSession unifiedEtwSession,
             EtwEventDispatcher etwEventDispatcher,
-            UsbDeviceFingerprinter usbDeviceFingerprinter,
             AppNetworkPolicyMonitor networkPolicyMonitor,
             WmiProcessMonitor wmiProcessMonitor,
             FileActivityMonitor fileActivityMonitor,
@@ -96,7 +94,6 @@ namespace Gnyida.Service
             _monitorRegistry = monitorRegistry;
             _unifiedEtwSession = unifiedEtwSession;
             _etwEventDispatcher = etwEventDispatcher;
-            _usbDeviceFingerprinter = usbDeviceFingerprinter;
             _networkPolicyMonitor = networkPolicyMonitor;
             _wmiProcessMonitor = wmiProcessMonitor;
             _fileActivityMonitor = fileActivityMonitor;
@@ -139,7 +136,6 @@ namespace Gnyida.Service
                 _ownedSingletonNames.Add(name);
             }
 
-            Reg(nameof(UsbDeviceFingerprinter), MonitorCategory.UserProtection);
             Reg(nameof(AppNetworkPolicyMonitor), MonitorCategory.NetworkMonitoring);
             Reg(nameof(WmiProcessMonitor), MonitorCategory.ProcessMonitoring);
             Reg(nameof(FileActivityMonitor), MonitorCategory.FileMonitoring);
@@ -345,7 +341,6 @@ namespace Gnyida.Service
                 // Dispose of other injected singletons to prevent handle/thread leaks
                 var disposables = new object[]
                 {
-                    _usbDeviceFingerprinter,
                     _networkPolicyMonitor,
                     _wmiProcessMonitor,
                     _fileActivityMonitor,

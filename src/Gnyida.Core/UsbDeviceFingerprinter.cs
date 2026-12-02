@@ -1,12 +1,10 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
-using Microsoft.Win32;
 
 namespace Gnyida.Core
 {
@@ -23,28 +21,12 @@ namespace Gnyida.Core
         public bool IsFailedEnumeration { get; set; }
     }
 
-    public class UsbDeviceFingerprinter : IDisposable
+    public class UsbDeviceFingerprinter : Microsoft.Extensions.Hosting.BackgroundService
     {
         private readonly HashSet<string> _baseline = new(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _trustedVidPid;
-        private readonly System.Threading.Timer _timer;
         private readonly DetectionEngine _detectionEngine;
-        private readonly GnyidaConfig _config;
         private readonly ILogger<UsbDeviceFingerprinter>? _logger;
-
-        // Known good keyboard VIDs (Logitech, Microsoft, Razer, Corsair, Apple, Keychron, etc.)
-        private static readonly HashSet<string> AllowedKeyboardVids = new(StringComparer.OrdinalIgnoreCase)
-        {
-            "046D", // Logitech
-            "045E", // Microsoft
-            "1532", // Razer
-            "1B1C", // Corsair
-            "05AC", // Apple
-            "3434", // Keychron
-            "0951", // Kingston/HyperX
-            "04F2", // Chicony
-            "0C45"  // SINO WEALTH
-        };
 
         // Built-in trusted storage VID:PID (operator can extend via Gnyida:TrustedUsbDevices)
         private static readonly string[] DefaultTrustedUsb = new[]
@@ -58,28 +40,21 @@ namespace Gnyida.Core
             ILogger<UsbDeviceFingerprinter>? logger = null)
         {
             _detectionEngine = detectionEngine;
-            _config = config ?? new GnyidaConfig();
             _logger = logger;
-            _trustedVidPid = BuildTrustedSet(_config.TrustedUsbDevices);
+            _trustedVidPid = BuildTrustedSet(config?.TrustedUsbDevices);
+        }
 
-            // Baseline connected devices
-            var devices = GetConnectedUsbDevices();
-            foreach (var d in devices)
+        protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+        {
+            foreach (var d in GetConnectedUsbDevices()) _baseline.Add(d.DeviceId);
+            _logger?.LogInformation("[UsbDeviceFingerprinter] Baseline {Count} USB devices; {Trusted} trusted VID:PID.",
+                _baseline.Count, _trustedVidPid.Count);
+            while (!stoppingToken.IsCancellationRequested)
             {
-                _baseline.Add(d.DeviceId);
+                try { await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+                await PollUsbDevicesAsync(stoppingToken).ConfigureAwait(false);
             }
-
-            // v1.6.9 / v1.7.2: Scan baseline for failed-enumeration zombies and fully remove them.
-            // Disable alone leaves ConfigFlags=1 nodes present -> sticky Windows tray icon.
-            if (_config.AutoDisableFailedUsbEnumeration)
-                SweepAndRemoveFailedEnumerationDevices(devices, isBaseline: true);
-
-            _logger?.LogInformation(
-                "[UsbDeviceFingerprinter] Baseline {Count} USB devices; {Trusted} trusted VID:PID; AutoDisableFailedEnum={Auto}",
-                _baseline.Count, _trustedVidPid.Count, _config.AutoDisableFailedUsbEnumeration);
-
-            // Poll every 30s
-            _timer = new System.Threading.Timer(PollUsbDevices, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
         }
 
         private static HashSet<string> BuildTrustedSet(string[]? configured)
@@ -110,7 +85,7 @@ namespace Gnyida.Core
             return $"{parts[0]}:{parts[1]}";
         }
 
-        private void PollUsbDevices(object? state)
+        private async Task PollUsbDevicesAsync(CancellationToken cancellationToken)
         {
             try
             {
@@ -119,45 +94,15 @@ namespace Gnyida.Core
                 {
                     if (!_baseline.Contains(dev.DeviceId))
                     {
-                        ProcessNewDevice(dev);
-                        // Only baseline if still present - successful failed-enum removal
-                        // clears the node; re-adding would hide future re-plugs incorrectly
-                        // and would undo ProcessNewDevice's _baseline.Remove on success.
-                        if (DeviceNodePresent(dev.DeviceId))
-                            _baseline.Add(dev.DeviceId);
+                        await ProcessNewDeviceAsync(dev, cancellationToken).ConfigureAwait(false);
+                        _baseline.Add(dev.DeviceId);
                     }
                 }
 
-                // v1.7.2: Re-sweep baselined failed-enum zombies. Earlier eject can return
-                // CR_SUCCESS while the node stays Disabled (ConfigFlags=1), leaving the tray icon.
-                if (_config.AutoDisableFailedUsbEnumeration)
-                    SweepAndRemoveFailedEnumerationDevices(currentDevices, isBaseline: false);
             }
             catch (Exception ex)
             {
                 _logger?.LogDebug(ex, "[UsbDeviceFingerprinter] Poll error");
-            }
-        }
-
-        /// <summary>
-        /// v1.7.2: Disable + fully remove every failed-enumeration device still present.
-        /// Removes instance IDs from baseline when the node is gone so a re-plug is re-detected.
-        /// </summary>
-        private void SweepAndRemoveFailedEnumerationDevices(IEnumerable<UsbDevice> devices, bool isBaseline)
-        {
-            foreach (var d in devices)
-            {
-                if (!IsFailedEnumerationDevice(d)) continue;
-
-                _logger?.LogWarning(
-                    "[UsbDeviceFingerprinter] {Phase} failed-enumeration device - removing: {Id} ({Name})",
-                    isBaseline ? "Baseline" : "Periodic",
-                    d.DeviceId, d.Name);
-
-                DisableUsbDevice(d.DeviceId);
-                bool removed = EjectUsbDevice(d.DeviceId);
-                if (removed)
-                    _baseline.Remove(d.DeviceId);
             }
         }
 
@@ -202,17 +147,16 @@ namespace Gnyida.Core
             return false;
         }
 
-        private void ProcessNewDevice(UsbDevice dev)
+        private async Task ProcessNewDeviceAsync(UsbDevice dev, CancellationToken cancellationToken)
         {
             string ruleName = "USB: New Device Connected";
             string evidence = $"USB device '{dev.Name}' with VID {dev.Vid} PID {dev.Pid} connected.";
             double confidence = 0.40;
             DetectionTier tier = DetectionTier.Tier2Indicator;
             ResponseAction response = ResponseAction.LogOnly;
-            bool disabled = false;
             var vidPid = $"{dev.Vid}:{dev.Pid}";
 
-            // v1.6.3: Failed enumeration / VID_0000 - high interest, auto-disable
+            // Failed enumeration is an observation here; this legacy poller is not an action owner.
             if (IsFailedEnumerationDevice(dev))
             {
                 ruleName = "USB: Failed Device Enumeration";
@@ -222,23 +166,6 @@ namespace Gnyida.Core
                            "or hostile hardware that refuses to identify.";
                 confidence = 0.82;
                 tier = DetectionTier.Tier1Behavioral;
-                response = ResponseAction.LogOnly;
-
-                if (_config.AutoDisableFailedUsbEnumeration)
-                {
-                    disabled = DisableUsbDevice(dev.DeviceId);
-                    evidence += disabled
-                        ? " Device disabled via registry ConfigFlags."
-                        : " Auto-disable attempted but registry write failed.";
-
-                    // v1.6.4 / v1.7.2: Full PnP removal - verify node gone (not just eject CR_SUCCESS)
-                    bool ejected = EjectUsbDevice(dev.DeviceId);
-                    evidence += ejected
-                        ? " Device removed from PnP tree."
-                        : " PnP removal attempted but device node still present (tray icon may linger).";
-                    if (ejected)
-                        _baseline.Remove(dev.DeviceId);
-                }
             }
             else if (_trustedVidPid.Contains(vidPid))
             {
@@ -247,39 +174,6 @@ namespace Gnyida.Core
                 confidence = 0.15;
                 tier = DetectionTier.Tier2Indicator;
                 response = ResponseAction.LogOnly;
-            }
-            else if (dev.IsHid && !AllowedKeyboardVids.Contains(dev.Vid))
-            {
-                ruleName = "BadUSB: Unknown HID Device";
-                evidence = $"Unknown HID keyboard device '{dev.Name}' (VID {dev.Vid}) connected.";
-                confidence = 0.80;
-                tier = DetectionTier.Tier1Behavioral;
-                response = ResponseAction.LogOnly;
-                // Proactive host lockdown is always-on (RestrictivePortHardening is a hardwired
-                // invariant), so an unknown HID keyboard is disabled + ejected on sight - a
-                // BadUSB/Rubber-Ducky keystroke-injector must not get a single boot of runtime.
-                // COLLATERAL: Xbox controllers, wheels, HOTAS, tablets, and 2.4 GHz receivers can
-                // appear as unknown HID after boot and will be disabled too. The intended escape
-                // hatch is the TrustedUsbDevices VID:PID allowlist (handled by the _trustedVidPid
-                // branch above, settable via --set-config), NOT softening this kill path.
-                if (ProductPosture.AllowsProactiveHostLockdown(_config))
-                {
-                    disabled = DisableUsbDevice(dev.DeviceId);
-                    if (disabled)
-                        evidence += " Device disabled via registry ConfigFlags.";
-
-                    bool ejected = EjectUsbDevice(dev.DeviceId);
-                    if (ejected)
-                    {
-                        evidence += " Device removed from PnP tree.";
-                        _baseline.Remove(dev.DeviceId);
-                    }
-                }
-                else
-                {
-                    // Unreachable on shipped builds (lockdown is always-on); retained defensively.
-                    evidence += " Logged only (proactive host lockdown unexpectedly unavailable).";
-                }
             }
             else if (dev.IsComposite)
             {
@@ -305,9 +199,7 @@ namespace Gnyida.Core
                 Tier = tier,
                 AuthorizedResponse = response,
                 Evidence = evidence,
-                Reasoning = $"New unbaselined USB device detected at runtime. Action tier resolved to {tier}." +
-                            (disabled ? " Auto-disabled." : "") +
-                            (evidence.Contains("removed from PnP tree") ? " Removed." : ""),
+                Reasoning = $"New unbaselined USB device detected at runtime. Action tier resolved to {tier}.",
                 Metadata = new Dictionary<string, string>
                 {
                     { "VID", dev.Vid },
@@ -316,332 +208,12 @@ namespace Gnyida.Core
                     { "Serial", dev.SerialNumber ?? "" },
                     { "DeviceId", dev.DeviceId ?? "" },
                     { "FailedEnumeration", IsFailedEnumerationDevice(dev).ToString() },
-                    { "Disabled", disabled.ToString() },
-                    { "Ejected", evidence.Contains("removed from PnP tree").ToString() },
                     { "Trusted", _trustedVidPid.Contains(vidPid).ToString() }
                 }
             };
 
-            _ = _detectionEngine.EmitAsync(detection);
-        }
-
-        /// <summary>
-        /// Disables a PnP device by setting ConfigFlags=CONFIGFLAG_DISABLED (1) under Enum.
-        /// Same technique as UsbHidWhitelist - requires service to run as SYSTEM/admin.
-        /// </summary>
-        internal bool DisableUsbDevice(string deviceInstanceId)
-        {
-            if (string.IsNullOrWhiteSpace(deviceInstanceId)) return false;
-            try
-            {
-                // Instance IDs look like: USB\VID_0000&PID_0002\5&230b5917&0&1
-                var regPath = $@"SYSTEM\CurrentControlSet\Enum\{deviceInstanceId}";
-                using var key = Registry.LocalMachine.OpenSubKey(regPath, writable: true);
-                if (key == null)
-                {
-                    _logger?.LogDebug("[UsbDeviceFingerprinter] Enum key not found for disable: {Id}", deviceInstanceId);
-                    return false;
-                }
-
-                key.SetValue("ConfigFlags", 1, RegistryValueKind.DWord);
-                _logger?.LogWarning("[UsbDeviceFingerprinter] Disabled USB device via ConfigFlags: {Id}", deviceInstanceId);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogDebug(ex, "[UsbDeviceFingerprinter] Failed to disable {Id}", deviceInstanceId);
-                return false;
-            }
-        }
-
-        /// <summary>
-        /// v1.6.4 / v1.7.2: Fully removes a USB device from the PnP tree so the Windows
-        /// "USB device not recognized" tray icon clears.
-        ///
-        /// Critical v1.7.2 change: each strategy is verified with <see cref="DeviceNodePresent"/>.
-        /// CM_Request_Device_Eject can return CR_SUCCESS while leaving a ConfigFlags-disabled
-        /// zombie node (the production sticky-icon case). Previous code treated CR_SUCCESS as
-        /// done and skipped pnputil.
-        ///
-        /// Call AFTER DisableUsbDevice when auto-disabling hostile/failed devices.
-        /// </summary>
-        internal bool EjectUsbDevice(string deviceInstanceId)
-        {
-            if (string.IsNullOrWhiteSpace(deviceInstanceId)) return false;
-
-            if (!DeviceNodePresent(deviceInstanceId))
-            {
-                _logger?.LogDebug("[UsbDeviceFingerprinter] Device already absent: {Id}", deviceInstanceId);
-                return true;
-            }
-
-            // Strategy 1: CM_Request_Device_Eject on the device (+ HELD_FOR_EJECT handling)
-            TryEjectViaCfgMgr(deviceInstanceId);
-            Thread.Sleep(150);
-            if (!DeviceNodePresent(deviceInstanceId))
-            {
-                _logger?.LogWarning("[UsbDeviceFingerprinter] Removed USB device via CM_Request_Device_Eject: {Id}", deviceInstanceId);
-                return true;
-            }
-
-            // Strategy 2: Eject parent hub port (error-state child nodes often need this)
-            TryEjectParentViaCfgMgr(deviceInstanceId);
-            Thread.Sleep(150);
-            if (!DeviceNodePresent(deviceInstanceId))
-            {
-                _logger?.LogWarning("[UsbDeviceFingerprinter] Removed USB device via parent hub eject: {Id}", deviceInstanceId);
-                return true;
-            }
-
-            // Strategy 3: pnputil /remove-device - required for ConfigFlags=1 disabled zombies
-            if (TryEjectViaPnputil(deviceInstanceId))
-            {
-                Thread.Sleep(200);
-                if (!DeviceNodePresent(deviceInstanceId))
-                {
-                    _logger?.LogWarning("[UsbDeviceFingerprinter] Removed USB device via pnputil: {Id}", deviceInstanceId);
-                    return true;
-                }
-            }
-
-            // Strategy 4: CM_Disable_DevNode on the device (not parent hub) then pnputil again
-            TryDisableDevNodeOnly(deviceInstanceId);
-            if (TryEjectViaPnputil(deviceInstanceId))
-            {
-                Thread.Sleep(200);
-                if (!DeviceNodePresent(deviceInstanceId))
-                {
-                    _logger?.LogWarning("[UsbDeviceFingerprinter] Removed USB device via disable+pnputil: {Id}", deviceInstanceId);
-                    return true;
-                }
-            }
-
-            // Strategy 5 (last resort): disable parent port only if still HELD_FOR_EJECT, then pnputil.
-            // Avoids taking down healthy siblings on the hub unless the OS is stuck on eject.
-            if (TryDisableParentIfHeldForEject(deviceInstanceId) && TryEjectViaPnputil(deviceInstanceId))
-            {
-                Thread.Sleep(200);
-                if (!DeviceNodePresent(deviceInstanceId))
-                {
-                    _logger?.LogWarning("[UsbDeviceFingerprinter] Removed USB device after parent HELD_FOR_EJECT disable: {Id}", deviceInstanceId);
-                    return true;
-                }
-            }
-
-            _logger?.LogWarning("[UsbDeviceFingerprinter] All removal strategies failed - node still present: {Id}", deviceInstanceId);
-            return false;
-        }
-
-        /// <summary>
-        /// True if the device instance still exists as a live or phantom PnP node.
-        /// </summary>
-        internal bool DeviceNodePresent(string deviceInstanceId)
-        {
-            if (string.IsNullOrWhiteSpace(deviceInstanceId)) return false;
-            try
-            {
-                int result = CM_Locate_DevNode(out _, deviceInstanceId, CM_LOCATE_DEVNODE_NORMAL);
-                if (result == CR_SUCCESS) return true;
-                // Phantom: still in the enum tree after disable - tray icon can remain
-                result = CM_Locate_DevNode(out _, deviceInstanceId, CM_LOCATE_DEVNODE_PHANTOM);
-                return result == CR_SUCCESS;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        private bool TryEjectViaCfgMgr(string deviceInstanceId)
-        {
-            try
-            {
-                int result = CM_Locate_DevNode(out int devInst, deviceInstanceId, CM_LOCATE_DEVNODE_NORMAL);
-                if (result != CR_SUCCESS)
-                {
-                    // Device may already be in phantom state after disable - try phantom flag
-                    result = CM_Locate_DevNode(out devInst, deviceInstanceId, CM_LOCATE_DEVNODE_PHANTOM);
-                    if (result != CR_SUCCESS)
-                    {
-                        _logger?.LogDebug("[UsbDeviceFingerprinter] CM_Locate_DevNode failed ({Err}) for: {Id}", result, deviceInstanceId);
-                        return false;
-                    }
-                }
-
-                result = CM_Request_Device_Eject(devInst, out int vetoType, IntPtr.Zero, 0, 0);
-                if (result == CR_SUCCESS)
-                {
-                    // v1.7.1 / v1.7.2: If stuck in HELD_FOR_EJECT, disable the device node itself
-                    // (not the whole parent hub - that can break healthy siblings). Parent disable
-                    // is deferred to the last-resort path in EjectUsbDevice.
-                    Thread.Sleep(200);
-                    int relocResult = CM_Locate_DevNode(out int checkInst, deviceInstanceId, CM_LOCATE_DEVNODE_NORMAL);
-                    if (relocResult == CR_SUCCESS)
-                    {
-                        CM_Get_DevNode_Status(out _, out int problemNumber, checkInst, 0);
-                        if (problemNumber == CM_PROB_HELD_FOR_EJECT)
-                        {
-                            _logger?.LogWarning(
-                                "[UsbDeviceFingerprinter] Device stuck in HELD_FOR_EJECT - disabling device node: {Id}",
-                                deviceInstanceId);
-                            CM_Disable_DevNode(checkInst, 0);
-                        }
-                    }
-                    // CR_SUCCESS does NOT mean the node is gone - caller must verify.
-                    return true;
-                }
-
-                _logger?.LogDebug("[UsbDeviceFingerprinter] CM_Request_Device_Eject failed ({Err}, veto={Veto}) for: {Id}",
-                    result, vetoType, deviceInstanceId);
-                return false;
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogDebug(ex, "[UsbDeviceFingerprinter] CfgMgr eject exception for: {Id}", deviceInstanceId);
-                return false;
-            }
-        }
-
-        private bool TryDisableDevNodeOnly(string deviceInstanceId)
-        {
-            try
-            {
-                int result = CM_Locate_DevNode(out int devInst, deviceInstanceId, CM_LOCATE_DEVNODE_NORMAL);
-                if (result != CR_SUCCESS)
-                    result = CM_Locate_DevNode(out devInst, deviceInstanceId, CM_LOCATE_DEVNODE_PHANTOM);
-                if (result != CR_SUCCESS) return false;
-
-                result = CM_Disable_DevNode(devInst, 0);
-                return result == CR_SUCCESS;
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogDebug(ex, "[UsbDeviceFingerprinter] CM_Disable_DevNode exception for: {Id}", deviceInstanceId);
-                return false;
-            }
-        }
-
-        private bool TryDisableParentIfHeldForEject(string deviceInstanceId)
-        {
-            try
-            {
-                int result = CM_Locate_DevNode(out int devInst, deviceInstanceId, CM_LOCATE_DEVNODE_NORMAL);
-                if (result != CR_SUCCESS)
-                    result = CM_Locate_DevNode(out devInst, deviceInstanceId, CM_LOCATE_DEVNODE_PHANTOM);
-                if (result != CR_SUCCESS) return false;
-
-                CM_Get_DevNode_Status(out _, out int problemNumber, devInst, 0);
-                if (problemNumber != CM_PROB_HELD_FOR_EJECT)
-                    return false;
-
-                result = CM_Get_Parent(out int parentInst, devInst, 0);
-                if (result != CR_SUCCESS) return false;
-
-                _logger?.LogWarning(
-                    "[UsbDeviceFingerprinter] Last resort: disabling parent hub port for HELD_FOR_EJECT: {Id}",
-                    deviceInstanceId);
-                return CM_Disable_DevNode(parentInst, 0) == CR_SUCCESS;
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogDebug(ex, "[UsbDeviceFingerprinter] Parent HELD_FOR_EJECT disable exception for: {Id}", deviceInstanceId);
-                return false;
-            }
-        }
-
-        private bool TryEjectParentViaCfgMgr(string deviceInstanceId)
-        {
-            try
-            {
-                int result = CM_Locate_DevNode(out int devInst, deviceInstanceId, CM_LOCATE_DEVNODE_NORMAL);
-                if (result != CR_SUCCESS)
-                    result = CM_Locate_DevNode(out devInst, deviceInstanceId, CM_LOCATE_DEVNODE_PHANTOM);
-                if (result != CR_SUCCESS)
-                    return false;
-
-                result = CM_Get_Parent(out int parentInst, devInst, 0);
-                if (result != CR_SUCCESS)
-                {
-                    _logger?.LogDebug("[UsbDeviceFingerprinter] CM_Get_Parent failed ({Err}) for: {Id}", result, deviceInstanceId);
-                    return false;
-                }
-
-                result = CM_Request_Device_Eject(parentInst, out int vetoType, IntPtr.Zero, 0, 0);
-                if (result == CR_SUCCESS)
-                    return true;
-
-                _logger?.LogDebug("[UsbDeviceFingerprinter] Parent eject failed ({Err}, veto={Veto}) for: {Id}",
-                    result, vetoType, deviceInstanceId);
-                return false;
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogDebug(ex, "[UsbDeviceFingerprinter] Parent eject exception for: {Id}", deviceInstanceId);
-                return false;
-            }
-        }
-
-        /// <summary>
-        /// Device instance IDs are built partly from strings the device reports (serial numbers), so they
-        /// are attacker-influenced. Windows forbids characters at or below 0x20, above 0x7F, and commas in
-        /// an instance ID; a double quote would also break out of the quoted pnputil argument. Anything
-        /// outside the valid set is rejected before it reaches a command line.
-        /// </summary>
-        internal static bool IsSafeDeviceInstanceId(string? deviceInstanceId)
-        {
-            if (string.IsNullOrEmpty(deviceInstanceId) || deviceInstanceId!.Length > 512) return false;
-            foreach (char c in deviceInstanceId)
-            {
-                if (c <= 0x20 || c >= 0x7F || c == '"' || c == ',') return false;
-            }
-            return true;
-        }
-
-        private bool TryEjectViaPnputil(string deviceInstanceId)
-        {
-            if (!IsSafeDeviceInstanceId(deviceInstanceId))
-            {
-                _logger?.LogWarning("[UsbDeviceFingerprinter] Refusing pnputil eject: device instance ID contains invalid characters");
-                return false;
-            }
-            try
-            {
-                // pnputil /remove-device requires the instance ID in quotes
-                // Available on Windows 10 1809+ and Windows Server 2019+
-                var psi = new ProcessStartInfo
-                {
-                    FileName = SystemTools.System32("pnputil.exe"),
-                    Arguments = $"/remove-device \"{deviceInstanceId}\"",
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true
-                };
-
-                using var proc = Process.Start(psi);
-                if (proc == null) return false;
-
-                proc.WaitForExit(10000);
-                if (!proc.HasExited)
-                {
-                    proc.Kill();
-                    return false;
-                }
-
-                // Exit code 0 = success
-                if (proc.ExitCode == 0)
-                    return true;
-
-                var stderr = proc.StandardError.ReadToEnd();
-                _logger?.LogDebug("[UsbDeviceFingerprinter] pnputil /remove-device exit={Code} stderr={Err}",
-                    proc.ExitCode, stderr);
-                return false;
-            }
-            catch (Exception ex)
-            {
-                _logger?.LogDebug(ex, "[UsbDeviceFingerprinter] pnputil fallback exception for: {Id}", deviceInstanceId);
-                return false;
-            }
+            cancellationToken.ThrowIfCancellationRequested();
+            await _detectionEngine.EmitAsync(detection).ConfigureAwait(false);
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -686,45 +258,6 @@ namespace Gnyida.Core
 
         [DllImport("setupapi.dll", SetLastError = true)]
         private static extern bool SetupDiDestroyDeviceInfoList(IntPtr DeviceInfoSet);
-
-        //  CfgMgr32 P/Invoke - full PnP device ejection (v1.6.4) 
-
-        [DllImport("cfgmgr32.dll", CharSet = CharSet.Auto)]
-        private static extern int CM_Locate_DevNode(
-            out int pdnDevInst,
-            string pDeviceID,
-            int ulFlags);
-
-        [DllImport("cfgmgr32.dll")]
-        private static extern int CM_Request_Device_Eject(
-            int dnDevInst,
-            out int pVetoType,
-            IntPtr pszVetoName,
-            int ulNameLength,
-            int ulFlags);
-
-        [DllImport("cfgmgr32.dll")]
-        private static extern int CM_Get_Parent(
-            out int pdnDevInst,
-            int dnDevInst,
-            int ulFlags);
-
-        [DllImport("cfgmgr32.dll")]
-        private static extern int CM_Get_DevNode_Status(
-            out int pulStatus,
-            out int pulProblemNumber,
-            int dnDevInst,
-            int ulFlags);
-
-        [DllImport("cfgmgr32.dll")]
-        private static extern int CM_Disable_DevNode(
-            int dnDevInst,
-            int ulFlags);
-
-        private const int CR_SUCCESS = 0;
-        private const int CM_LOCATE_DEVNODE_NORMAL = 0x00000000;
-        private const int CM_LOCATE_DEVNODE_PHANTOM = 0x00000001;
-        private const int CM_PROB_HELD_FOR_EJECT = 47;
 
         private const int DIGCF_PRESENT = 0x00000002;
         private const int DIGCF_ALLCLASSES = 0x00000004;
@@ -869,10 +402,5 @@ namespace Gnyida.Core
             return list;
         }
 
-        public void Dispose()
-        {
-            _timer.Dispose();
-            GC.SuppressFinalize(this);
-        }
     }
 }

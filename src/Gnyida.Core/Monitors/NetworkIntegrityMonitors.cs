@@ -372,24 +372,6 @@ namespace Gnyida.Core
 
 
     // 
-    // DNS Response Validation Monitor - detects DNS poisoning via TTL anomalies
-    // 
-    public sealed class DnsResponseValidationMonitor : BackgroundService
-    {
-        public DnsResponseValidationMonitor(DetectionEngine de, ILogger<DnsResponseValidationMonitor> l) { }
-        protected override Task ExecuteAsync(CancellationToken ct) => Task.CompletedTask;
-    }
-
-
-    // 
-    // Public IP Monitor - detects VPN/proxy changes
-    // 
-    public sealed class PublicIpMonitor : BackgroundService
-    {
-        public PublicIpMonitor(DetectionEngine de, ILogger<PublicIpMonitor> l) { }
-        protected override Task ExecuteAsync(CancellationToken ct) => Task.CompletedTask;
-    }
-
 
     // 
     // WiFi Security Monitor - detects open/WEP networks

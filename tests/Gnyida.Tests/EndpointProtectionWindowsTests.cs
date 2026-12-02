@@ -90,6 +90,22 @@ namespace Gnyida.Tests
                 };
                 var response = new AdvancedResponseEngine(new GnyidaConfig { ActiveResponse = true },
                     new GnyidaMetrics(), logger, new QuarantineManager(directory));
+                Assert.False(ResponsePolicy.IsWeakObserveSeed(payload), payload.RuleName);
+                Assert.False(ResponsePolicy.IsWeakObserveSeed(read), read.RuleName);
+                Assert.False(ResponsePolicy.IsNonCorrelatingObserveNoise(payload), payload.RuleName);
+                Assert.False(ResponsePolicy.IsNonCorrelatingObserveNoise(read), read.RuleName);
+                Assert.Equal(created, long.Parse(payload.Metadata!["ProcessCreationTime"]));
+                Assert.Equal(created, WindowsProcessTreeOperations.GetCreationTime(victim.Id));
+                Assert.Equal("PrivateExecutableAllocation", payload.Metadata["PayloadEvidenceSource"]);
+                Assert.Equal("true", payload.Metadata["UnbackedPePayload"]);
+                Assert.True(payload.Confidence >= 0.95);
+                Assert.True(created <= payload.Timestamp.ToFileTimeUtc());
+                Assert.Equal("true", read.Metadata!["SensitiveFileAccess"]);
+                Assert.Equal("KernelFileRead", read.Metadata["AccessSource"]);
+                Assert.True(created <= read.Timestamp.ToFileTimeUtc());
+                Assert.True(Math.Abs((read.Timestamp - payload.Timestamp).TotalSeconds) <= 15);
+                Assert.True(BehavioralCorrelationEngine.HasInjectedCredentialRead(new[] { payload, read }),
+                    "Fresh lifetime-matched payload plus credential-store evidence should complete the chain.");
                 var correlation = new BehavioralCorrelationEngine();
                 ResponseExecutionResult? receipt = null;
                 correlation.Initialize(async detection =>

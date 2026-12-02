@@ -1,4 +1,11 @@
 # Changelog
+## [4.0.2] - 2026-12-02
+### Fixed - dormant verdict ADS and untracked USB response paths
+- `FileVerdictScanner` now writes fresh Safe/Unsafe scan verdicts through `FileVerdictAds`, making the authenticated central cache and per-file NTFS alternate stream available to `VerdictGateRule`. The old `FileStream(path + ":stream")` implementation was rejected by .NET Framework path validation; ADS access now uses a Win32 safe handle and managed stream. Added coverage that verifies stream persistence and legacy-sidecar migration.
+- `UsbDeviceFingerprinter` is now a cancellation-aware hosted worker. It only reports new-device observations; startup and polling no longer disable/eject devices outside the audit pipeline. HID response remains owned by `UsbHidWhitelist`, which records audit intent before mutation. Removed the now-dead direct PnP mutation and failed-enumeration auto-disable configuration.
+- Removed empty, inactive monitor stubs for ConnectivityCanary, hardware PMU, DNS cross-validation, DNS response validation, and public-IP monitoring; corrected current architecture and threat-model descriptions. Removed unused AI scoring and PMU flags; the active Intel flag still controls local injection scanning.
+- Validation: Service/Agent builds 0 warnings, 0 errors; ADS/scanner/USB focused tests and the process-lifetime correlated-response test pass.
+
 ## [4.0.1] - 2026-11-30
 Consolidated release. Builds 4.0.1-4.0.6 were tested locally and are released together as 4.0.1; the earlier 4.0.1-4.0.4 GitHub releases were withdrawn.
 ### Fixed - per-connection process lookups and signature checks still cost about 2 cores

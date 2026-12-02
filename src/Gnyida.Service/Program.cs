@@ -442,6 +442,7 @@ namespace Gnyida.Service
                     services.AddSingleton<FileScanIndex>(_ => new FileScanIndex());
                     // Utility services (SYSTEM-session safe only)
                     services.AddSingleton<UsbDeviceFingerprinter>();
+                    services.AddSingleton<IHostedService>(s => s.GetRequiredService<UsbDeviceFingerprinter>());
                     services.AddSingleton<IoCScanner>();
                     services.AddSingleton<ParentPidSpoofDetector>();
                     // 1.8.4 ToastService: CriticalOnly (default true) - no SuppressAllToasts / SilentObserve gate

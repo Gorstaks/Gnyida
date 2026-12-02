@@ -27,7 +27,6 @@ namespace Gnyida.Tests
             Assert.True(config.EnforceActiveResponse);
 
             Assert.True(config.SilentObserve);
-            Assert.True(config.AutoDisableFailedUsbEnumeration); // v3.0.3: work-first dropped - auto-disable descriptor-fail USB
             Assert.Empty(config.TrustedCastDevices);
             Assert.Empty(config.TrustedUsbDevices);
             Assert.Equal(15, config.DnsPollIntervalSeconds);
