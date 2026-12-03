@@ -1,16 +1,16 @@
 [Setup]
 AppName=Gnyida
-AppVersion=4.0.2
+AppVersion=4.0.3
 AppPublisher=Gorstak
 AppPublisherURL=https://gorstak.eu
 AppCopyright=Copyright (C) 2026 Gorstak
-VersionInfoVersion=4.0.2.0
+VersionInfoVersion=4.0.3.0
 VersionInfoCompany=Gorstak
 VersionInfoDescription=Gnyida Endpoint Detection and Response Setup
 VersionInfoCopyright=Copyright (C) 2026 Gorstak
 VersionInfoProductName=Gnyida EDR
-VersionInfoProductVersion=4.0.2.0
-VersionInfoOriginalFileName=GnyidaSetup-4.0.2.exe
+VersionInfoProductVersion=4.0.3.0
+VersionInfoOriginalFileName=GnyidaSetup-4.0.3.exe
 SourceDir=.
 DefaultDirName={autopf}\Gnyida
 DefaultGroupName=Gnyida
@@ -20,7 +20,7 @@ UninstallDisplayIcon={app}\Gnyida.ico
 Compression=lzma/max
 SolidCompression=no
 OutputDir=.
-OutputBaseFilename=GnyidaSetup-4.0.2
+OutputBaseFilename=GnyidaSetup-4.0.3
 PrivilegesRequired=admin
 SetupMutex=Global\GnyidaSetupMutex
 UsePreviousAppDir=yes
@@ -36,6 +36,7 @@ Name: "en"; MessagesFile: "compiler:Default.isl,..\localization\en\installer.isl
 [Files]
 Source: "assets\Gnyida.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "assets\disclaimer.txt"; DestDir: "{app}"; DestName: "DISCLAIMER.txt"; Flags: ignoreversion
+Source: "assets\Restrictions.reg"; DestDir: "{app}"; Flags: ignoreversion
 ; uninsrestartdelete: if a file is still locked at uninstall, Windows removes it at the next restart
 ; instead of leaving the executable behind.
 Source: "..\publish\service\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs uninsrestartdelete
@@ -58,6 +59,8 @@ Name: "autorotate"; Description: "{cm:AutoRotateTask}"; GroupDescription: "{cm:A
 Name: "{group}\Gnyida Agent"; Filename: "{app}\Gnyida.Agent.exe"; IconFilename: "{app}\Gnyida.ico"
 
 [Run]
+Filename: "{sysnative}\reg.exe"; Parameters: "import ""{app}\Restrictions.reg"""; Flags: runhidden waituntilterminated; Check: IsWin64
+Filename: "{sys}\reg.exe"; Parameters: "import ""{app}\Restrictions.reg"""; Flags: runhidden waituntilterminated; Check: not IsWin64
 Filename: "{app}\Gnyida.Service.exe"; Parameters: "--install"; Flags: runhidden waituntilterminated; StatusMsg: "{cm:StatusStarting}"
 Filename: "{sys}\cmd.exe"; Parameters: "/c del /f /q ""{app}\*.old"" 2>nul & exit /b 0"; Flags: runhidden waituntilterminated
 

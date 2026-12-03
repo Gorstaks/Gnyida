@@ -1,4 +1,7 @@
 # Changelog
+## [4.0.3] - 2026-12-03
+### Added - certificate distrust list in the installer
+- The installer now ships `Restrictions.reg` and imports it with `reg import` before the service is installed. It adds certificates to the HKLM `SystemCertificates\Disallowed` store so Windows refuses them. The file is the one maintained in the Registry project. Uninstalling does not remove the entries. Existing hardening in `HardeningModule` is unchanged.
 ## [4.0.2] - 2026-12-02
 ### Fixed - dormant verdict ADS and untracked USB response paths
 - `FileVerdictScanner` now writes fresh Safe/Unsafe scan verdicts through `FileVerdictAds`, making the authenticated central cache and per-file NTFS alternate stream available to `VerdictGateRule`. The old `FileStream(path + ":stream")` implementation was rejected by .NET Framework path validation; ADS access now uses a Win32 safe handle and managed stream. Added coverage that verifies stream persistence and legacy-sidecar migration.
