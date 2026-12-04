@@ -9,5 +9,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Gnyida.Core/Gnyida.Core.csproj" />
+    <ProjectReference Include="../../src/Gnyida.PolicyHost/Gnyida.PolicyHost.csproj" />
   </ItemGroup>
 </Project>

@@ -1,3 +1,9 @@
+## Script Kiddie Shield and firewall policy host (4.0.4)
+
+Script Kiddie Shield (`tools/Gnyida.ScriptKiddieShield`) is an optional companion with its own SYSTEM service and policy (Safer rules, Windows Script Host off, PowerShell AllSigned plus machine-wide Constrained Language Mode via `__PSLockdownPolicy`, Office macros off, a 40 ms runtime guard that suspends, checks and kills new processes). Gnyida does not alter or exempt itself from that policy. Setup installs it only when its task is selected, in blocking mode unless "log only" is chosen, and records a marker so uninstall removes only a Gnyida-installed shield. `ScriptKiddieShieldLogMonitor` turns `shield.log` lines into Tier2 / LogOnly events with process id 0 and fixed rule names after an owner/ACL/reparse check; log text is evidence only and never feeds family classification or response.
+
+Machine-wide CLM applies to every `powershell.exe`, including SYSTEM children, and a per-process `__PSLockdownPolicy` does not override it. Firewall policy management therefore runs in `Gnyida.PolicyHost.exe` next to the service: a net48 host that opens a runspace explicitly set to FullLanguage and runs only the `LocalFirewallPolicy.ps1` text embedded in it at build time. It accepts no script from stdin, files or arguments (a general FullLanguage host would be a CLM bypass for any user). The request is JSON data in the child environment; NetSecurity is imported by absolute System32 path. `WindowsFirewallPolicyBridge` keeps the operation semaphore, journal path checks, 10-minute timeout, bounded output and signed management-child registration. A missing or reparse-point host fails closed. Isolation and volume PowerShell children use only cmdlets with environment-variable data, which CLM permits, and stay on `ConstantPowerShell`.
+
 ## Sensor collection and worker supervision (3.3.7)
 
 Pending ExploitShield maintenance is implemented as a separate net48 console

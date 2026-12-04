@@ -35,6 +35,8 @@ Add-Type -TypeDefinition $clientSource -OutputAssembly (Join-Path $fixture 'Gnyi
 Copy-Item (Join-Path $fixture 'Gnyida.Agent.exe') (Join-Path $fixture 'control.exe')
 Copy-Item (Join-Path $repo 'src/Gnyida.Service/bin/Release/net48-windows/Gnyida.Service.exe') $fixture
 Copy-Item (Join-Path $repo 'tools/Gnyida.AutoRotate/bin/Release/net48-windows/GnyidaAutoRotate.exe') $fixture
+# The bridge runs its fixed policy script in this host from the install (fixture) folder.
+Copy-Item (Join-Path $repo 'tools/Gnyida.FirewallSmoke/bin/Release/net48-windows/Gnyida.PolicyHost.exe') $fixture
 $listener = $null
 $mutated = $false
 function Invoke-Policy($operation, $store = $null, $name = $null) {

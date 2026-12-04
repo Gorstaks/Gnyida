@@ -74,29 +74,18 @@ namespace Gnyida.Core
                 var isolation = new SelfNetworkIsolation(new WindowsSelfNetworkFirewall(), _installDirectory);
                 var windowsDirectory = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
                 var nativeSystemDirectory = Path.Combine(windowsDirectory, "System32");
-                var launchSystemDirectory = Environment.Is64BitOperatingSystem && !Environment.Is64BitProcess
-                    ? Path.Combine(windowsDirectory, "Sysnative") : nativeSystemDirectory;
                 var request = JsonSerializer.Serialize(new
                 {
                     Operation = operation, Store = store, RuleName = ruleName,
                     StatePath = journal, SystemDirectory = nativeSystemDirectory,
                     SelfRules = isolation.Rules.ToArray(), RetiredSelfRules = SelfNetworkIsolation.RetiredRuleNames.ToArray(), RemoteAddresses = SelfNetworkBlockRule.RemoteAddresses
                 });
-                // Script goes over stdin to avoid Windows' command-line size limit. The short
-                // bootstrap is constant; user/rule names are only JSON data in a child environment.
-                const string bootstrap = "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; [Console]::InputEncoding=[Text.UTF8Encoding]::new($false); [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); try { $request=$env:GNYIDA_FIREWALL_REQUEST | ConvertFrom-Json; Remove-Item Env:GNYIDA_FIREWALL_REQUEST; Import-Module (Join-Path $request.SystemDirectory 'WindowsPowerShell\\v1.0\\Modules\\NetSecurity\\NetSecurity.psd1') -ErrorAction Stop; . ([ScriptBlock]::Create([Console]::In.ReadToEnd().TrimStart([char]0xFEFF))); Invoke-GnyidaFirewallPolicy $request | ConvertTo-Json -Compress -Depth 8 } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }";
-                // The bootstrap is a compile-time constant with no caller data, so it is passed as a
-                // plain -Command (no -EncodedCommand, which sandbox engines score as dropper behaviour).
-                var start = ConstantPowerShell.CreateStartInfoForPath(
-                    Path.Combine(launchSystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"), bootstrap);
-                start.RedirectStandardInput = true;
-                start.RedirectStandardOutput = true;
-                start.RedirectStandardError = true;
-                start.StandardOutputEncoding = Encoding.UTF8;
-                start.StandardErrorEncoding = Encoding.UTF8;
-                start.EnvironmentVariables["GNYIDA_FIREWALL_REQUEST"] = request;
-                // Embedded deflate-compressed (see Gnyida.Core.csproj CompressedResource).
-                var script = IndicatorCatalog.ReadText(FirewallScriptResource);
+                // The fixed management script runs inside Gnyida.PolicyHost.exe (embedded there, never sent
+                // over a pipe), in a FullLanguage runspace. A powershell.exe child would inherit machine-wide
+                // Constrained Language Mode (__PSLockdownPolicy, e.g. from Script Kiddie Shield), which
+                // cannot run the journal hashing/atomic replace, and would be stopped by script blockers.
+                // User/rule names remain JSON data in the child environment only.
+                var start = CreateHostStartInfo(_installDirectory, request);
                 using var child = Process.Start(start) ?? throw new InvalidOperationException("Could not start Windows firewall management");
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 // Initial Windows inventories can contain hundreds of rules and CIM filter reads.
@@ -108,8 +97,7 @@ namespace Gnyida.Core
                 try
                 {
                     _managementChildren?.Register(child, start.FileName);
-                    var input = FeedScriptAsync(child.StandardInput, script);
-                    var combined = Task.WhenAll(input, stdout, stderr, child.WaitForExitAsync(timeout.Token));
+                    var combined = Task.WhenAll(stdout, stderr, child.WaitForExitAsync(timeout.Token));
                     if (await Task.WhenAny(combined, Task.Delay(Timeout.Infinite, timeout.Token)).ConfigureAwait(false) != combined)
                         throw new OperationCanceledException("Firewall policy management timed out", timeout.Token);
                     await combined.ConfigureAwait(false);
@@ -127,10 +115,34 @@ namespace Gnyida.Core
             finally { gate.Release(); }
         }
 
-        private static async Task FeedScriptAsync(StreamWriter writer, string script)
+        internal const string PolicyHostExe = "Gnyida.PolicyHost.exe"; // launched only by absolute path, see below
+        internal const string RequestVariable = "GNYIDA_FIREWALL_REQUEST";
+
+        /// <summary>
+        /// Start info for the policy host next to the Gnyida binaries. Fixed argument, no shell, no window;
+        /// the request travels only in the child environment. The host must be a plain file (no reparse point).
+        /// </summary>
+        internal static ProcessStartInfo CreateHostStartInfo(string installDirectory, string request)
         {
-            await writer.WriteAsync(script).ConfigureAwait(false);
-            writer.Close();
+            var host = Path.Combine(Path.GetFullPath(installDirectory), PolicyHostExe);
+            if (!File.Exists(host))
+                throw new FileNotFoundException("Firewall policy host is missing; reinstall Gnyida", host);
+            if ((File.GetAttributes(host) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Firewall policy host must not be a reparse point");
+            var start = new ProcessStartInfo
+            {
+                FileName = host,
+                Arguments = "--firewall-policy",
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
+            };
+            start.EnvironmentVariables[RequestVariable] = request;
+            return start;
         }
 
         private static void RequirePrivilegedOwner(FileSystemSecurity security)

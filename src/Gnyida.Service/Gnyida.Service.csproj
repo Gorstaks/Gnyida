@@ -5,7 +5,7 @@
     <Nullable>enable</Nullable>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>4.0.3</Version>
+    <Version>4.0.4</Version>
     <Company>Gnyida Security</Company>
     <Product>Gnyida Endpoint Detection and Response</Product>
     <Description>Gnyida EDR Windows Service Host</Description>
@@ -17,6 +17,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Gnyida.Core\Gnyida.Core.csproj" />
+    <!-- Firewall policy host, launched by WindowsFirewallPolicyBridge from the install folder.
+         Referenced so it is built and copied next to Gnyida.Service.exe (and into publish\service). -->
+    <ProjectReference Include="..\Gnyida.PolicyHost\Gnyida.PolicyHost.csproj" />
   </ItemGroup>
 
   <ItemGroup>

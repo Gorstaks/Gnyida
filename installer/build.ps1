@@ -141,6 +141,11 @@ $ExploitShieldProj = Join-Path $PSScriptRoot "..\tools\Gnyida.ExploitShield\Gnyi
 $ExploitShieldOut = Join-Path $PublishDir "exploitshield"
 & $Dotnet publish $ExploitShieldProj -c Release -f net48-windows -o $ExploitShieldOut
 if ($LASTEXITCODE -ne 0) { throw "ExploitShield publish failed" }
+# Optional script-blocking companion (installer task, off by default).
+$ScriptKiddieShieldProj = Join-Path $PSScriptRoot "..\tools\Gnyida.ScriptKiddieShield\Gnyida.ScriptKiddieShield.csproj"
+$ScriptKiddieShieldOut = Join-Path $PublishDir "scriptkiddieshield"
+& $Dotnet publish $ScriptKiddieShieldProj -c Release -f net48-windows -o $ScriptKiddieShieldOut
+if ($LASTEXITCODE -ne 0) { throw "ScriptKiddieShield publish failed" }
 
 
 # 3a. Icon + version.txt

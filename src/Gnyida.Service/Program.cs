@@ -878,6 +878,7 @@ namespace Gnyida.Service
                             ("CloudFilesHydrationMonitor",      s => s.GetRequiredService<CloudFilesHydrationMonitor>()),
                             ("ClfsExploitationMonitor",         s => s.GetRequiredService<ClfsExploitationMonitor>()),
                             ("ExploitShieldPostureMonitor",     s => s.GetRequiredService<ExploitShieldPostureMonitor>()),
+                            ("ScriptKiddieShieldLogMonitor",    s => s.GetRequiredService<ScriptKiddieShieldLogMonitor>()),
                             ("StateReconciliationMonitor",      s => s.GetRequiredService<StateReconciliationMonitor>()),
                             ("HostIntegrityInventoryMonitor",    s => s.GetRequiredService<HostIntegrityInventoryMonitor>()),
                             ("TrustedHostModuleIntegrityMonitor", s => s.GetRequiredService<TrustedHostModuleIntegrityMonitor>()),
@@ -946,6 +947,7 @@ namespace Gnyida.Service
                     services.AddSingleton<CloudFilesHydrationMonitor>();
                     services.AddSingleton<ClfsExploitationMonitor>();
                     services.AddSingleton<ExploitShieldPostureMonitor>();
+                    services.AddSingleton<ScriptKiddieShieldLogMonitor>();
 
                     //  Group 6: Peripheral & Environmental 
                     // Starts late (30s). Monitors hardware peripherals and external media.

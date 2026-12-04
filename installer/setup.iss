@@ -1,16 +1,16 @@
 [Setup]
 AppName=Gnyida
-AppVersion=4.0.3
+AppVersion=4.0.4
 AppPublisher=Gorstak
 AppPublisherURL=https://gorstak.eu
 AppCopyright=Copyright (C) 2026 Gorstak
-VersionInfoVersion=4.0.3.0
+VersionInfoVersion=4.0.4.0
 VersionInfoCompany=Gorstak
 VersionInfoDescription=Gnyida Endpoint Detection and Response Setup
 VersionInfoCopyright=Copyright (C) 2026 Gorstak
 VersionInfoProductName=Gnyida EDR
-VersionInfoProductVersion=4.0.3.0
-VersionInfoOriginalFileName=GnyidaSetup-4.0.3.exe
+VersionInfoProductVersion=4.0.4.0
+VersionInfoOriginalFileName=GnyidaSetup-4.0.4.exe
 SourceDir=.
 DefaultDirName={autopf}\Gnyida
 DefaultGroupName=Gnyida
@@ -20,7 +20,7 @@ UninstallDisplayIcon={app}\Gnyida.ico
 Compression=lzma/max
 SolidCompression=no
 OutputDir=.
-OutputBaseFilename=GnyidaSetup-4.0.3
+OutputBaseFilename=GnyidaSetup-4.0.4
 PrivilegesRequired=admin
 SetupMutex=Global\GnyidaSetupMutex
 UsePreviousAppDir=yes
@@ -43,6 +43,10 @@ Source: "..\publish\service\*"; DestDir: "{app}"; Flags: ignoreversion recursesu
 Source: "..\publish\agent\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs uninsrestartdelete
 Source: "..\publish\autorotate\GnyidaAutoRotate.exe"; DestDir: "{app}"; Flags: ignoreversion uninsrestartdelete
 Source: "..\publish\exploitshield\*"; DestDir: "{app}\ExploitShield"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Script Kiddie Shield is always copied, so a later run can turn it off or remove it even when the
+; task is not selected. "install" copies itself to its own Program Files folder before the service
+; starts, so the copy here is never locked by the running shield.
+Source: "..\publish\scriptkiddieshield\ScriptKiddieShield.exe"; DestDir: "{app}\ScriptKiddieShield"; Flags: ignoreversion
 
 
 [InstallDelete]
@@ -54,6 +58,8 @@ Type: files; Name: "{group}\GVPN.lnk"
 
 [Tasks]
 Name: "autorotate"; Description: "{cm:AutoRotateTask}"; GroupDescription: "{cm:AutoRotateGroup}"; Flags: unchecked
+Name: "scriptkiddieshield"; Description: "{cm:ScriptKiddieShieldTask}"; GroupDescription: "{cm:ScriptKiddieShieldGroup}"; Flags: unchecked
+Name: "scriptkiddieshield\audit"; Description: "{cm:ScriptKiddieShieldAuditTask}"; Flags: unchecked dontinheritcheck
 
 [Icons]
 Name: "{group}\Gnyida Agent"; Filename: "{app}\Gnyida.Agent.exe"; IconFilename: "{app}\Gnyida.ico"
@@ -211,6 +217,60 @@ begin
   end;
 end;
 
+// ---------------------------------------------------------------------------------------------
+// Script Kiddie Shield (optional companion, tools\Gnyida.ScriptKiddieShield). Its own service and
+// policy, managed through "ScriptKiddieShield.exe install|uninstall --quiet". The marker file records
+// that Gnyida setup turned it on, so a later run without the task removes only a Gnyida-managed
+// shield and never a standalone install the user set up themselves.
+// ---------------------------------------------------------------------------------------------
+
+function ScriptKiddieShieldExe(): String;
+begin
+  Result := ExpandConstant('{app}\ScriptKiddieShield\ScriptKiddieShield.exe');
+end;
+
+function ScriptKiddieShieldMarker(): String;
+begin
+  Result := ExpandConstant('{app}\ScriptKiddieShield.managed');
+end;
+
+// Runs the companion with --quiet and returns its exit code (-1 when it could not be started).
+function RunScriptKiddieShield(const Params: String): Integer;
+var
+  ResultCode: Integer;
+begin
+  ResultCode := -1;
+  if not Exec(ScriptKiddieShieldExe(), Params + ' --quiet', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    ResultCode := -1;
+  Result := ResultCode;
+end;
+
+procedure ApplyScriptKiddieShieldSelection();
+var
+  Code: Integer;
+  Params: String;
+begin
+  if WizardIsTaskSelected('scriptkiddieshield') then
+  begin
+    Params := 'install';
+    if WizardIsTaskSelected('scriptkiddieshield\audit') then
+      Params := Params + ' --audit';
+    Code := RunScriptKiddieShield(Params);
+    if Code = 0 then
+      SaveStringToFile(ScriptKiddieShieldMarker(), Params, False)
+    else
+      MsgBox(Msg1('ScriptKiddieShieldNotEnabled', IntToStr(Code)), mbError, MB_OK);
+  end
+  else if FileExists(ScriptKiddieShieldMarker()) then
+  begin
+    Code := RunScriptKiddieShield('uninstall');
+    if Code = 0 then
+      DeleteFile(ScriptKiddieShieldMarker())
+    else
+      MsgBox(Msg1('ScriptKiddieShieldNotRemoved', IntToStr(Code)), mbError, MB_OK);
+  end;
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
@@ -229,6 +289,8 @@ begin
       if (not Exec(ExpandConstant('{app}\GnyidaAutoRotate.exe'), '--install --force', '', SW_HIDE, ewWaitUntilTerminated, ResultCode)) or (ResultCode <> 0) then
         MsgBox(Msg1('AutoRotateNotEnabled', ExpandConstant('{commonappdata}\Gnyida\AutoRotate\events.log')), mbError, MB_OK);
     end;
+
+    ApplyScriptKiddieShieldSelection();
   end;
 end;
 
@@ -619,6 +681,14 @@ begin
         RaiseException(Msg('UninstallExploitShieldStopFailed'));
       if ResultCode <> 0 then
         RaiseException(Msg('UninstallExploitShieldScheduleFailed'));
+    end;
+    // Remove a Script Kiddie Shield that Gnyida setup turned on (marker present). Fail closed: its
+    // service and script policy would otherwise stay without the files that can remove them.
+    if FileExists(ScriptKiddieShieldMarker()) and FileExists(ScriptKiddieShieldExe()) then
+    begin
+      if RunScriptKiddieShield('uninstall') <> 0 then
+        RaiseException(Msg('UninstallScriptKiddieShieldFailed'));
+      DeleteFile(ScriptKiddieShieldMarker());
     end;
     // GnyidaAutoRotate blanks the account password before its tasks are removed. Fail closed:
     // if the blank cannot be restored, cancel the uninstall so the account is not left on an

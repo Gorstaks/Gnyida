@@ -20,7 +20,7 @@ Gnyida is online-capable. The Service performs bounded HTTPS hash reputation che
 [NanoAV coverage is integrated into Gnyida](docs/NANOAV.md): scanning, reputation and socket-shell behavior use Gnyida's policy/audit pipeline. The old independent executable is retired during upgrade; original source and recovery data are preserved. Single decisive Tier1 behavior responds immediately; weak hints never become kill authority merely by accumulating a score.
 
 **Platform:** Windows 10/11 x64 - .NET Framework 4.8
-**Version:** 4.0.3 (single source of truth: `version.txt`)
+**Version:** 4.0.4 (single source of truth: `version.txt`)
 
 3.4.5 integrates NanoAV coverage, fixes heuristic certificate removal, separates privacy observations from terminal behavior, and corrects inbound-only firewall policy. Approved DNS policy can reconcile automatically; IPsec/DNS/route configuration changes are monitored. See the [release scope](docs/RELEASE_3.4.5.md) and [red/blue review](docs/AUDIT_3.4.5.md).
 
@@ -42,6 +42,14 @@ exploit metadata every four hours and installs applicable CVE-matched vendor
 security fixes through Windows Update. It is separate from the endpoint monitoring
 executables; unsupported/no-fix cases remain unresolved. CI checks native task
 enrollment and WUA access; actual patch outcomes require target-machine verification.
+
+Optional script blocking:
+[Script Kiddie Shield companion](tools/Gnyida.ScriptKiddieShield/README.md) is an
+installer option (off by default) that blocks script execution with Safer rules, a
+runtime guard and machine-wide PowerShell Constrained Language Mode. It runs as its own
+service with its own policy; Gnyida shows its activity as log-only events. Gnyida's
+firewall management runs in `Gnyida.PolicyHost.exe`, so it keeps working under that
+lockdown.
 
 On-demand investigation reports and hardening status:
 [read-only security audit](docs/SECURITY_AUDIT.md).

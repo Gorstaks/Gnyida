@@ -285,7 +285,7 @@ jobs:
         timeout-minutes: 15
         run: |
           $v = "${{ steps.ver.outputs.version }}"
-          ./tools/validation/WindowsDefenderScan.ps1 -InputPaths @("releases/$v/GnyidaSetup-$v.exe", 'publish/service', 'publish/agent', 'publish/autorotate', 'publish/exploitshield')
+          ./tools/validation/WindowsDefenderScan.ps1 -InputPaths @("releases/$v/GnyidaSetup-$v.exe", 'publish/service', 'publish/agent', 'publish/autorotate', 'publish/exploitshield', 'publish/scriptkiddieshield')
 
       - name: Upload release Defender evidence
         if: always()

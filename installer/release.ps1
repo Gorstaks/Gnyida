@@ -169,7 +169,8 @@ Write-Step "Requiring Microsoft Defender acceptance before commit/publication"
     (Join-Path $RepoRoot "publish/service"),
     (Join-Path $RepoRoot "publish/agent"),
     (Join-Path $RepoRoot "publish/autorotate"),
-    (Join-Path $RepoRoot "publish/exploitshield")
+    (Join-Path $RepoRoot "publish/exploitshield"),
+    (Join-Path $RepoRoot "publish/scriptkiddieshield")
 ) -OutputDirectory (Join-Path $RepoRoot "TestResults/Defender")
 
 

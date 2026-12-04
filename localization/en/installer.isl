@@ -3,6 +3,12 @@
 [CustomMessages]
 AutoRotateGroup=Password rotator (optional)
 AutoRotateTask=Keep this account's password secret, even from you. While you are signed in, Gnyida changes it to a random password every 10 minutes, so a stolen password stops working within minutes. When the PC starts, the password is cleared, so you sign in without one. Before you turn this on: passwords saved in your browser and in Windows may be lost, files you encrypted with Windows may become unreadable, after locking the screen you may need to restart the PC to get back in, and apps or scheduled tasks that use this password will stop working. Leave this off unless you are sure.
+ScriptKiddieShieldGroup=Script blocking (optional)
+ScriptKiddieShieldTask=Turn on Script Kiddie Shield. It blocks script execution of every kind: batch files, PowerShell, VBScript, Python, Node and similar outside Windows and Program Files, script hosts such as wscript and mshta, and Office macros. Windows Script Host is turned off, PowerShell runs signed scripts only in Constrained Language Mode, and script files open in a read-only viewer instead of running. This is deliberately strict and breaks scripts and developer tools that run from outside Program Files.
+ScriptKiddieShieldAuditTask=Log only: record what would be blocked without stopping it (the policy is still applied). Use this for a few days first if you are unsure.
+ScriptKiddieShieldNotEnabled=Gnyida is installed, but Script Kiddie Shield couldn't be turned on (exit code %1). Details are in %ProgramData%\ScriptKiddieShield\shield.log.
+ScriptKiddieShieldNotRemoved=Gnyida is installed, but Script Kiddie Shield couldn't be turned off (exit code %1). Run "ScriptKiddieShield.exe uninstall" from the Gnyida folder as administrator.
+UninstallScriptKiddieShieldFailed=Script Kiddie Shield couldn't be removed, so the uninstall was cancelled. Its script policy would otherwise stay in place without the program that manages it.
 StatusStarting=Starting Gnyida...
 ExploitShieldStartFailed=Setup couldn't turn on automatic exploit protection.
 ExploitShieldScheduleFailed=Setup couldn't schedule automatic exploit protection. Details are in the ExploitShield audit log.
