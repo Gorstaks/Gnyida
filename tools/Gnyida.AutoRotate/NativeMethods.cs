@@ -4,7 +4,7 @@
 //   netapi32.dll  : NetUserGetInfo, NetUserSetInfo (level 1003), NetUserModalsGet, NetUserModalsSet (level 1001), NetApiBufferFree
 //   advapi32.dll  : LsaOpenPolicy / LsaStorePrivateData / LsaClose (legacy autologon cleanup only)
 //   kernel32.dll  : WTSGetActiveConsoleSessionId, GetTickCount64
-//   wtsapi32.dll  : WTSQuerySessionInformation / WTSFreeMemory
+//   wtsapi32.dll  : WTSEnumerateSessions / WTSQuerySessionInformation / WTSFreeMemory
 
 using System.Runtime.InteropServices;
 
@@ -134,6 +134,18 @@ internal static class NativeMethods
 
     [DllImport("wtsapi32.dll")]
     internal static extern void WTSFreeMemory(IntPtr memory);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    internal struct WTS_SESSION_INFO
+    {
+        public uint SessionId;
+        public IntPtr pWinStationName;
+        public int State;
+    }
+
+    [DllImport("wtsapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool WTSEnumerateSessions(IntPtr server, uint reserved, uint version, out IntPtr sessionInfo, out uint count);
 
     internal const uint NoActiveConsoleSession = 0xFFFFFFFF;
 }

@@ -7,6 +7,9 @@ namespace ScriptKiddieShield
     internal static class Native
     {
         public const uint TH32CS_SNAPPROCESS = 0x2;
+        public const uint TH32CS_SNAPMODULE = 0x8;
+        public const uint TH32CS_SNAPMODULE32 = 0x10;
+        public const int ERROR_BAD_LENGTH = 24;
         public const uint PROCESS_TERMINATE = 0x0001;
         public const uint PROCESS_VM_READ = 0x0010;
         public const uint PROCESS_QUERY_INFORMATION = 0x0400;
@@ -29,6 +32,23 @@ namespace ScriptKiddieShield
             public string szExeFile;
         }
 
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        public struct MODULEENTRY32
+        {
+            public uint dwSize;
+            public uint th32ModuleID;
+            public uint th32ProcessID;
+            public uint GlblcntUsage;
+            public uint ProccntUsage;
+            public IntPtr modBaseAddr;
+            public uint modBaseSize;
+            public IntPtr hModule;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
+            public string szModule;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+            public string szExePath;
+        }
+
         [StructLayout(LayoutKind.Sequential)]
         public struct PROCESS_BASIC_INFORMATION
         {
@@ -46,6 +66,10 @@ namespace ScriptKiddieShield
         public static extern bool Process32First(IntPtr snap, ref PROCESSENTRY32 e);
         [DllImport("kernel32.dll", EntryPoint = "Process32NextW", CharSet = CharSet.Unicode, SetLastError = true)]
         public static extern bool Process32Next(IntPtr snap, ref PROCESSENTRY32 e);
+        [DllImport("kernel32.dll", EntryPoint = "Module32FirstW", CharSet = CharSet.Unicode, SetLastError = true)]
+        public static extern bool Module32First(IntPtr snap, ref MODULEENTRY32 e);
+        [DllImport("kernel32.dll", EntryPoint = "Module32NextW", CharSet = CharSet.Unicode, SetLastError = true)]
+        public static extern bool Module32Next(IntPtr snap, ref MODULEENTRY32 e);
         [DllImport("kernel32.dll", SetLastError = true)]
         public static extern bool CloseHandle(IntPtr h);
         [DllImport("kernel32.dll", SetLastError = true)]

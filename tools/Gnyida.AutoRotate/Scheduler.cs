@@ -99,18 +99,20 @@ internal static class Scheduler
 
     private static XDocument BuildBootTask(string exePath)
     {
+        // No time limit: after the blank reset the task waits for the sign-in (which can be hours later)
+        // and rotates the password the moment it happens, then exits.
         return BuildTask(
-            "Resets the target account password to blank once per boot, before sign-in.",
+            "Resets the target account password to blank once per boot, then rotates it the moment the account signs in.",
             new XElement(TaskNs + "BootTrigger", new XElement(TaskNs + "Enabled", "true")),
             "S-1-5-18", null,
             exePath, "--boot",
-            "PT2M");
+            "PT0S");
     }
 
     private static XDocument BuildLogonTask(string sid, string exePath)
     {
         return BuildTask(
-            "Rotates the target account password every ten minutes while its desktop is signed in.",
+            "Rotates the target account password at sign-in if it is still blank, then every ten minutes while its desktop is signed in.",
             new XElement(TaskNs + "LogonTrigger",
                 new XElement(TaskNs + "Enabled", "true"),
                 new XElement(TaskNs + "UserId", sid)),

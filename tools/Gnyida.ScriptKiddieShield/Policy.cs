@@ -64,7 +64,7 @@ namespace ScriptKiddieShield
 
         // User-writable folders inside Windows, where the Windows allow rule must not apply.
         public static readonly string[] WritableWinDirs = {
-            "Temp", @"System32\Tasks", "Tasks", @"System32\spool\drivers\color", "Tracing", "PLA", "Debug",
+            @"System32\Tasks", "Tasks", @"System32\spool\drivers\color", "Tracing", "PLA", "Debug",
             @"Registration\CRMLog", @"System32\Com\dmp", @"System32\FxsTmp", @"SysWOW64\Tasks"
         };
 

@@ -1,7 +1,7 @@
 // Operations for each mode. The model follows PasswordRotator.ps1:
 //   --install   verify the target account, blank its password, register tasks, start the session worker
-//   --boot      (SYSTEM, at startup) blank the password once per boot
-//   --session   (target user, logon) rotate to a random password every ten minutes while the desktop is signed in
+//   --boot      (SYSTEM, at startup) blank the password once per boot, then rotate it the moment the account signs in
+//   --session   (target user, logon) rotate at once if still blank, then every ten minutes while the desktop is signed in
 //   --uninstall blank the password again, then remove the tasks
 //
 // Every mode that changes a password holds a machine-wide mutex, so boot, session and uninstall never overlap.
@@ -172,6 +172,48 @@ internal static class Rotator
         }
     }
 
+    /// <summary>
+    /// True when any Windows session (console, switched user or remote) is signed in as the target account.
+    /// Windows assigns the session's user name once the credentials are accepted, before the desktop loads,
+    /// so this turns true at the moment of sign-in. Unknown or unreadable sessions are skipped.
+    /// </summary>
+    public static bool TargetSignedIn(string account, string sid)
+    {
+        IntPtr list;
+        uint count;
+        if (!NativeMethods.WTSEnumerateSessions(IntPtr.Zero, 0, 1, out list, out count))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        try
+        {
+            int size = Marshal.SizeOf<NativeMethods.WTS_SESSION_INFO>();
+            for (int i = 0; i < count; i++)
+            {
+                var info = Marshal.PtrToStructure<NativeMethods.WTS_SESSION_INFO>(IntPtr.Add(list, i * size));
+                string user;
+                try { user = WtsString(info.SessionId, NativeMethods.WTSUserName); }
+                catch (Win32Exception) { continue; } // session ended meanwhile
+                if (!string.Equals(user, account, StringComparison.OrdinalIgnoreCase)) continue;
+
+                // Same name; confirm it is the same account (not a domain account with that name).
+                try
+                {
+                    string domain = WtsString(info.SessionId, NativeMethods.WTSDomainName);
+                    string sessionSid = new NTAccount(domain, user).Translate(typeof(SecurityIdentifier)).Value;
+                    if (string.Equals(sessionSid, sid, StringComparison.OrdinalIgnoreCase)) return true;
+                }
+                catch (Exception ex) when (ex is Win32Exception || ex is IdentityNotMappedException || ex is SystemException)
+                {
+                    // Not resolvable: not treated as the target.
+                }
+            }
+            return false;
+        }
+        finally
+        {
+            NativeMethods.WTSFreeMemory(list);
+        }
+    }
+
     public static string ConsoleUserName()
     {
         uint session = NativeMethods.WTSGetActiveConsoleSessionId();
@@ -337,6 +379,7 @@ internal static class Rotator
             if (state.ResetSucceeded && RotationPolicy.IsSameBoot(state.BootUtc, boot)) return 0;
 
             state.ResetSucceeded = false;
+            state.RotatedUtc = string.Empty;
             state.BootUtc = boot.ToString("o", CultureInfo.InvariantCulture);
             SaveState(state);
 
@@ -358,7 +401,65 @@ internal static class Rotator
         });
     }
 
-    /// <summary>--session: rotate every ten minutes while the target desktop is signed in.</summary>
+    /// <summary>
+    /// Sets a new random password and records when, under the rotation lock. Returns the new
+    /// <see cref="RotatorState.RotatedUtc"/>, which the session worker uses as its timer token.
+    /// </summary>
+    private static string RotateNow(RotatorState state, string reason)
+    {
+        bool first = RotationPolicy.StillBlank(state);
+        SetPassword(state.Account, RotationPolicy.NewRandomPassword());
+        state.RotatedUtc = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture);
+        SaveState(state);
+        Log((first ? "First rotation at sign-in (" + reason + ")" : "Password rotated (" + reason + ")") + "; password not retained.");
+        return state.RotatedUtc;
+    }
+
+    /// <summary>
+    /// --boot (SYSTEM at startup): blank the password once per boot, then watch the sessions and rotate the
+    /// moment the target account signs in, so the blank password is only usable for that one sign-in.
+    /// The session worker does the same when it starts; whichever runs first rotates, the other sees it done.
+    /// </summary>
+    public static int RunBoot()
+    {
+        int reset = BootReset();
+        if (reset != 0) return reset;
+
+        RotatorState? first = LoadState();
+        if (first is null || !first.Installed) return 0;
+        string sid = first.Sid;
+        string account = first.Account;
+
+        using (var idle = new ManualResetEventSlim(false))
+        {
+            while (true)
+            {
+                try
+                {
+                    bool signedIn = TargetSignedIn(account, sid);
+                    LogonAction action = Locked(sid, () =>
+                    {
+                        RotatorState? state = LoadState();
+                        LogonAction decided = RotationPolicy.DecideAtSignIn(state, CurrentBootUtc(), signedIn);
+                        if (decided == LogonAction.Rotate) RotateNow(state!, "boot task");
+                        return decided;
+                    });
+                    if (action == LogonAction.Stop || action == LogonAction.Done || action == LogonAction.Rotate)
+                        return 0;
+                }
+                catch (Exception ex) when (ex is InvalidOperationException || ex is TimeoutException || ex is IOException || ex is UnauthorizedAccessException || ex is Win32Exception)
+                {
+                    // Task Scheduler restarts the task (RestartOnFailure); the reset is not repeated for this boot.
+                    Log("Sign-in watch stopped: " + ex.Message + ". The session worker rotates at its start.");
+                    return 1;
+                }
+
+                idle.Wait(TimeSpan.FromMilliseconds(200));
+            }
+        }
+    }
+
+    /// <summary>--session: rotate at sign-in if still blank, then every ten minutes while the target desktop is signed in.</summary>
     public static int RunSession()
     {
         RotatorState? first = LoadState();
@@ -379,18 +480,14 @@ internal static class Rotator
                     string? token = timerToken;
                     TimeSpan elapsed = timer.Elapsed;
 
-                    RotationAction action = Locked(sid, () =>
+                    (RotationAction action, string? rotatedUtc) = Locked(sid, () =>
                     {
                         RotatorState? state = LoadState();
                         bool match = mySid.Length > 0 && state != null &&
                             string.Equals(mySid, state.Sid, StringComparison.OrdinalIgnoreCase);
                         RotationAction decided = RotationPolicy.Decide(state, match, CurrentBootUtc(), token, elapsed);
-                        if (decided == RotationAction.Rotate)
-                        {
-                            SetPassword(state!.Account, RotationPolicy.NewRandomPassword());
-                            Log("Password rotated; password not retained.");
-                        }
-                        return decided;
+                        string? stamp = decided == RotationAction.Rotate ? RotateNow(state!, "session worker") : state?.RotatedUtc;
+                        return (decided, stamp);
                     });
 
                     switch (action)
@@ -405,13 +502,16 @@ internal static class Rotator
                             }
                             break;
                         case RotationAction.StartTimer:
-                            timerToken = Locked(sid, () => LoadState()?.ResetUtc);
+                            // The boot task (or an earlier worker) rotated; the next rotation is ten minutes from now.
+                            timerToken = rotatedUtc;
                             timer.Restart();
                             waiting.Restart();
-                            Log("Session rotation timer started; first rotation in ten minutes.");
+                            Log("Session rotation timer started; next rotation in ten minutes.");
                             break;
                         case RotationAction.Rotate:
+                            timerToken = rotatedUtc;
                             timer.Restart();
+                            waiting.Restart();
                             break;
                     }
                 }
@@ -494,7 +594,7 @@ internal static class Rotator
             return 1;
         }
 
-        Log("Installed for " + account + ". Password is blank now; rotation begins in ten minutes while signed in.");
+        Log("Installed for " + account + ". The session worker rotates the blank password now, then every ten minutes while signed in.");
         return 0;
     }
 

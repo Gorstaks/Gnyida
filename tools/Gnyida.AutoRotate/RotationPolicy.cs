@@ -27,8 +27,15 @@ internal sealed class RotatorState
     /// <summary>True once the blank reset for the current boot succeeded.</summary>
     [DataMember] public bool ResetSucceeded { get; set; }
 
-    /// <summary>ISO-8601 UTC instant when the last boot reset succeeded. Starts the rotation timer.</summary>
+    /// <summary>ISO-8601 UTC instant when the last boot reset succeeded.</summary>
     [DataMember] public string ResetUtc { get; set; } = string.Empty;
+
+    /// <summary>
+    /// ISO-8601 UTC instant of the last rotation since the current boot reset; empty while the password is
+    /// still the blank one from that reset. The first rotation happens as soon as the account signs in.
+    /// Absent (null) in state files written by earlier releases, which means the same as empty.
+    /// </summary>
+    [DataMember] public string? RotatedUtc { get; set; } = string.Empty;
 
     /// <summary>
     /// 3.7.1: true when install lowered the local minimum password length so a blank password is
@@ -49,14 +56,30 @@ internal enum RotationAction
     /// <summary>The boot reset has not succeeded for the current boot yet.</summary>
     WaitingForReset,
 
-    /// <summary>A new boot reset succeeded; start the ten-minute timer from it.</summary>
+    /// <summary>Another process rotated the password; restart the ten-minute timer from that rotation.</summary>
     StartTimer,
 
     /// <summary>Timer running; the interval has not elapsed.</summary>
     Waiting,
 
-    /// <summary>Interval elapsed; set a new random password.</summary>
+    /// <summary>Set a new random password: the first one right after sign-in, then every interval.</summary>
     Rotate,
+}
+
+/// <summary>What the SYSTEM boot task does while it waits for the target account to sign in.</summary>
+internal enum LogonAction
+{
+    /// <summary>Installation missing or disabled, or no valid boot reset for this boot. Exit.</summary>
+    Stop,
+
+    /// <summary>The account has not signed in yet; keep watching.</summary>
+    WaitForSignIn,
+
+    /// <summary>The account just signed in with the blank password; rotate now.</summary>
+    Rotate,
+
+    /// <summary>The first rotation for this boot is already done (by this task or the session worker). Exit.</summary>
+    Done,
 }
 
 internal static class RotationPolicy
@@ -66,17 +89,41 @@ internal static class RotationPolicy
     // Boot instants computed from tick counts can differ by a few seconds between calls.
     private static readonly TimeSpan BootTolerance = TimeSpan.FromMinutes(2);
 
+    /// <summary>True while the password is still the blank one set by the current boot reset.</summary>
+    public static bool StillBlank(RotatorState state)
+    {
+        return string.IsNullOrEmpty(state.RotatedUtc);
+    }
+
+    /// <summary>Session worker (runs in the target account's desktop session).</summary>
     public static RotationAction Decide(RotatorState? state, bool sessionMatches, DateTime currentBootUtc, string? timerToken, TimeSpan elapsed)
     {
         if (state is null || !state.Installed || !state.RotationEnabled || !sessionMatches)
             return RotationAction.Stop;
         if (!state.ResetSucceeded || !IsSameBoot(state.BootUtc, currentBootUtc))
             return RotationAction.WaitingForReset;
-        if (!string.Equals(timerToken, state.ResetUtc, StringComparison.Ordinal))
+        // The account is signed in and the password is still blank: rotate immediately, not after ten minutes.
+        if (StillBlank(state))
+            return RotationAction.Rotate;
+        if (!string.Equals(timerToken, state.RotatedUtc, StringComparison.Ordinal))
             return RotationAction.StartTimer;
         if (elapsed < Interval)
             return RotationAction.Waiting;
         return RotationAction.Rotate;
+    }
+
+    /// <summary>SYSTEM boot task, after the blank reset: rotate the moment the target account signs in.</summary>
+    public static LogonAction DecideAtSignIn(RotatorState? state, DateTime currentBootUtc, bool targetSignedIn)
+    {
+        if (state is null || !state.Installed || !state.RotationEnabled)
+            return LogonAction.Stop;
+        if (!state.ResetSucceeded || !IsSameBoot(state.BootUtc, currentBootUtc))
+            return LogonAction.Stop;
+        if (!StillBlank(state))
+            return LogonAction.Done;
+        if (!targetSignedIn)
+            return LogonAction.WaitForSignIn;
+        return LogonAction.Rotate;
     }
 
     public static bool IsSameBoot(string storedUtc, DateTime currentBootUtc)

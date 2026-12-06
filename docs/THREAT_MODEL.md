@@ -1066,7 +1066,7 @@ Gnyida does not ship global Windows user-right/logon-right replacements. Shared 
 
 Enabling `GnyidaAutoRotate` lowers the local authentication boundary on purpose. The owner approved this for the opt-in task only; see `constraints.md`.
 
-- **Empty-password console sign-in.** From boot until the first rotation (about ten minutes after logon), the account password is blank. Windows default policy permits blank-password logon at the console, so anyone at the keyboard can sign in without a credential during that window.
+- **Empty-password console sign-in.** From boot until the account's first sign-in, the account password is blank. Windows default policy permits blank-password logon at the console, so anyone at the keyboard before the owner signs in can sign in without a credential. The SYSTEM boot task rotates the password the moment that sign-in happens (it polls the Windows sessions every 200 ms), and the session task does the same when it starts, so the blank password works for one sign-in per boot. Before this change the first rotation came about ten minutes after logon.
 - **Locked sessions.** After a rotation, sign-in requires the random password, which nobody knows. A locked session can only be unlocked after the next boot resets the password to blank.
 - **DPAPI and EFS data.** Each change is an administrative set, not a change with the old password. DPAPI-protected data (saved browser logins, Credential Manager, EFS files, certificate private keys) encrypted under the previous password may become unreadable.
 - **Dependent services and tasks.** Services, scheduled tasks and network shares that store this account's password stop working at the next rotation.

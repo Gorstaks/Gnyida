@@ -1,6 +1,6 @@
 # ScriptKiddieShield
 
-> **In Gnyida:** this folder is the ScriptKiddieShield project, built by `Gnyida.ScriptKiddieShield.csproj` (same sources, plus a `--quiet` flag: no message boxes, result as exit code). Gnyida setup offers it as an optional task (off by default) and runs `install --quiet`, or `install --audit --quiet` for "log only". Its policy and runtime guard are unchanged. Gnyida reads `shield.log` into log-only dashboard events (`ScriptKiddieShieldLogMonitor`) and runs its own firewall management in `Gnyida.PolicyHost.exe`, so it keeps working under the shield's Constrained Language Mode. Uninstalling Gnyida removes the shield only if Gnyida setup turned it on.
+> **In Gnyida:** this folder is the ScriptKiddieShield project, built by `Gnyida.ScriptKiddieShield.csproj` (same sources, plus a `--quiet` flag: no message boxes, result as exit code). Gnyida setup offers it as an optional task (off by default) and runs `install --quiet`, or `install --audit --quiet` for "log only". Changes for Gnyida: no Safer folder rule for `Windows\Temp` (elevated installers run from there), and a runtime check that stops PowerShell engine hosts other than Windows' own, PowerShell 7 and `Gnyida.PolicyHost.exe` in the Gnyida service folder. Gnyida reads `shield.log` into log-only dashboard events (`ScriptKiddieShieldLogMonitor`) and runs its own firewall management in `Gnyida.PolicyHost.exe`, so it keeps working under the shield's Constrained Language Mode. Uninstalling Gnyida removes the shield only if Gnyida setup turned it on.
 
 One exe. Run it, accept the UAC prompt once, and forget it. It blocks script execution of every kind with two independent layers that overlap on purpose.
 
@@ -30,7 +30,8 @@ Install copies the exe to `%ProgramFiles%\ScriptKiddieShield`, registers an auto
 
 Applied at install and re-applied every 30 seconds (and for every user that logs in). Any drift is repaired and logged.
 
-- Safer (SRP) rules: about 75 script file types and about 40 script hosts and helpers are Disallowed. Windows and Program Files are allowed, except the user-writable folders inside Windows (`Temp`, `Tasks`, and others).
+- Safer (SRP) rules: about 75 script file types and about 40 script hosts and helpers are Disallowed. Windows and Program Files are allowed, except the user-writable folders inside Windows (`Tasks`, `Tracing`, and others). `Windows\Temp` has no Safer folder rule: elevated installers (WiX bundles such as vc_redist and the .NET runtimes) start their UI from there. Script files there are still blocked by type, and the runtime layer still treats `Windows\Temp` as untrusted.
+- `SYSTEM\CurrentControlSet\Control\Srp\Gp\RuleCount` is kept at 0. Windows only applies the Safer policy when that value is 0.
 - Windows Script Host disabled for machine and user.
 - Double-clicking a script, batch file, `.reg`, `.jar`, `.py`, `.ahk` and similar opens a read-only viewer built into this exe. Nothing runs.
 - PowerShell: AllSigned, plus Constrained Language Mode machine-wide.
@@ -48,6 +49,7 @@ Polls the process list every 40 ms. Each new process is suspended while it is ch
 - certutil, bitsadmin, regsvr32, rundll32, wmic and msiexec used as downloaders or script launchers.
 - Ransomware preparation (`vssadmin delete shadows`, `wbadmin delete catalog`, `bcdedit` recovery off).
 - Double-extension executables and right-to-left-override filenames.
+- PowerShell without `powershell.exe`: any process that loads the PowerShell engine (`System.Management.Automation`) itself can open a Full Language runspace and ignore Constrained Language Mode (PowerPick, nps, unmanaged PowerShell injected into another process). A separate loop checks loaded modules every 250 ms for processes started in the last 15 seconds and every 5 seconds for all others, and kills such hosts. Allowed: Windows' own binaries outside its user-writable folders, `pwsh.exe` under `Program Files\PowerShell`, and `Gnyida.PolicyHost.exe` in the folder of the installed `Gnyida` service (read from the service configuration). `allowlist.txt` entries also exempt a host by command line or image path.
 - Every 30 seconds: removes script-based Run/RunOnce values, quarantines script files from Startup folders, removes Defender "disable" policy values.
 
 ## Where things are
@@ -66,5 +68,7 @@ This is deliberately strict. Python, Node, PowerShell and batch files outside Pr
 ## Limits
 
 - The runtime layer works after a process starts. A process is suspended before it gets to do much, but a handle cannot be opened on protected processes.
+- The PowerShell engine host check sees engines loaded through the Windows loader, which is how .NET Framework loads `System.Management.Automation`. A host has up to 250 ms (new processes) or 5 seconds (older ones) before it is killed. An engine loaded purely from memory bytes, or a .NET (Core) host that maps the assembly without the loader, is not seen.
+- Other Program Files applications that host PowerShell (for example the Visual Studio Package Manager Console) are killed too. Add them to `allowlist.txt`.
 - A user with administrator rights can uninstall it. It resists non-admin tampering, not a determined admin.
 - Not tested here: install and service start (requires elevation). Compile, `.reg` export and the detection rules were tested.

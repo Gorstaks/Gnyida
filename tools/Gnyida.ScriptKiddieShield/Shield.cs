@@ -19,9 +19,25 @@ namespace ScriptKiddieShield
         private readonly int _selfPid = Process.GetCurrentProcess().Id;
         private readonly HashSet<int> _seen = new HashSet<int>();
         private volatile bool _stop;
-        private Thread _procThread, _maintThread;
+        private Thread _procThread, _maintThread, _engineThread;
         private string[] _allow = new string[0];
         private DateTime _allowLoaded = DateTime.MinValue;
+        private readonly object _allowLock = new object();
+
+        // PowerShell engine host watch (see Rules.EvaluateEngineHost).
+        private sealed class EngineWatch
+        {
+            public DateTime FirstSeen;
+            public DateTime LastScan;
+            public bool Cleared;   // image is an allowed host, or already reported; never scanned again
+            public string Exe;
+        }
+        private readonly Dictionary<int, EngineWatch> _engine = new Dictionary<int, EngineWatch>();
+        private string _gnyidaDir;
+        private DateTime _gnyidaDirRead = DateTime.MinValue;
+        private const int EngineCycleMs = 250;
+        private static readonly TimeSpan EngineNewWindow = TimeSpan.FromSeconds(15);
+        private static readonly TimeSpan EngineRescan = TimeSpan.FromSeconds(5);
 
         public static readonly string AllowFile = Path.Combine(Logger.Dir, "allowlist.txt");
         private static readonly string QuarantineDir = Path.Combine(Logger.Dir, "quarantine");
@@ -57,6 +73,8 @@ namespace ScriptKiddieShield
 
             _procThread = new Thread(ProcLoop) { IsBackground = true, Priority = ThreadPriority.AboveNormal };
             _procThread.Start();
+            _engineThread = new Thread(EngineLoop) { IsBackground = true, Priority = ThreadPriority.AboveNormal };
+            _engineThread.Start();
             _maintThread = new Thread(MaintLoop) { IsBackground = true };
             _maintThread.Start();
         }
@@ -165,9 +183,120 @@ namespace ScriptKiddieShield
             }
         }
 
+        // ---------------------------------------------------------------- PowerShell engine hosts
+
+        private void EngineLoop()
+        {
+            while (!_stop)
+            {
+                try
+                {
+                    DateTime now = DateTime.UtcNow;
+                    RefreshGnyidaDir(now);
+                    Dictionary<int, ProcRecord> snap = ProcInfo.Snapshot();
+                    foreach (ProcRecord r in snap.Values)
+                    {
+                        if (_stop) break;
+                        if (r.Pid == _selfPid || r.Pid <= 4 || NeverSuspend.Contains(r.Name)) continue;
+
+                        EngineWatch w;
+                        if (!_engine.TryGetValue(r.Pid, out w))
+                        {
+                            w = new EngineWatch();
+                            w.FirstSeen = now;
+                            w.LastScan = DateTime.MinValue;
+                            _engine[r.Pid] = w;
+                        }
+                        if (w.Cleared) continue;
+
+                        bool young = now - w.FirstSeen < EngineNewWindow;
+                        if (!young && now - w.LastScan < EngineRescan) continue;
+                        w.LastScan = now;
+                        CheckEngineHost(r, w);
+                    }
+                    List<int> gone = new List<int>();
+                    foreach (int pid in _engine.Keys) if (!snap.ContainsKey(pid)) gone.Add(pid);
+                    foreach (int pid in gone) _engine.Remove(pid);
+                }
+                catch (Exception ex) { Logger.Write("Engine host loop error: " + ex.Message); }
+                Thread.Sleep(EngineCycleMs);
+            }
+        }
+
+        private void CheckEngineHost(ProcRecord r, EngineWatch w)
+        {
+            if (w.Exe == null)
+            {
+                IntPtr q = ProcInfo.Open(r.Pid, false);
+                if (q == IntPtr.Zero) return;
+                try { w.Exe = ProcInfo.ImagePath(q); } finally { Native.CloseHandle(q); }
+                if (w.Exe == null) return;
+                // Allowed hosts are decided by path alone, so they never need a module scan.
+                if (Rules.EvaluateEngineHost(w.Exe, _gnyidaDir) == null) { w.Cleared = true; return; }
+            }
+
+            string module = ProcInfo.FindModule(r.Pid, Rules.EngineModulePrefix);
+            if (string.IsNullOrEmpty(module)) return; // not loaded yet, or list unreadable: scan again later
+
+            string reason = Rules.EvaluateEngineHost(w.Exe, _gnyidaDir);
+            if (reason == null) { w.Cleared = true; return; }
+
+            IntPtr h = ProcInfo.Open(r.Pid, true);
+            bool full = h != IntPtr.Zero;
+            if (!full) { h = ProcInfo.Open(r.Pid, false); if (h == IntPtr.Zero) return; }
+            try
+            {
+                string cmd = full ? ProcInfo.CommandLine(h) : null;
+                w.Cleared = true; // one decision per process
+                if (IsAllowed(cmd) || IsAllowed(w.Exe)) { Logger.Write("ALLOWED (allowlist) " + reason + " | pid " + r.Pid + " " + w.Exe); return; }
+
+                string line = reason + " | pid " + r.Pid + " " + w.Exe + " | module " + module + " | " + Trim(cmd);
+                if (_audit) { Logger.Write("AUDIT  would block: " + line); return; }
+                if (Native.TerminateProcess(h, 1)) Logger.Write("BLOCKED " + line);
+                else { w.Cleared = false; Logger.Write("FAILED to terminate pid " + r.Pid + " (" + line + ")"); }
+            }
+            finally { Native.CloseHandle(h); }
+        }
+
+        /// <summary>
+        /// Folder of the installed Gnyida service, read from its service configuration (writable only by
+        /// administrators). Gnyida.PolicyHost.exe is exempt only at that exact location.
+        /// </summary>
+        private void RefreshGnyidaDir(DateTime now)
+        {
+            if (now - _gnyidaDirRead < TimeSpan.FromSeconds(30)) return;
+            _gnyidaDirRead = now;
+            string dir = null;
+            try
+            {
+                using (RegistryKey k = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\Gnyida"))
+                {
+                    string image = k == null ? null : k.GetValue("ImagePath", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+                    if (!string.IsNullOrEmpty(image))
+                    {
+                        image = Environment.ExpandEnvironmentVariables(image.Trim());
+                        string exe = image.StartsWith("\"") ? image.Substring(1, Math.Max(0, image.IndexOf('"', 1) - 1)) : image.Split(' ')[0];
+                        if (exe.Length > 0) dir = Path.GetDirectoryName(Path.GetFullPath(exe));
+                    }
+                }
+            }
+            catch (Exception ex) { Logger.Write("Gnyida service lookup failed: " + ex.Message); }
+            if (!string.Equals(dir, _gnyidaDir, StringComparison.OrdinalIgnoreCase))
+            {
+                _gnyidaDir = dir;
+                Logger.Write(dir == null ? "Gnyida service not found; no PowerShell engine host exception"
+                                         : "PowerShell engine host exception: " + Path.Combine(dir, Rules.GnyidaPolicyHostExe));
+            }
+        }
+
         private bool IsAllowed(string cmd)
         {
             if (string.IsNullOrEmpty(cmd)) return false;
+            lock (_allowLock) return IsAllowedLocked(cmd);
+        }
+
+        private bool IsAllowedLocked(string cmd)
+        {
             try
             {
                 DateTime t = File.GetLastWriteTimeUtc(AllowFile);

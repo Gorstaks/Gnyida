@@ -37,6 +37,39 @@ namespace ScriptKiddieShield
             return d;
         }
 
+        /// <summary>
+        /// Full path of the first loaded module whose file name starts with <paramref name="prefix"/>,
+        /// "" if the process has no such module, or null if its module list could not be read
+        /// (process exiting, still initialising, or protected). Callers retry on null.
+        /// </summary>
+        public static string FindModule(int pid, string prefix)
+        {
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                IntPtr snap = Native.CreateToolhelp32Snapshot(Native.TH32CS_SNAPMODULE | Native.TH32CS_SNAPMODULE32, (uint)pid);
+                if (snap == IntPtr.Zero || snap == new IntPtr(-1))
+                {
+                    // ERROR_BAD_LENGTH: the loader list changed during the walk; try again.
+                    if (System.Runtime.InteropServices.Marshal.GetLastWin32Error() == Native.ERROR_BAD_LENGTH) continue;
+                    return null;
+                }
+                try
+                {
+                    Native.MODULEENTRY32 e = new Native.MODULEENTRY32();
+                    e.dwSize = (uint)System.Runtime.InteropServices.Marshal.SizeOf(typeof(Native.MODULEENTRY32));
+                    if (!Native.Module32First(snap, ref e)) return null;
+                    do
+                    {
+                        if (e.szModule != null && e.szModule.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                            return e.szExePath ?? e.szModule;
+                    } while (Native.Module32Next(snap, ref e));
+                    return "";
+                }
+                finally { Native.CloseHandle(snap); }
+            }
+            return null;
+        }
+
         public static IntPtr Open(int pid, bool full)
         {
             uint rights = full

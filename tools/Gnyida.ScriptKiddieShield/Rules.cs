@@ -69,6 +69,27 @@ namespace ScriptKiddieShield
                 RegexOptions.IgnoreCase | RegexOptions.Compiled);
         }
 
+        // Folders inside Windows that standard users can write to, so files there are not trusted as
+        // "part of Windows" by the runtime layer. This is wider than Policy.WritableWinDirs: Safer has no
+        // folder rule for Windows\Temp (elevated installers run their UI from there), but a script or a
+        // PowerShell engine host in Windows\Temp is still untrusted.
+        private static readonly string[] UntrustedWinDirs = BuildUntrustedWinDirs();
+
+        private static string[] BuildUntrustedWinDirs()
+        {
+            List<string> l = new List<string>(Policy.WritableWinDirs);
+            if (!l.Contains("Temp")) l.Add("Temp");
+            return l.ToArray();
+        }
+
+        private static bool InUntrustedWinDir(string fullPath)
+        {
+            string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            foreach (string w in UntrustedWinDirs)
+                if (StartsWithDir(fullPath, Path.Combine(win, w))) return true;
+            return false;
+        }
+
         private static bool IsAllowedLocation(string token)
         {
             try
@@ -77,8 +98,7 @@ namespace ScriptKiddieShield
                 if (!Path.IsPathRooted(p)) return false;
                 p = Path.GetFullPath(p);
                 string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-                foreach (string w in Policy.WritableWinDirs)
-                    if (StartsWithDir(p, Path.Combine(win, w))) return false;
+                if (InUntrustedWinDir(p)) return false;
                 if (StartsWithDir(p, win)) return true;
                 if (StartsWithDir(p, Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles))) return true;
                 string x86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
@@ -195,6 +215,44 @@ namespace ScriptKiddieShield
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Module that every process running PowerShell code has loaded (System.Management.Automation.dll,
+        /// or its native image .ni.dll). powershell.exe obeys the machine-wide __PSLockdownPolicy, but any other
+        /// program can load the engine itself and open a runspace with LanguageMode = FullLanguage
+        /// ("PowerShell without powershell.exe": PowerPick, nps, unmanaged PowerShell injected into another
+        /// process). That bypasses Constrained Language Mode and AMSI-aware script rules completely.
+        /// </summary>
+        public const string EngineModulePrefix = "System.Management.Automation";
+
+        public const string GnyidaPolicyHostExe = "Gnyida.PolicyHost.exe";
+
+        /// <summary>
+        /// Returns a reason if a process with the PowerShell engine loaded must be stopped, otherwise null.
+        /// Allowed: Windows' own binaries (outside the user-writable folders inside Windows), the real
+        /// PowerShell 7 under Program Files\PowerShell, and Gnyida's firewall host in the Gnyida service folder.
+        /// Every other host is stopped, wherever it lives, including Program Files.
+        /// </summary>
+        public static string EvaluateEngineHost(string exePath, string gnyidaDir)
+        {
+            if (string.IsNullOrEmpty(exePath)) return null; // cannot judge; caller retries
+            string p;
+            try { p = Path.GetFullPath(exePath); } catch { return null; }
+
+            string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            if (!InUntrustedWinDir(p) && StartsWithDir(p, win)) return null;
+
+            string name = SafeName(p);
+            string pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            if (name == "pwsh.exe" && StartsWithDir(p, Path.Combine(pf, "PowerShell"))) return null;
+
+            if (!string.IsNullOrEmpty(gnyidaDir) &&
+                string.Equals(p, Path.Combine(gnyidaDir, GnyidaPolicyHostExe), StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            return "PowerShell engine hosted outside powershell.exe by " + Path.GetFileName(p) +
+                   " (Full Language runspace bypasses Constrained Language Mode)";
         }
 
         public static string SafeName(string path)
