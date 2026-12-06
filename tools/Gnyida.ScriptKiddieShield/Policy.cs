@@ -55,6 +55,18 @@ namespace ScriptKiddieShield
             new[]{"library-ms","Library description"}, new[]{"searchconnector-ms","Search connector"}, new[]{"com","DOS executable"}
         };
 
+        // Driver package files. Kept in ScriptExts so the Safer rule numbering stays stable, but never
+        // Disallowed, never in the Explorer high-risk list and never a runtime script token: every driver
+        // package (Device Manager, pnputil, right-click Install, vendor setup through SetupAPI from %TEMP%)
+        // is an .inf, and blocking it broke signed driver installs. The .inf abuse paths stay closed:
+        // cmstp.exe is blocked by path, and rundll32 advpack/ieadvpack LaunchINFSection is a runtime rule.
+        public static readonly string[] DriverPackageExts = { "inf" };
+
+        public static bool IsDriverPackageExt(string ext)
+        {
+            return Array.IndexOf(DriverPackageExts, ext) >= 0;
+        }
+
         // Script hosts and code-running helpers, blocked by exact path (System32, SysWOW64 and .NET).
         public static readonly string[] HostNames = {
             "wscript.exe", "cscript.exe", "mshta.exe", "cmstp.exe", "scriptrunner.exe", "wmic.exe", "msxsl.exe",
@@ -88,7 +100,14 @@ namespace ScriptKiddieShield
         {
             get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "ScriptKiddieShield"); }
         }
-        public static string InstalledExe { get { return Path.Combine(InstallDir, "ScriptKiddieShield.exe"); } }
+        /// <summary>True when Sentinel runs this exe from its own modules folder (install --hosted, host).</summary>
+        public static bool Hosted;
+
+        /// <summary>The exe the policy (viewer associations) points to: the running exe when hosted by Sentinel.</summary>
+        public static string InstalledExe
+        {
+            get { return Hosted ? System.Reflection.Assembly.GetExecutingAssembly().Location : Path.Combine(InstallDir, "ScriptKiddieShield.exe"); }
+        }
 
         // ------------------------------------------------------------------ model
 
@@ -153,7 +172,12 @@ namespace ScriptKiddieShield
                 Dw(l, M, p, "SaferFlags", 0);
                 Set(l, M, p, "ItemData", RegistryValueKind.ExpandString, item);
             };
-            foreach (string[] r in ScriptExts) deny("*." + r[0], r[1]);
+            foreach (string[] r in ScriptExts)
+            {
+                // Keep the rule number reserved so later GUIDs do not shift; Prune removes an old rule.
+                if (IsDriverPackageExt(r[0])) { n++; continue; }
+                deny("*." + r[0], r[1]);
+            }
             foreach (string h in HostNames)
             {
                 deny(@"%SystemRoot%\System32\" + h, "Script host: " + h);
@@ -227,7 +251,8 @@ namespace ScriptKiddieShield
 
             // ---- Explorer high-risk list
             StringBuilder hr = new StringBuilder();
-            foreach (string[] r in ScriptExts) hr.Append('.').Append(r[0]).Append(';');
+            foreach (string[] r in ScriptExts)
+                if (!IsDriverPackageExt(r[0])) hr.Append('.').Append(r[0]).Append(';');
             hr.Append(".cpl;.msi;.msp;.lnk;.url;.iso;.img;.vhd;.vhdx");
             Sz(l, M, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Associations", "HighRiskFileTypes", hr.ToString());
 

@@ -1,4 +1,28 @@
-# Changelog
+﻿# Changelog
+## [4.0.6] - 2026-12-07
+### Changed - version
+- Version 4.0.5 -> 4.0.6.
+### Fixed - installers killed for loading the DLLs they extracted to Temp
+- `DllUnloadEngine` killed the process tree and force-quarantined the module whenever a process loaded a DLL from a user-writable folder that was not under its own exe folder (`ModuleIdentity` verdict `user-writable-drop`). Signatures were not considered and the Tier law does not gate this path. Installers that start from Downloads or Desktop and extract helper DLLs to `%TEMP%` (NSIS `System.dll` / `nsExec.dll` in `%TEMP%\nsXXXX.tmp`, vendor self-extractors, WiX/Burn engines in `Windows\Temp`) were killed mid-install, which can leave a half-installed program or driver.
+- New `ModuleProvenance` records, from Kernel-File NameCreate events (already collected), which process created each DLL-type file in a Temp folder (path, PID and process creation time; at most 4,096 entries, 30 minutes). When the loading process created the module itself, or one of its first four ancestors did, the load is reported as `DLL Identity: Self-Extracted Temp Module` (Tier2 / LogOnly) instead of being killed.
+- Still killed and quarantined as before: a Temp DLL created by any other process (a plant for another program), a dropper's DLL loaded by a Windows binary it started (rundll32, regsvr32, script hosts get no ancestor grant), the 20 sideload/hijack names (`version.dll`, `dbghelp.dll`, ...), servicing-name impersonation, keep-tree drops, DLLs in Downloads/Desktop/AppData outside Temp, and any load whose creator is unknown, expired, or whose PID was reused (creation time mismatch). The drop-time quarantine of hijack names is unchanged.
+- Known limit: an in-place overwrite of a self-extracted DLL by another process does not raise NameCreate and is not seen by this check.
+- Tests: `ModuleProvenanceTests` (same process, child of the installer, device and DOS paths, other creator, unknown creator, PID reuse, rundll32 started by the dropper, expiry, hijack names, non-Temp and non-module paths, Program Files host, bounded store).
+### Changed - setup imports only the distrusted certificate
+- Since 4.0.3 setup imported the full Script Kiddie Shield policy (`Restrictions.reg`) on every install, even with the shield task unchecked (see the corrected 4.0.3 entry). Scripts that installers run from `%TEMP%` were refused by group policy, PowerShell ran in Constrained Language Mode machine-wide, and double-clicking a script pointed to `C:\Program Files\ScriptKiddieShield\ScriptKiddieShield.exe`, which does not exist on a Gnyida-only install.
+- Setup now ships and imports `installer\assets\DistrustedCertificate.reg`: the distrusted code-signing certificate only, plus deletion of the old `*.inf` Safer rule `{...049}`. The shield policy is applied by the shield itself when its setup task is selected, with the correct viewer path. `installer\assets\Restrictions.reg` is removed from the repo (the maintained copy stays in the Registry project) and an old `{app}\Restrictions.reg` is deleted on upgrade.
+- Upgrade does not remove the rest of a policy an earlier release imported, so no protection is silently dropped. On upgrade, setup removes only `.inf` from an existing Explorer `HighRiskFileTypes` list. To remove the rest, run `ScriptKiddieShield.exe uninstall` from `{app}\ScriptKiddieShield` (this also removes a shield installed by another product, such as Sentinel).
+### Fixed - driver packages (.inf) blocked by the Safer policy
+- The policy that 4.0.3-4.0.5 setup imported and Script Kiddie Shield disallowed `*.inf` outside Windows and Program Files, and listed `.inf` in Explorer `HighRiskFileTypes`. Right-click Install on a signed driver package (for example in `E:\Drivers`) was refused, downloaded driver packages raised an extra security prompt, and the shield's runtime rule killed `rundll32 setupapi,InstallHinfSection` on an `.inf` in `%TEMP%`.
+- `.inf` is now never Disallowed, not a high-risk type and not a runtime script token (`Policy.DriverPackageExts`). Its rule number `{...049}` stays reserved, so no other Safer rule is renumbered; `DistrustedCertificate.reg` deletes the old rule on install and the shield's prune step deletes it on its next apply. The standalone ScriptKiddieShield sources and the Registry project's `Restrictions.reg` carry the same change.
+- `.inf` abuse stays blocked: `cmstp.exe` is disallowed by path and `rundll32 advpack/ieadvpack,LaunchINFSection` is still a runtime block.
+### Changed - Script Kiddie Shield and AutoRotate synced with the standalone tools
+- `tools\Gnyida.ScriptKiddieShield`: `Program.cs`, `Policy.cs` and `Installer.cs` from the standalone ScriptKiddieShield (2026-12-06): Sentinel hosted mode (`install --hosted`, `host`), `--quiet` also for the default/usage message, uninstall clears read-only attributes before deleting the install folder. Gnyida's behaviour is kept: `install`/`uninstall --quiet` without elevation returns 5 instead of prompting.
+- `tools\Gnyida.AutoRotate\Rotator.cs` from PasswordRotator 0.0.3 with Gnyida names (state `%ProgramData%\Gnyida\AutoRotate`, mutex `Global\GnyidaAutoRotate.<SID>`, Gnyida messages). `Install` now takes the exe path the tasks run; Gnyida passes its own path, so behaviour is unchanged. The added `RunHost` (Sentinel) is not used by Gnyida.
+- NanoAV is not imported. Gnyida carries NanoAV coverage natively (`NanoAvCoverage`, see `NANOAV.md`) and deliberately does not run the standalone engine since 3.7.0.
+### Validation
+- Local Release build of the solution: 0 warnings, 0 errors. The local test run could not start (xunit adapter failed to load under the preview .NET 11 SDK on this machine); CI runs the full suite and the release is published only after it passes.
+- Not yet validated on a test machine: an NSIS installer, a WiX bundle, a right-click `.inf` install, and an upgrade from 4.0.5.
 ## [4.0.5] - 2026-12-06
 ### Changed - version
 - Version 4.0.4 -> 4.0.5.
@@ -30,7 +54,12 @@
 - Version 4.0.3 -> 4.0.4.
 ## [4.0.3] - 2026-12-03
 ### Added - certificate distrust list in the installer
-- The installer now ships `Restrictions.reg` and imports it with `reg import` before the service is installed. It adds certificates to the HKLM `SystemCertificates\Disallowed` store so Windows refuses them. The file is the one maintained in the Registry project. Uninstalling does not remove the entries. Existing hardening in `HardeningModule` is unchanged.
+- The installer now ships `Restrictions.reg` and imports it with `reg import` before the service is installed, on every install, whether or not the Script Kiddie Shield task is selected. The file is the one maintained in the Registry project. Uninstalling Gnyida does not remove its entries. Existing hardening in `HardeningModule` is unchanged.
+- *(Corrected in 4.0.6; this entry originally described only the certificate.)* Besides adding a code-signing certificate to the HKLM `SystemCertificates\Disallowed` store, the file applies the Script Kiddie Shield static policy:
+  - Safer (SRP) rules: 73 script and helper file types (`.bat`, `.cmd`, `.ps1`, `.vbs`, `.js`, `.py`, `.hta`, `.reg`, `.msc`, `.jar`, `.com`, ...) disallowed everywhere except Windows and Program Files; script hosts and .NET compilers (wscript, cscript, mshta, cmstp, wmic, installutil, regasm, ...) disallowed by path; user-writable folders inside Windows disallowed.
+  - Windows Script Host disabled; script file types open in `C:\Program Files\ScriptKiddieShield\ScriptKiddieShield.exe view` on double-click (that exe exists only when the standalone shield is installed).
+  - PowerShell execution policy AllSigned and machine-wide Constrained Language Mode (`__PSLockdownPolicy=4`); Office macro policy; Explorer `HighRiskFileTypes`; the `ms-msdt` handler removed.
+  - Consequence: scripts that installers extract to `%TEMP%` and run are refused by group policy on any Gnyida install. Plain `.exe` and `.msi` files are not affected by these rules.
 ## [4.0.2] - 2026-12-02
 ### Fixed - dormant verdict ADS and untracked USB response paths
 - `FileVerdictScanner` now writes fresh Safe/Unsafe scan verdicts through `FileVerdictAds`, making the authenticated central cache and per-file NTFS alternate stream available to `VerdictGateRule`. The old `FileStream(path + ":stream")` implementation was rejected by .NET Framework path validation; ADS access now uses a Win32 safe handle and managed stream. Added coverage that verifies stream persistence and legacy-sidecar migration.

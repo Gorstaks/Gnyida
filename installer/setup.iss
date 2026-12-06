@@ -36,7 +36,9 @@ Name: "en"; MessagesFile: "compiler:Default.isl,..\localization\en\installer.isl
 [Files]
 Source: "assets\Gnyida.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "assets\disclaimer.txt"; DestDir: "{app}"; DestName: "DISCLAIMER.txt"; Flags: ignoreversion
-Source: "assets\Restrictions.reg"; DestDir: "{app}"; Flags: ignoreversion
+; Only the distrusted certificate. The Script Kiddie Shield policy (Safer rules, WSH off, Constrained
+; Language Mode, viewer associations) is applied by the shield itself when its task is selected.
+Source: "assets\DistrustedCertificate.reg"; DestDir: "{app}"; Flags: ignoreversion
 ; uninsrestartdelete: if a file is still locked at uninstall, Windows removes it at the next restart
 ; instead of leaving the executable behind.
 Source: "..\publish\service\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs uninsrestartdelete
@@ -54,6 +56,8 @@ Source: "..\publish\scriptkiddieshield\ScriptKiddieShield.exe"; DestDir: "{app}\
 ; (MigrateBundledGvpn stops it and removes its task/rules first) and its Start menu shortcut.
 Type: filesandordirs; Name: "{app}\GVPN"
 Type: files; Name: "{group}\GVPN.lnk"
+; 4.0.3-4.0.5 shipped the full shield policy as Restrictions.reg; 4.0.6 ships DistrustedCertificate.reg only.
+Type: files; Name: "{app}\Restrictions.reg"
 
 
 [Tasks]
@@ -65,8 +69,8 @@ Name: "scriptkiddieshield\audit"; Description: "{cm:ScriptKiddieShieldAuditTask}
 Name: "{group}\Gnyida Agent"; Filename: "{app}\Gnyida.Agent.exe"; IconFilename: "{app}\Gnyida.ico"
 
 [Run]
-Filename: "{sysnative}\reg.exe"; Parameters: "import ""{app}\Restrictions.reg"""; Flags: runhidden waituntilterminated; Check: IsWin64
-Filename: "{sys}\reg.exe"; Parameters: "import ""{app}\Restrictions.reg"""; Flags: runhidden waituntilterminated; Check: not IsWin64
+Filename: "{sysnative}\reg.exe"; Parameters: "import ""{app}\DistrustedCertificate.reg"""; Flags: runhidden waituntilterminated; Check: IsWin64
+Filename: "{sys}\reg.exe"; Parameters: "import ""{app}\DistrustedCertificate.reg"""; Flags: runhidden waituntilterminated; Check: not IsWin64
 Filename: "{app}\Gnyida.Service.exe"; Parameters: "--install"; Flags: runhidden waituntilterminated; StatusMsg: "{cm:StatusStarting}"
 Filename: "{sys}\cmd.exe"; Parameters: "/c del /f /q ""{app}\*.old"" 2>nul & exit /b 0"; Flags: runhidden waituntilterminated
 
@@ -271,12 +275,27 @@ begin
   end;
 end;
 
+// Gnyida 4.0.3-4.0.5 imported the shield's Explorer high-risk list, which included .inf, so downloaded
+// driver packages raised a security prompt. Remove only .inf; the rest of an existing list stays.
+procedure RemoveInfFromHighRiskTypes();
+var
+  RootKey: Integer;
+  Key, Value: String;
+begin
+  if IsWin64 then RootKey := HKLM64 else RootKey := HKLM;
+  Key := 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Associations';
+  if RegQueryStringValue(RootKey, Key, 'HighRiskFileTypes', Value) then
+    if StringChangeEx(Value, '.inf;', '', True) > 0 then
+      RegWriteStringValue(RootKey, Key, 'HighRiskFileTypes', Value);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
 begin
   if CurStep = ssPostInstall then
   begin
+    RemoveInfFromHighRiskTypes();
     ResultCode := -1;
     if not Exec(ExpandConstant('{app}\ExploitShield\Gnyida.ExploitShield.exe'), '--install', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
       RaiseException(Msg('ExploitShieldStartFailed'));

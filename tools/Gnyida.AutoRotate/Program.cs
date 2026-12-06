@@ -51,7 +51,8 @@ internal static class Program
             switch (mode)
             {
                 case "--install":
-                    return Rotator.Install(forceFlag);
+                    // Gnyida setup installs this exe under Program Files\Gnyida; the tasks run it from there.
+                    return Rotator.Install(forceFlag, System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName);
                 case "--boot":
                     return Rotator.RunBoot();
                 case "--session":

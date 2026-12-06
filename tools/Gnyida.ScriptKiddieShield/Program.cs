@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Security.Principal;
 using System.ServiceProcess;
 using System.Text;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace ScriptKiddieShield
@@ -14,34 +15,63 @@ namespace ScriptKiddieShield
         [STAThread]
         private static int Main(string[] args)
         {
-            string cmd = args.Length > 0 ? args[0].Trim('-', '/').ToLowerInvariant() : "install";
-            bool audit = Array.Exists(args, delegate (string a) { return a.Trim('-', '/').ToLowerInvariant() == "audit"; });
-            // --quiet: no message boxes, result only through the exit code. Used by the Gnyida installer,
-            // which already runs elevated; a quiet call that is not elevated fails instead of prompting.
             bool quiet = Array.Exists(args, delegate (string a) { return a.Trim('-', '/').ToLowerInvariant() == "quiet"; });
+            bool audit = Array.Exists(args, delegate (string a) { return a.Trim('-', '/').ToLowerInvariant() == "audit"; });
+            bool hosted = Array.Exists(args, delegate (string a) { return a.Trim('-', '/').ToLowerInvariant() == "hosted"; });
+            string cmd = "install";
+            foreach (string a in args)
+            {
+                string s = a.Trim('-', '/').ToLowerInvariant();
+                if (s == "audit" || s == "quiet" || s == "hosted") continue;
+                cmd = s;
+                break;
+            }
+            if (hosted || cmd == "host") Policy.Hosted = true;
 
             try
             {
                 switch (cmd)
                 {
                     case "install":
+                        // --quiet is used by the Gnyida installer, which already runs elevated; a quiet call
+                        // that is not elevated fails with 5 (access denied) instead of prompting.
                         if (!IsAdmin()) return quiet ? 5 : Elevate(args);
+                        if (hosted)
+                        {
+                            // Sentinel runs the guard as its child ("host"); no service of its own.
+                            Installer.InstallHosted();
+                            return 0;
+                        }
                         Installer.Install(audit);
-                        if (quiet) return 0;
-                        MessageBox.Show("Script Kiddie Shield is installed and running.\n\nScripts and script hosts are blocked by policy and by the runtime guard. Nothing else to do.\n\nLog: " + Logger.LogFile,
+                        if (!quiet) MessageBox.Show("Script Kiddie Shield is installed and running.\n\nScripts and script hosts are blocked by policy and by the runtime guard. Nothing else to do.\n\nLog: " + Logger.LogFile,
                             "Script Kiddie Shield", MessageBoxButtons.OK, MessageBoxIcon.Information);
                         return 0;
 
                     case "uninstall":
                         if (!IsAdmin()) return quiet ? 5 : Elevate(args);
                         Installer.Uninstall();
-                        if (quiet) return 0;
-                        MessageBox.Show("Script Kiddie Shield removed. Policy values were reverted where Windows defaults are known.", "Script Kiddie Shield");
+                        if (!quiet) MessageBox.Show("Script Kiddie Shield removed. Policy values were reverted where Windows defaults are known.", "Script Kiddie Shield");
                         return 0;
 
                     case "service":
                         ServiceBase.Run(new ShieldService(audit));
                         return 0;
+
+                    case "host":
+                        {
+                            // Run inside Sentinel until it sets the stop event (--stop-event <name>, default Global\Sentinel.Stop).
+                            string stopName = @"Global\Sentinel.Stop";
+                            int si = Array.FindIndex(args, delegate (string a) { return a.Trim('-', '/').ToLowerInvariant() == "stop-event"; });
+                            if (si >= 0 && si + 1 < args.Length) stopName = args[si + 1];
+                            bool created;
+                            using (EventWaitHandle stop = new EventWaitHandle(false, EventResetMode.ManualReset, stopName, out created))
+                            using (Shield shield = new Shield(audit))
+                            {
+                                shield.Start();
+                                stop.WaitOne();
+                            }
+                            return 0;
+                        }
 
                     case "view":
                         if (args.Length > 1) Viewer.Show(args[1]);
@@ -59,7 +89,7 @@ namespace ScriptKiddieShield
                         }
 
                     default:
-                        MessageBox.Show(
+                        if (!quiet) MessageBox.Show(
                             "Script Kiddie Shield\n\n" +
                             "(no arguments)       install and start (asks for administrator once)\n" +
                             "install --audit     install, log only\n" +

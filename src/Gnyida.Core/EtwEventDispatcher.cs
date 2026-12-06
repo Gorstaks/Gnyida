@@ -100,6 +100,7 @@ namespace Gnyida.Core
             _baseline = baseline;
             _dllUnloadEngine = dllUnloadEngine;
             _logger = logger;
+            ModuleProvenance.ParentResolver = pid => _ancestryCache.GetProcessInfo(pid).parentId;
         }
 
         /// <summary>
@@ -348,6 +349,11 @@ namespace Gnyida.Core
             // and filter before live identity resolution (which may open processes).
             string filePath = TryExtractFilePath(evt);
             if (string.IsNullOrEmpty(filePath) || !SecurityFileScope.IsEtwFileEventRelevant(filePath)) return;
+
+            // Remember who created a DLL in a Temp folder, so an installer that loads the helper DLLs it
+            // extracted itself is not killed as a sideload victim (DllUnloadEngine). No-op for other paths.
+            if (evt.EventId == FileNameCreate)
+                ModuleProvenance.RecordCreate(filePath, evt.ProcessId);
 
             // Resolve the process that caused the file event
             int pid = evt.ProcessId;

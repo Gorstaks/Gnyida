@@ -311,7 +311,7 @@ internal static class Rotator
     }
 
     /// <summary>
-    /// 3.7.1: lower the local minimum password length to 0 for this opted-in install only, recording
+    /// Lower the local minimum password length to 0 for this opted-in install only, recording
     /// the original so uninstall can restore it. Domain or Group Policy can re-apply its own value;
     /// the boot reset then fails closed and is logged, as before.
     /// </summary>
@@ -459,6 +459,60 @@ internal static class Rotator
         }
     }
 
+    /// <summary>
+    /// --host (SYSTEM, child of the Sentinel service): does what both tasks do. Blanks the password once per boot,
+    /// rotates the moment the target account signs in, then every ten minutes while it is signed in to any session.
+    /// Runs until <paramref name="stop"/> is set.
+    /// </summary>
+    public static int RunHost(WaitHandle stop)
+    {
+        int reset = BootReset();
+        if (reset != 0) return reset; // Sentinel restarts the child; the reset is retried.
+
+        RotatorState? first = LoadState();
+        if (first is null || !first.Installed)
+        {
+            stop.WaitOne(); // nothing to do; stay up so Sentinel does not restart in a loop
+            return 0;
+        }
+        string sid = first.Sid;
+        string account = first.Account;
+
+        while (true)
+        {
+            bool blank = false;
+            try
+            {
+                bool signedIn = TargetSignedIn(account, sid);
+                blank = Locked(sid, () =>
+                {
+                    RotatorState? state = LoadState();
+                    if (state is null || !state.Installed || !state.RotationEnabled) return false;
+                    if (!state.ResetSucceeded || !RotationPolicy.IsSameBoot(state.BootUtc, CurrentBootUtc())) return false;
+                    bool stillBlank = RotationPolicy.StillBlank(state);
+                    if (!signedIn) return stillBlank;
+                    if (stillBlank)
+                    {
+                        RotateNow(state, "Sentinel, at sign-in");
+                        return false;
+                    }
+                    if (DateTime.TryParse(state.RotatedUtc, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out DateTime last) &&
+                        DateTime.UtcNow - last.ToUniversalTime() < RotationPolicy.Interval)
+                        return false;
+                    RotateNow(state, "Sentinel");
+                    return false;
+                });
+            }
+            catch (Exception ex) when (ex is InvalidOperationException || ex is TimeoutException || ex is IOException || ex is UnauthorizedAccessException || ex is Win32Exception)
+            {
+                Log("Sentinel host: " + ex.Message);
+            }
+
+            // Watch closely while the blank password is usable; afterwards only the ten-minute timer matters.
+            if (stop.WaitOne(blank ? 200 : 5000)) return 0;
+        }
+    }
+
     /// <summary>--session: rotate at sign-in if still blank, then every ten minutes while the target desktop is signed in.</summary>
     public static int RunSession()
     {
@@ -527,7 +581,8 @@ internal static class Rotator
     }
 
     /// <summary>--install: run from the target account's desktop as administrator.</summary>
-    public static int Install(bool skipPolicyCheck = false)
+    /// <param name="exePath">The installed copy under Program Files that the scheduled tasks will run.</param>
+    public static int Install(bool skipPolicyCheck, string exePath, bool hosted = false)
     {
         if (!IsAdministrator())
         {
@@ -548,10 +603,10 @@ internal static class Rotator
 
         RequireLocalEnabledAccount(account);
         // The boot task runs this exe as SYSTEM. Refuse before any change if a non-admin could replace it.
-        string? untrusted = FindUntrustedExecutableLocation(Process.GetCurrentProcess().MainModule.FileName);
+        string? untrusted = FindUntrustedExecutableLocation(exePath);
         if (untrusted != null)
         {
-            Rotator.Log("Install refused: the SYSTEM boot task would run an executable that non-administrators can replace (" + untrusted + "). Install it under Program Files and run it from there.");
+            Rotator.Log("Install refused: the SYSTEM boot task would run an executable that non-administrators can replace (" + untrusted + ").");
             return 1;
         }
         EnsureStateDirectory();
@@ -560,13 +615,12 @@ internal static class Rotator
         int previous = Uninstall();
         if (previous != 0) return previous;
 
-        string exePath = Process.GetCurrentProcess().MainModule.FileName;
         var state = new RotatorState { Installed = true, RotationEnabled = false, Account = account, Sid = sid };
         SaveState(state);
 
         try
         {
-            // 3.7.1: the blank-password allowance is applied here, for the opted-in install only.
+            // The blank-password allowance is applied here, for the opted-in install only.
             AllowBlankPassword(state);
             if (!skipPolicyCheck)
                 RequireBlankPolicy();
@@ -574,13 +628,14 @@ internal static class Rotator
             // The first blank reset also verifies that the password policy accepts an empty password.
             if (BootReset() != 0) throw new InvalidOperationException("The blank password reset failed; see events.log.");
 
-            Scheduler.Register(sid, exePath);
+            // Hosted by Sentinel: no tasks; the Sentinel service runs --host, which rotates as soon as it starts.
+            if (!hosted) Scheduler.Register(sid, exePath);
 
             RotatorState current = LoadState() ?? state;
             current.RotationEnabled = true;
             SaveState(current);
 
-            Scheduler.Run(Scheduler.LogonTask);
+            if (!hosted) Scheduler.Run(Scheduler.LogonTask);
         }
         catch (Exception ex) when (ex is InvalidOperationException || ex is TimeoutException || ex is IOException || ex is UnauthorizedAccessException || ex is Win32Exception)
         {

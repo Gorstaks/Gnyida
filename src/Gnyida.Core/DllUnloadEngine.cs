@@ -113,6 +113,37 @@ namespace Gnyida.Core
         internal static bool IsReviewOnlyIdentity(ModuleIdentity.Verdict verdict) =>
             !verdict.Allowed && verdict.Reason == "foreign-path";
 
+        /// <summary>
+        /// An installer loading a helper DLL it extracted into Temp itself (NSIS plugins, self-extractors,
+        /// WiX/Burn engines). Only the plain "user-writable-drop" verdict qualifies; hijack names,
+        /// servicing names and keep-tree drops keep their kill authority. Provenance comes from
+        /// Kernel-File NameCreate (see <see cref="ModuleProvenance"/>); without it the module is still denied.
+        /// </summary>
+        internal static bool IsSelfExtractedInstallerModule(
+            ModuleIdentity.Verdict verdict, int processId, string? imagePath, string? modulePath) =>
+            !verdict.Allowed && verdict.Reason == "user-writable-drop" &&
+            ModuleProvenance.IsSelfExtracted(modulePath, processId, imagePath);
+
+        private async Task EmitSelfExtractedReviewAsync(int pid, string name, string path)
+        {
+            long created = WindowsProcessTreeOperations.GetCreationTime(pid);
+            string key = "self-extract-review:" + pid + ":" + created + ":" + path;
+            if (_alertHistory.Count >= 4096) _alertHistory.Clear();
+            if (!_alertHistory.TryAdd(key, DateTimeOffset.UtcNow)) return;
+            await _detectionEngine.EmitAsync(new DetectionEvent
+            {
+                RuleName = "DLL Identity: Self-Extracted Temp Module",
+                Evidence = "The process loaded a module from a Temp folder that it (or its parent installer) created: " + path,
+                Reasoning = "Installers extract helper DLLs to Temp and load them. The module was written by the loading process tree, " +
+                            "not planted for another process, so it is not treated as a sideload. Review only; no trust grant.",
+                ProcessId = pid, ProcessName = name, Confidence = 0.4,
+                Tier = DetectionTier.Tier2Indicator, AuthorizedResponse = ResponseAction.LogOnly,
+                Metadata = new Dictionary<string, string> { ["WeakObserveSeed"] = "true", ["ObserveOnly"] = "true",
+                    ["ModulePath"] = path, ["Provenance"] = "SelfExtracted",
+                    ["ProcessCreationTime"] = created.ToString(System.Globalization.CultureInfo.InvariantCulture) }
+            }).ConfigureAwait(false);
+        }
+
         private async Task EmitIdentityReviewAsync(int pid, string name, string path)
         {
             long created = WindowsProcessTreeOperations.GetCreationTime(pid);
@@ -194,6 +225,8 @@ namespace Gnyida.Core
 
                 if (IsReviewOnlyIdentity(verdict))
                     return EmitIdentityReviewAsync(processId, processName ?? "", modulePath!);
+                if (IsSelfExtractedInstallerModule(verdict, processId, imagePath, modulePath))
+                    return EmitSelfExtractedReviewAsync(processId, processName ?? "", modulePath!);
                 // The ImageLoad event is the proof of load. Pass the module in directly: the
                 // per-PID cache already marks it seen, and EnumModules can miss it (process not
                 // inspectable, module already unmapped). Not forceRemediate - that would let a
@@ -582,6 +615,11 @@ namespace Gnyida.Core
                         if (IsReviewOnlyIdentity(verdict))
                         {
                             await EmitIdentityReviewAsync(processId, name!, mod.Path).ConfigureAwait(false);
+                            continue;
+                        }
+                        if (IsSelfExtractedInstallerModule(verdict, processId, imagePath, mod.Path))
+                        {
+                            await EmitSelfExtractedReviewAsync(processId, name!, mod.Path).ConfigureAwait(false);
                             continue;
                         }
 

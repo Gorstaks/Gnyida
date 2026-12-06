@@ -89,6 +89,43 @@ namespace ScriptKiddieShield
             finally { Native.CloseServiceHandle(scm); }
         }
 
+        /// <summary>
+        /// Install for Sentinel: Sentinel runs this exe from its own folder as a child ("host"), so there is no
+        /// service and no copy in Program Files\ScriptKiddieShield. The policy points to this exe (Policy.Hosted).
+        /// </summary>
+        public static void InstallHosted()
+        {
+            IntPtr scm = OpenScm();
+            try
+            {
+                IntPtr svc = Native.OpenServiceW(scm, ShieldService.Name, Native.SERVICE_ALL_ACCESS);
+                if (svc != IntPtr.Zero)
+                {
+                    StopService(svc);
+                    Native.DeleteService(svc);
+                    Native.CloseServiceHandle(svc);
+                }
+            }
+            finally { Native.CloseServiceHandle(scm); }
+
+            string self = Assembly.GetExecutingAssembly().Location;
+            try
+            {
+                if (Directory.Exists(Policy.InstallDir) &&
+                    !string.Equals(Path.GetDirectoryName(self), Policy.InstallDir, StringComparison.OrdinalIgnoreCase))
+                {
+                    foreach (string f in Directory.GetFiles(Policy.InstallDir, "*", SearchOption.AllDirectories))
+                        File.SetAttributes(f, FileAttributes.Normal);
+                    Directory.Delete(Policy.InstallDir, true);
+                }
+            }
+            catch { }
+
+            int fail;
+            int changed = Policy.Apply(Policy.Build(self), out fail);
+            Logger.Write("Installed for Sentinel: " + self + "; policy values written: " + changed + ", failed: " + fail);
+        }
+
         public static void Uninstall()
         {
             IntPtr scm = OpenScm();

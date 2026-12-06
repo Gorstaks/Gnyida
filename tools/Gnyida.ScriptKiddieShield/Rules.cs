@@ -63,6 +63,9 @@ namespace ScriptKiddieShield
             foreach (string[] r in Policy.ScriptExts)
             {
                 if (r[0] == "com" || r[0] == "scr" || r[0] == "pif" || r[0] == "application") continue;
+                // Driver packages: SetupAPI installers (rundll32 setupapi,InstallHinfSection x.inf) run them
+                // from %TEMP%. The advpack LaunchINFSection abuse is still caught by the rundll32 rule below.
+                if (Policy.IsDriverPackageExt(r[0])) continue;
                 exts.Add(Regex.Escape(r[0]));
             }
             return new Regex("[^\\s\"'<>|=,;()]+\\.(" + string.Join("|", exts.ToArray()) + ")(?![A-Za-z0-9_])",
