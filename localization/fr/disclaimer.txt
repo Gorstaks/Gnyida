@@ -1,0 +1,47 @@
+﻿GNYIDA - AVERTISSEMENT LÉGAL
+============================
+
+Gnyida est fourni uniquement à des fins défensives, éducatives et de
+recherche.
+
+En cliquant sur « J'accepte » et en installant ce logiciel, vous acceptez
+les conditions suivantes :
+
+1. UTILISATION AUTORISÉE UNIQUEMENT
+   Vous n'exécuterez Gnyida que sur les systèmes que vous possédez ou que
+   vous disposez d'une autorisation écrite explicite pour surveiller. La
+   surveillance non autorisée de systèmes tiers peut constituer une
+   infraction pénale.
+
+2. CONFIDENTIALITÉ ET CONSENTEMENT
+   Vous n'utiliserez pas Gnyida pour surveiller, surveiller ou collecter des
+   données sur une personne à son insu et sans son consentement lorsque la
+   loi applicable l'exige.
+
+3. AUCUNE GARANTIE
+   Ce logiciel est fourni « TEL QUEL », sans garantie d'aucune sorte,
+   expresse ou implicite, y compris, mais sans s'y limiter, les garanties de
+   qualité marchande, d'adéquation à un usage particulier et de
+   non-contrefaçon.
+
+4. LIMITATION DE RESPONSABILITÉ
+   Les auteurs et contributeurs n'acceptent aucune responsabilité pour les
+   dommages, la perte de données, l'instabilité du système, les faux
+   positifs, les détections manquées ou tout autre préjudice résultant de
+   l'utilisation ou de l'impossibilité d'utiliser ce logiciel.
+
+5. IMPACT SUR LE SYSTÈME
+   Gnyida met activement fin aux processus et modifie la politique de
+   sécurité de l'hôte (règles IPSec, règles de blocage ASR, règles de
+   pare-feu, renforcement du registre). Testez dans un environnement hors
+   production avant de déployer à grande échelle.
+
+6. CONFORMITÉ
+   Vous êtes seul responsable de garantir que votre utilisation de ce
+   logiciel est conforme à toutes les lois et réglementations locales,
+   nationales et internationales applicables.
+
+Ce logiciel est publié sous la licence MIT. Le texte complet de la licence
+se trouve dans le fichier LICENSE inclus avec l'installation.
+
+(Machine translation. The English text in DISCLAIMER.txt is authoritative.)

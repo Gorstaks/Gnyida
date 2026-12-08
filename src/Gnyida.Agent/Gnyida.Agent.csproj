@@ -7,7 +7,7 @@
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWindowsForms>true</UseWindowsForms>
-    <Version>4.0.7</Version>
+    <Version>4.0.8</Version>
     <Company>Gnyida Security</Company>
     <Product>Gnyida Endpoint Detection and Response</Product>
     <Description>Gnyida EDR User-Session Agent and Web Dashboard</Description>
@@ -32,5 +32,13 @@
   <ItemGroup>
     <!-- The settings window page. Logical name is fixed so a folder rename cannot silently break the lookup. -->
     <EmbeddedResource Include="Dashboard\dashboard.html" LogicalName="Gnyida.Agent.Dashboard.dashboard.html" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Tray and settings-window translations (UiText), one per language folder: Gnyida.Agent.Localization.<lang>.ui.json -->
+    <UiDictionary Include="..\..\localization\*\ui.json" />
+    <EmbeddedResource Include="@(UiDictionary)">
+      <LogicalName>Gnyida.Agent.Localization.$([System.IO.Path]::GetFileName($([System.IO.Path]::GetDirectoryName('%(FullPath)')))).ui.json</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 </Project>

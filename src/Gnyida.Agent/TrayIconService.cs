@@ -82,15 +82,15 @@ namespace Gnyida.Agent
         private void RunUiThread()
         {
             _contextMenu = new ContextMenuStrip();
-            var openItem = new ToolStripMenuItem("Settings", null, OnOpenDashboard)
+            var openItem = new ToolStripMenuItem(UiText.T("Settings"), null, OnOpenDashboard)
             {
                 Font = new System.Drawing.Font(System.Drawing.SystemFonts.MenuFont!, System.Drawing.FontStyle.Bold)
             };
             _contextMenu.Items.Add(openItem);
             _contextMenu.Items.Add(new ToolStripSeparator());
-            _contextMenu.Items.Add("Open Quarantine Folder", null, OnOpenQuarantine);
-            _contextMenu.Items.Add("Open Event Log", null, OnOpenEventLog);
-            _contextMenu.Items.Add("Open Data Folder", null, OnOpenDataFolder);
+            _contextMenu.Items.Add(UiText.T("Open Quarantine Folder"), null, OnOpenQuarantine);
+            _contextMenu.Items.Add(UiText.T("Open Event Log"), null, OnOpenEventLog);
+            _contextMenu.Items.Add(UiText.T("Open Data Folder"), null, OnOpenDataFolder);
             // No Exit Agent - service owns lifetime; tray exit was a soft self-stop that confused users.
             // No Report to Police on tray - filing stays under Settings -> Report to Police.
 
@@ -113,7 +113,7 @@ namespace Gnyida.Agent
             {
                 Icon = appIcon ?? System.Drawing.SystemIcons.Shield,
                 ContextMenuStrip = _contextMenu,
-                Text = $"Gnyida v{_version} - Protection Active",
+                Text = TrimTip($"Gnyida v{_version} - {UiText.T("Protection Active")}"),
                 Visible = true
             };
 
@@ -202,6 +202,9 @@ namespace Gnyida.Agent
             _settingsForm.BringToFront();
         }
 
+        // NotifyIcon.Text throws above 63 characters (translations are often longer than English).
+        private static string TrimTip(string tip) => tip.Length > 63 ? tip.Substring(0, 63) : tip;
+
         private static string ProgramDataRoot =>
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Gnyida");
 
@@ -213,7 +216,7 @@ namespace Gnyida.Agent
                 if (!Directory.Exists(qDir))
                 {
                     MessageBox.Show(
-                        "Quarantine folder does not exist yet. It is created by the Gnyida service when the first file is quarantined.",
+                        UiText.T("Quarantine folder does not exist yet. It is created by the Gnyida service when the first file is quarantined."),
                         "Gnyida", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
@@ -223,7 +226,7 @@ namespace Gnyida.Agent
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Failed to open quarantine: {ex.Message}");
+                MessageBox.Show($"{UiText.T("Failed to open quarantine:")} {ex.Message}");
             }
         }
 
@@ -244,13 +247,13 @@ namespace Gnyida.Agent
                 }
                 else
                 {
-                    MessageBox.Show("Event log not found yet.", "Gnyida",
+                    MessageBox.Show(UiText.T("Event log not found yet."), "Gnyida",
                         MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Failed to open event log: {ex.Message}");
+                MessageBox.Show($"{UiText.T("Failed to open event log:")} {ex.Message}");
             }
         }
 
@@ -370,9 +373,8 @@ namespace Gnyida.Agent
                                                 {
                                                     if (_notifyIcon != null)
                                                     {
-                                                        var tip = $"Gnyida v{_version} - last: {ruleName}";
-                                                        if (tip.Length > 63) tip = tip[..63];
-                                                        _notifyIcon.Text = tip;
+                                                        // The rule name stays English: it is evidence and matches the logs.
+                                                        _notifyIcon.Text = TrimTip($"Gnyida v{_version} - {UiText.T("last:")} {ruleName}");
                                                     }
                                                 }
                                                 catch (Exception ex) { BestEffort.Debug(ex, "TrayIconService.WatchLogFileSync()"); }

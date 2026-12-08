@@ -1,0 +1,47 @@
+﻿GNYIDA – ZASTRZEŻENIE PRAWNE
+============================
+
+Gnyida jest udostępniany wyłącznie w celach obronnych, edukacyjnych i
+badawczych.
+
+Klikając „Zgadzam się” i instalując to oprogramowanie, wyrażasz zgodę na
+następujące warunki:
+
+1. TYLKO AUTORYZOWANE UŻYCIE
+   Będziesz uruchamiał Gnyida tylko na systemach, które posiadasz lub masz
+   wyraźne pisemne upoważnienie do monitorowania. Nieautoryzowane
+   monitorowanie systemów stron trzecich może być przestępstwem.
+
+2. PRYWATNOŚĆ I ZGODA
+   Nie będziesz używać Gnyida do monitorowania, sprawdzania lub gromadzenia
+   danych na temat jakiejkolwiek osoby bez jej wiedzy i zgody, jeśli jest to
+   wymagane przez obowiązujące prawo.
+
+3. BRAK GWARANCJI
+   To oprogramowanie jest dostarczane w stanie „TAK JAK JEST”, bez
+   jakiejkolwiek gwarancji, wyraźnej lub dorozumianej, w tym między innymi
+   gwarancji wartości handlowej, przydatności do określonego celu i
+   nienaruszania praw.
+
+4. OGRANICZENIE ODPOWIEDZIALNOŚCI
+   Autorzy i współpracownicy nie ponoszą odpowiedzialności za szkody, utratę
+   danych, niestabilność systemu, fałszywe alarmy, pominięte wykrycia lub
+   jakiekolwiek inne szkody powstałe w wyniku użycia lub niemożności
+   korzystania z tego oprogramowania.
+
+5. WPŁYW NA SYSTEM
+   Gnyida aktywnie kończy procesy i modyfikuje politykę bezpieczeństwa hosta
+   (reguły IPSec, reguły blokowania ASR, reguły zapory ogniowej, wzmacnianie
+   rejestru). Przed szerokim wdrożeniem przetestuj w środowisku
+   nieprodukcyjnym.
+
+6. ZGODNOŚĆ
+   Użytkownik ponosi wyłączną odpowiedzialność za zapewnienie, że
+   korzystanie z tego oprogramowania jest zgodne ze wszystkimi
+   obowiązującymi przepisami prawa i regulacjami lokalnymi, krajowymi i
+   międzynarodowymi.
+
+To oprogramowanie jest udostępniane na licencji MIT. Pełny tekst licencji
+znajduje się w pliku LICENSE dołączonym do instalacji.
+
+(Machine translation. The English text in DISCLAIMER.txt is authoritative.)

@@ -20,73 +20,7 @@ using Microsoft.Win32;
 namespace Gnyida.Core
 {
     // 
-    // Canary File Monitor - honeypot files in sensitive directories
-    // 
-    public sealed class CanaryFileMonitor : BackgroundService
-    {
-        private readonly DetectionEngine _detectionEngine;
-        private readonly ILogger<CanaryFileMonitor> _logger;
-        private readonly List<string> _canaryPaths = new();
-
-        public CanaryFileMonitor(DetectionEngine de, ILogger<CanaryFileMonitor> l) { _detectionEngine = de; _logger = l; }
-
-        protected override async Task ExecuteAsync(CancellationToken ct)
-        {
-            _logger.LogInformation("[CanaryFileMonitor] Started");
-            PlantCanaryFiles();
-
-            while (!ct.IsCancellationRequested)
-            {
-                try
-                {
-                    await Task.Delay(10000, ct);
-                    // Iterate a snapshot to avoid mutating the list while enumerating it
-                    var toRemove = new List<string>();
-                    foreach (var path in _canaryPaths.ToArray())
-                    {
-                        if (!File.Exists(path))
-                        {
-                            await _detectionEngine.EmitAsync(new DetectionEvent
-                            {
-                                RuleName = "Canary File: Deleted",
-                                Evidence = $"Canary file was deleted: {path}",
-                                Reasoning = "A honeypot canary file planted in a sensitive directory was deleted, indicating possible ransomware or unauthorized file manipulation.",
-                                Confidence = 0.90, Tier = DetectionTier.Tier1Behavioral,
-                                AuthorizedResponse = ResponseAction.KillProcessTree,
-                                ProcessName = "SYSTEM", ProcessId = 0
-                            });
-                            toRemove.Add(path);
-                        }
-                    }
-                    foreach (var path in toRemove)
-                        _canaryPaths.Remove(path);
-                }
-                catch (OperationCanceledException) { break; }
-                catch (Exception ex) { _logger.LogDebug(ex, "[CanaryFileMonitor] Error"); }
-            }
-        }
-
-        private void PlantCanaryFiles()
-        {
-            var dirs = new[] { Environment.GetFolderPath(Environment.SpecialFolder.Desktop),
-                               Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments) };
-            foreach (var dir in dirs)
-            {
-                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) continue;
-                try
-                {
-                    var canary = Path.Combine(dir, ".~gnyida_canary.tmp");
-                    if (!File.Exists(canary))
-                    {
-                        File.WriteAllText(canary, "GNYIDA_CANARY");
-                        File.SetAttributes(canary, FileAttributes.Hidden | FileAttributes.System);
-                    }
-                    _canaryPaths.Add(canary);
-                }
-                catch (Exception ex) { _logger.LogDebug(ex, "[CanaryFileMonitor] PlantCanaryFiles failed"); }
-            }
-        }
-    }
+    // Canary File Monitor moved to Monitors/CanaryFileMonitor.cs.
 
 
     // 

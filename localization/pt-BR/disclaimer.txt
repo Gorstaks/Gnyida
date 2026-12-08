@@ -1,0 +1,44 @@
+﻿GNYIDA - AVISO LEGAL
+====================
+
+Gnyida é fornecido apenas para fins defensivos, educacionais e de pesquisa.
+
+Ao clicar em "Concordo" e instalar este software, você concorda com os
+seguintes termos:
+
+1. SOMENTE USO AUTORIZADO
+   Você só executará Gnyida em sistemas de sua propriedade ou que tenha
+   autorização explícita por escrito para monitorar. O monitoramento não
+   autorizado de sistemas de terceiros pode ser considerado crime.
+
+2. PRIVACIDADE E CONSENTIMENTO
+   Você não usará Gnyida para monitorar, vigiar ou coletar dados de qualquer
+   pessoa sem seu conhecimento e consentimento quando exigido pela lei
+   aplicável.
+
+3. SEM GARANTIA
+   Este software é fornecido "COMO ESTÁ", sem garantia de qualquer tipo,
+   expressa ou implícita, incluindo, entre outras, garantias de
+   comercialização, adequação a uma finalidade específica e não violação.
+
+4. LIMITAÇÃO DE RESPONSABILIDADE
+   Os autores e colaboradores não se responsabilizam por danos, perda de
+   dados, instabilidade do sistema, falsos positivos, detecções perdidas ou
+   qualquer outro dano decorrente do uso ou incapacidade de uso deste
+   software.
+
+5. IMPACTO DO SISTEMA
+   Gnyida encerra processos ativamente e modifica a política de segurança do
+   host (regras IPSec, regras de bloqueio ASR, regras de firewall, proteção
+   de registro). Teste em um ambiente que não seja de produção antes de
+   implantar amplamente.
+
+6. CONFORMIDADE
+   Você é o único responsável por garantir que o uso deste software esteja
+   em conformidade com todas as leis e regulamentos locais, nacionais e
+   internacionais aplicáveis.
+
+Este software é lançado sob a licença MIT. O texto completo da licença está
+no arquivo LICENSE incluído na instalação.
+
+(Machine translation. The English text in DISCLAIMER.txt is authoritative.)

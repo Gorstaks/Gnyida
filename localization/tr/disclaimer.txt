@@ -1,0 +1,43 @@
+﻿GNYIDA - YASAL UYARI
+====================
+
+Gnyida yalnızca savunma, eğitim ve araştırma amacıyla sağlanmıştır.
+
+"Kabul Ediyorum" seçeneğini tıklatarak ve bu yazılımı yükleyerek aşağıdaki
+şartları kabul etmiş olursunuz:
+
+1. YALNIZCA YETKİLİ KULLANIM
+   Gnyida'ı yalnızca sahip olduğunuz veya izleme konusunda açık yazılı
+   yetkiye sahip olduğunuz sistemlerde çalıştıracaksınız. Üçüncü taraf
+   sistemlerin izinsiz izlenmesi suç teşkil edebilir.
+
+2. GİZLİLİK VE ONAY
+   Yürürlükteki yasaların gerektirdiği durumlarda, bilgisi ve izni olmadan
+   herhangi bir kişiyi izlemek, gözetlemek veya onlar hakkında veri toplamak
+   için Gnyida'ı kullanmayacaksınız.
+
+3. GARANTİ YOK
+   Bu yazılım, ticarete elverişlilik, belirli bir amaca uygunluk ve ihlal
+   etmeme garantileri dahil ancak bunlarla sınırlı olmamak üzere, açık veya
+   zımni hiçbir tür garanti olmaksızın "OLDUĞU GİBİ" sağlanmaktadır.
+
+4. SORUMLULUĞUN SINIRLANDIRILMASI
+   Yazarlar ve katkıda bulunanlar, bu yazılımın kullanımından veya
+   kullanılamamasından kaynaklanan hasarlar, veri kaybı, sistem
+   kararsızlığı, yanlış pozitifler, gözden kaçan tespitler veya diğer
+   zararlardan dolayı hiçbir sorumluluk kabul etmez.
+
+5. SİSTEM ETKİSİ
+   Gnyida, işlemleri etkin bir şekilde sonlandırır ve ana bilgisayar
+   güvenlik politikasını değiştirir (IPSec kuralları, ASR Blok kuralları,
+   güvenlik duvarı kuralları, kayıt defterini güçlendirme). Geniş çapta
+   dağıtımdan önce üretim dışı bir ortamda test edin.
+
+6. UYUM
+   Bu yazılımı kullanımınızın geçerli tüm yerel, ulusal ve uluslararası yasa
+   ve düzenlemelere uygun olmasını sağlamaktan yalnızca siz sorumlusunuz.
+
+Bu yazılım MIT Lisansı altında yayınlanmaktadır. Lisans metninin tamamı
+kurulumla birlikte verilen LICENSE dosyasındadır.
+
+(Machine translation. The English text in DISCLAIMER.txt is authoritative.)

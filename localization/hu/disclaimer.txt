@@ -1,0 +1,45 @@
+﻿GNYIDA – JOGI NYILATKOZAT
+=========================
+
+A Gnyida kizárólag védekezési, oktatási és kutatási célokat szolgál.
+
+Az "Elfogadom" gombra kattintva és a szoftver telepítésével elfogadja a
+következő feltételeket:
+
+1. CSAK ENGEDÉLYEZETT HASZNÁLAT
+   A(z) Gnyida alkalmazást csak a saját tulajdonában lévő rendszereken
+   futtatja, vagy a megfigyelésre kifejezett írásos felhatalmazással
+   rendelkezik. A harmadik felek rendszereinek jogosulatlan megfigyelése
+   bűncselekménynek minősülhet.
+
+2. ADATVÉDELEM ÉS BEJELENTKEZÉS
+   Ön nem használja a(z) Gnyida szolgáltatást egyetlen személy
+   megfigyelésére, megfigyelésére vagy adatgyűjtésre az ő tudta és
+   beleegyezése nélkül, ha azt a vonatkozó jogszabályok előírják.
+
+3. NINCS GARANCIA
+   Ezt a szoftvert "AHOGY VAN", mindenféle kifejezett vagy hallgatólagos
+   garancia nélkül, beleértve, de nem kizárólagosan, az eladhatóságra, az
+   adott célra való alkalmasságra és a jogsértésmentességre vonatkozó
+   garanciákat.
+
+4. A FELELŐSSÉG KORLÁTOZÁSA
+   A szerzők és a közreműködők nem vállalnak felelősséget a szoftver
+   használatából vagy használatának képtelenségéből eredő károkért,
+   adatvesztésért, rendszerinstabilitásért, téves pozitív eredményekért,
+   elmulasztott észlelésekért vagy bármilyen más kárért.
+
+5. RENDSZER HATÁS
+   A Gnyida aktívan leállítja a folyamatokat, és módosítja a gazdagép
+   biztonsági szabályzatát (IPSec-szabályok, ASR-blokk-szabályok,
+   tűzfalszabályok, beállításjegyzék-megerősítés). Tesztelje nem éles
+   környezetben, mielőtt széles körben elhelyezné.
+
+6. MEGFELELÉS
+   Kizárólag Ön felelős azért, hogy a szoftver használata megfeleljen az
+   összes vonatkozó helyi, nemzeti és nemzetközi törvénynek és előírásnak.
+
+Ez a szoftver az MIT Licenc alatt került kiadásra. A teljes licencszöveg a
+telepítéshez mellékelt LICENSE fájlban található.
+
+(Machine translation. The English text in DISCLAIMER.txt is authoritative.)

@@ -5,6 +5,9 @@
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Gnyida</title>
+<!-- Translation dictionary (English text -> Windows display language), filled in by DashboardHtml from
+     localization\<lang>\ui.json. Empty for English. Data only: never executed. -->
+<script type="application/json" id="gnyida-i18n">{}</script>
 <script>try{var c=localStorage.getItem('gnyida_theme')||'system';if(c==='light'||(c==='system'&&window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches))document.documentElement.className='theme-light';}catch(e){}</script>
 <style>
 /* ---------- theme: dark is the base, light is applied by html.theme-light (system preference or user choice) ---------- */
@@ -321,7 +324,7 @@ pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; color:
                 <div class="panel-body">
                     <p>Inspect local DNS settings, then choose a resolver profile. Repair requires Windows administrator approval and saves a rollback snapshot. This does not verify or repair your router. Changing DNS can affect local name resolution.</p>
                     <label>Adapter <select id="dns-adapter" onchange="showDnsAdapter()"></select></label>
-                    <label>Resolver <select id="dns-profile"><option>Quad9</option><option>Cloudflare</option><option>Google</option></select></label>
+                    <label>Resolver <select id="dns-profile"><option value="Quad9">Quad9</option><option value="Cloudflare">Cloudflare</option><option value="Google">Google</option></select></label>
                     <button class="btn btn-primary" id="dns-repair" disabled onclick="approveDnsRepair(false)">Review and repair DNS</button>
                     <label>Rollback snapshot <select id="dns-transaction"></select></label>
                     <button class="btn" id="dns-restore" disabled onclick="approveDnsRepair(true)">Restore previous DNS</button>
@@ -381,7 +384,7 @@ pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; color:
                         <div class="metric"><div class="metric-label">Phone</div><input type="text" id="rp-phone" class="rp-input" placeholder="+385..."></div>
                         <div class="metric"><div class="metric-label">Address</div><input type="text" id="rp-address" class="rp-input" placeholder="Street, City, Country"></div>
                         <div class="metric"><div class="metric-label">National ID</div><input type="text" id="rp-nationalid" class="rp-input" placeholder="OIB / SSN / etc."></div>
-                        <div class="metric"><div class="metric-label">I am the...</div><select id="rp-relationship" class="rp-input"><option>owner</option><option>authorized user</option><option>administrator</option><option>other</option></select></div>
+                        <div class="metric"><div class="metric-label">I am the...</div><select id="rp-relationship" class="rp-input"><option value="owner">owner</option><option value="authorized user">authorized user</option><option value="administrator">administrator</option><option value="other">other</option></select></div>
                     </div>
                     <div style="margin-bottom:14px">
                         <div class="metric-label" style="margin-bottom:4px">Narrative (what happened)</div>
@@ -533,6 +536,7 @@ pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; color:
                 <div class="panel-header"><h3>About Gnyida</h3></div>
                 <div class="panel-body">
                     <p style="margin-bottom:12px;font-size:13px"><strong>Gnyida</strong> is a userland IDS/EDR for Windows built to battle hackers on machines people actually use.</p>
+                    <p style="margin-bottom:12px;font-size:13px">Gnyida was developed mostly in Kiro IDE with its Auto model, under the supervision of Croatian cybersecurity researcher Goran &Scaron;tambuk Gor&scaron;tak. Its aim is to fight hackers and protect both high-profile targets and single-user gamers and their gaming machines.</p>
                     <div class="metric-grid">
                         <div class="metric"><div class="metric-label">Core processes</div><div class="metric-value" style="font-size:13px">3: Service + Agent + Guard</div></div>
                         <div class="metric"><div class="metric-label">Framework</div><div class="metric-value" style="font-size:13px">.NET Framework 4.8</div></div>
@@ -1707,6 +1711,66 @@ function approveDnsRepair(restore, recover) {
             loadDnsRepair();
         });
     });
+}
+
+//  Translation 
+// Text nodes and the title/placeholder/aria-label attributes whose whole text (whitespace collapsed) is an English
+// UI string in the dictionary are replaced, including text the page renders later (MutationObserver). Text that
+// starts with a dictionary entry ending in ':' ("Last scan: ...") gets that label translated. Anything else, such
+// as detection names, evidence and paths, is never in the dictionary and stays as Gnyida reported it.
+var I18N = {};
+try { I18N = JSON.parse(document.getElementById('gnyida-i18n').textContent) || {}; } catch (e) { I18N = {}; }
+var I18N_LABELS = [];
+(function() {
+    for (var k in I18N) if (I18N.hasOwnProperty(k) && /:$/.test(k)) I18N_LABELS.push(k);
+    I18N_LABELS.sort(function(a, b) { return b.length - a.length; });
+})();
+function T(s) {
+    if (s == null) return s;
+    var n = String(s).replace(/\s+/g, ' ').replace(/^ | $/g, '');
+    if (!n) return s;
+    if (I18N.hasOwnProperty(n)) return I18N[n];
+    for (var i = 0; i < I18N_LABELS.length; i++) {
+        var label = I18N_LABELS[i];
+        if (n.length > label.length && n.substring(0, label.length) === label) return I18N[label] + n.substring(label.length);
+    }
+    return s;
+}
+function translateText(node) {
+    var v = node.nodeValue;
+    if (!v || !/[A-Za-z]/.test(v)) return;
+    var t = T(v);
+    if (t !== v) node.nodeValue = (v.match(/^\s*/)[0]) + t + (v.match(/\s*$/)[0]);
+}
+function translateElement(el) {
+    if (el.nodeType === 3) { translateText(el); return; }
+    if (el.nodeType !== 1) return;
+    var tag = el.nodeName;
+    if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'TEXTAREA') return;
+    var attrs = ['title', 'placeholder', 'aria-label'];
+    for (var a = 0; a < attrs.length; a++) {
+        var val = el.getAttribute && el.getAttribute(attrs[a]);
+        if (val) { var tv = T(val); if (tv !== val) el.setAttribute(attrs[a], tv); }
+    }
+    for (var c = el.firstChild; c; c = c.nextSibling) translateElement(c);
+}
+var I18N_ON = false;
+for (var i18nKey in I18N) { if (I18N.hasOwnProperty(i18nKey)) { I18N_ON = true; break; } }
+if (I18N_ON) {
+    translateElement(document.body);
+    document.title = T(document.title);
+    var i18nAlert = window.alert, i18nConfirm = window.confirm;
+    window.alert = function(m) { return i18nAlert.call(window, T(m)); };
+    window.confirm = function(m) { return i18nConfirm.call(window, T(m)); };
+    if (window.MutationObserver) {
+        new MutationObserver(function(list) {
+            for (var m = 0; m < list.length; m++) {
+                var rec = list[m];
+                if (rec.type === 'characterData') translateText(rec.target);
+                else for (var j = 0; j < rec.addedNodes.length; j++) translateElement(rec.addedNodes[j]);
+            }
+        }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    }
 }
 
 //  Init 

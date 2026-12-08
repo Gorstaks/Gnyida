@@ -1,0 +1,44 @@
+﻿GNYIDA – PRÁVNE VYLÚČENIE ZODPOVEDNOSTI
+=======================================
+
+Gnyida sa poskytuje len na obranné, vzdelávacie a výskumné účely.
+
+Kliknutím na „Súhlasím“ a inštaláciou tohto softvéru súhlasíte s
+nasledujúcimi podmienkami:
+
+1. LEN AUTORIZOVANÉ POUŽITIE
+   Gnyida spustíte iba na systémoch, ktoré vlastníte alebo máte výslovné
+   písomné oprávnenie na monitorovanie. Neoprávnené monitorovanie systémov
+   tretích strán môže byť trestným činom.
+
+2. SÚKROMIE A SÚHLAS
+   Nebudete používať službu Gnyida na monitorovanie, sledovanie alebo
+   zhromažďovanie údajov o akejkoľvek osobe bez jej vedomia a súhlasu, ak to
+   vyžadujú príslušné zákony.
+
+3. BEZ ZÁRUKY
+   Tento softvér sa poskytuje „TAK, AKO JE“, bez záruky akéhokoľvek druhu,
+   výslovnej alebo implicitnej, vrátane, ale nie výlučne, záruk predajnosti,
+   vhodnosti na konkrétny účel a neporušenia.
+
+4. OBMEDZENIE ZODPOVEDNOSTI
+   Autori a prispievatelia nenesú žiadnu zodpovednosť za škody, stratu
+   údajov, nestabilitu systému, falošné poplachy, zmeškané detekcie alebo
+   akékoľvek iné škody vyplývajúce z používania alebo neschopnosti používať
+   tento softvér.
+
+5. SYSTÉMOVÝ VPLYV
+   Gnyida aktívne ukončuje procesy a upravuje politiku zabezpečenia
+   hostiteľa (pravidlá IPSec, pravidlá blokovania ASR, pravidlá brány
+   firewall, spevnenie registra). Pred rozsiahlym nasadením otestujte v
+   neprodukčnom prostredí.
+
+6. SÚLAD
+   Ste výhradne zodpovední za to, že vaše používanie tohto softvéru je v
+   súlade so všetkými platnými miestnymi, národnými a medzinárodnými zákonmi
+   a predpismi.
+
+Tento softvér je vydaný pod licenciou MIT. Celý text licencie je v súbore
+LICENSE, ktorý je súčasťou inštalácie.
+
+(Machine translation. The English text in DISCLAIMER.txt is authoritative.)

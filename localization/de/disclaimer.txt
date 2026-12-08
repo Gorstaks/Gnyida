@@ -1,0 +1,47 @@
+﻿GNYIDA – RECHTLICHER HAFTUNGSAUSSCHLUSS
+=======================================
+
+Gnyida wird nur zu Verteidigungs-, Bildungs- und Forschungszwecken
+bereitgestellt.
+
+Indem Sie auf „Ich stimme zu“ klicken und diese Software installieren,
+stimmen Sie den folgenden Bedingungen zu:
+
+1. NUR ZUR AUTORISIERTEN VERWENDUNG
+   Sie werden Gnyida nur auf Systemen ausführen, die Sie besitzen oder für
+   deren Überwachung Sie eine ausdrückliche schriftliche Genehmigung haben.
+   Die unbefugte Überwachung fremder Systeme kann strafbar sein.
+
+2. DATENSCHUTZ UND EINWILLIGUNG
+   Sie werden Gnyida nicht dazu verwenden, Daten über eine Person ohne deren
+   Wissen und Zustimmung zu überwachen, zu überwachen oder zu sammeln,
+   sofern dies nach geltendem Recht erforderlich ist.
+
+3. KEINE GARANTIE
+   Diese Software wird „WIE BESEHEN“ bereitgestellt, ohne jegliche
+   ausdrückliche oder stillschweigende Garantie, einschließlich, aber nicht
+   beschränkt auf Garantien der Marktgängigkeit, der Eignung für einen
+   bestimmten Zweck und der Nichtverletzung von Rechten Dritter.
+
+4. HAFTUNGSBESCHRÄNKUNG
+   Die Autoren und Mitwirkenden übernehmen keine Haftung für Schäden,
+   Datenverlust, Systeminstabilität, Fehlalarme, verpasste Erkennungen oder
+   andere Schäden, die sich aus der Nutzung oder Unmöglichkeit der Nutzung
+   dieser Software ergeben.
+
+5. SYSTEMAUSWIRKUNGEN
+   Gnyida beendet aktiv Prozesse und ändert Host-Sicherheitsrichtlinien
+   (IPSec-Regeln, ASR-Blockregeln, Firewall-Regeln, Registrierungshärtung).
+   Testen Sie es in einer Nicht-Produktionsumgebung, bevor Sie es umfassend
+   bereitstellen.
+
+6. EINHALTUNG
+   Sie allein sind dafür verantwortlich, sicherzustellen, dass Ihre Nutzung
+   dieser Software allen geltenden lokalen, nationalen und internationalen
+   Gesetzen und Vorschriften entspricht.
+
+Diese Software wird unter der MIT-Lizenz veröffentlicht. Der vollständige
+Lizenztext befindet sich in der Datei LICENSE, die der Installation
+beiliegt.
+
+(Machine translation. The English text in DISCLAIMER.txt is authoritative.)

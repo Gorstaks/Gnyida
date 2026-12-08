@@ -1,0 +1,42 @@
+﻿GNYIDA - PRAVNO ODRICANJE
+=========================
+
+Gnyida se daje samo u obrambene, obrazovne i istraživačke svrhe.
+
+Klikom na "Slažem se" i instaliranjem ovog softvera pristajete na sljedeće
+uvjete:
+
+1. SAMO OVLAŠTENA UPOTREBA
+   Pokretat ćete Gnyida samo na sustavima koje posjedujete ili imate
+   izričito pismeno ovlaštenje za nadzor. Neovlašteno praćenje sustava
+   trećih strana može biti kazneno djelo.
+
+2. PRIVATNOST I PRISTANAK
+   Nećete koristiti Gnyida za nadzor, nadziranje ili prikupljanje podataka o
+   bilo kojoj osobi bez njezina znanja i pristanka ako to zahtijeva
+   primjenjivi zakon.
+
+3. BEZ JAMSTVA
+   Ovaj softver se isporučuje "KAKV JEST", bez jamstva bilo koje vrste,
+   izričitog ili podrazumijevanog, uključujući, ali ne ograničavajući se na
+   jamstva o mogućnosti prodaje, prikladnosti za određenu svrhu i nekršenju.
+
+4. OGRANIČENJE ODGOVORNOSTI
+   Autori i suradnici ne prihvaćaju nikakvu odgovornost za štete, gubitak
+   podataka, nestabilnost sustava, lažne rezultate, propuštene detekcije ili
+   bilo koju drugu štetu koja proizlazi iz upotrebe ili nemogućnosti
+   korištenja ovog softvera.
+
+5. UTJECAJ SUSTAVA
+   Gnyida aktivno prekida procese i mijenja sigurnosnu politiku hosta
+   (pravila IPSec, pravila blokiranja ASR-a, pravila vatrozida, učvršćivanje
+   registra). Testirajte u neproizvodnom okruženju prije široke primjene.
+
+6. SUKLADNOST
+   Isključivo ste vi odgovorni za korištenje ovog softvera u skladu sa svim
+   primjenjivim lokalnim, nacionalnim i međunarodnim zakonima i propisima.
+
+Ovaj softver je objavljen pod MIT licencom. Cijeli tekst licence nalazi se u
+datoteci LICENSE uključenoj u instalaciju.
+
+(Machine translation. The English text in DISCLAIMER.txt is authoritative.)

@@ -15,6 +15,8 @@ namespace Gnyida.Agent
         internal const string ResourceName = "Gnyida.Agent.Dashboard.dashboard.html";
 
         private static readonly Lazy<string> Page = new Lazy<string>(Load);
+        internal const string I18nBlockStart = "<script type=\"application/json\" id=\"gnyida-i18n\">";
+        internal const string I18nPlaceholder = I18nBlockStart + "{}</script>";
 
         public static string GetHtml() => Page.Value;
 
@@ -24,7 +26,10 @@ namespace Gnyida.Agent
             if (stream == null)
                 throw new InvalidOperationException("Dashboard page resource '" + ResourceName + "' is missing from the build.");
             using var reader = new StreamReader(stream, System.Text.Encoding.UTF8);
-            return reader.ReadToEnd();
+            // The translation dictionary goes into a JSON data block (not executed, so the CSP is unaffected).
+            // JsonSerializer escapes '<' and '>' as \u003C/\u003E, so a translation cannot close the block.
+            return reader.ReadToEnd().Replace(I18nPlaceholder, I18nBlockStart + UiText.DictionaryJson() + "</script>")
+                .Replace("<html lang=\"en\">", "<html lang=\"" + UiText.Language + "\">");
         }
     }
 }

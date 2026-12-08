@@ -1,0 +1,47 @@
+﻿GNYIDA - JURIDISCHE DISCLAIMER
+==============================
+
+Gnyida is uitsluitend bedoeld voor defensieve, educatieve en
+onderzoeksdoeleinden.
+
+Door op "Ik ga akkoord" te klikken en deze software te installeren, gaat u
+akkoord met de volgende voorwaarden:
+
+1. ALLEEN TOEGESTAAN GEBRUIK
+   U voert Gnyida alleen uit op systemen waarvan u de eigenaar bent of
+   waarvoor u expliciete schriftelijke toestemming heeft om deze te
+   controleren. Het ongeoorloofd monitoren van systemen van derden kan een
+   strafbaar feit zijn.
+
+2. PRIVACY EN TOESTEMMING
+   U mag Gnyida niet gebruiken om gegevens over personen te monitoren, te
+   bewaken of te verzamelen zonder hun medeweten en toestemming, indien
+   vereist door de toepasselijke wetgeving.
+
+3. GEEN GARANTIE
+   Deze software wordt geleverd "AS IS", zonder enige vorm van garantie,
+   expliciet of impliciet, inclusief maar niet beperkt tot garanties van
+   verkoopbaarheid, geschiktheid voor een bepaald doel en niet-inbreuk.
+
+4. BEPERKING VAN AANSPRAKELIJKHEID
+   De auteurs en bijdragers aanvaarden geen aansprakelijkheid voor schade,
+   gegevensverlies, systeeminstabiliteit, valse positieven, gemiste
+   detecties of enige andere schade die voortvloeit uit het gebruik of het
+   onvermogen om deze software te gebruiken.
+
+5. SYSTEEM-IMPACT
+   Gnyida beëindigt actief processen en past het beveiligingsbeleid van de
+   host aan (IPSec-regels, ASR-blokkeerregels, firewallregels,
+   registerverharding). Test het in een niet-productieomgeving voordat u het
+   breed inzet.
+
+6. NALEVING
+   U bent als enige verantwoordelijk om ervoor te zorgen dat uw gebruik van
+   deze software voldoet aan alle toepasselijke lokale, nationale en
+   internationale wet- en regelgeving.
+
+Deze software is vrijgegeven onder de MIT-licentie. De volledige
+licentietekst staat in het bestand LICENSE dat bij de installatie is
+meegeleverd.
+
+(Machine translation. The English text in DISCLAIMER.txt is authoritative.)

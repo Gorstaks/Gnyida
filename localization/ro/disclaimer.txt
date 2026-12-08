@@ -1,0 +1,44 @@
+﻿GNYIDA - DECLARE LEGALĂ
+=======================
+
+Gnyida este oferit numai în scopuri defensive, educaționale și de cercetare.
+
+Făcând clic pe „Sunt de acord” și instalând acest software, sunteți de acord
+cu următorii termeni:
+
+1. NUMAI UTILIZARE AUTORIZATĂ
+   Veți rula Gnyida numai pe sistemele pe care le dețineți sau pe care aveți
+   autorizație scrisă explicită de monitorizat. Monitorizarea neautorizată a
+   sistemelor terților poate fi o infracțiune.
+
+2. CONFIDENTIALITATE ȘI CONSIMAMENT
+   Nu veți folosi Gnyida pentru a monitoriza, a supraveghea sau a colecta
+   date despre nicio persoană fără știrea și consimțământul acesteia, acolo
+   unde este cerut de legea aplicabilă.
+
+3. FĂRĂ GARANȚIE
+   Acest software este furnizat „CA ESTE”, fără garanții de niciun fel,
+   exprese sau implicite, incluzând, dar fără a se limita la, garanții de
+   vandabilitate, adecvare pentru un anumit scop și neîncălcare.
+
+4. LIMITAREA RĂSPUNDERII
+   Autorii și colaboratorii nu își asumă răspunderea pentru daune, pierderi
+   de date, instabilitate a sistemului, rezultate false pozitive, detectări
+   ratate sau orice alt prejudiciu care decurge din utilizarea sau
+   incapacitatea de a utiliza acest software.
+
+5. IMPACTUL SISTEMULUI
+   Gnyida încheie în mod activ procesele și modifică politica de securitate
+   a gazdei (reguli IPSec, reguli ASR Block, reguli firewall, consolidarea
+   registrului). Testați într-un mediu care nu este de producție înainte de
+   implementare pe scară largă.
+
+6. CONFORMITATE
+   Sunteți singurul responsabil pentru a vă asigura că utilizarea acestui
+   software respectă toate legile și reglementările locale, naționale și
+   internaționale aplicabile.
+
+Acest software este lansat sub licența MIT. Textul complet al licenței se
+află în fișierul LICENSE inclus cu instalarea.
+
+(Machine translation. The English text in DISCLAIMER.txt is authoritative.)

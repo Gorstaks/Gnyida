@@ -1,0 +1,44 @@
+﻿GNYIDA – PRÁVNÍ ODPOVĚDNOST
+===========================
+
+Gnyida je poskytován pouze pro obranné, vzdělávací a výzkumné účely.
+
+Kliknutím na „Souhlasím“ a instalací tohoto softwaru souhlasíte s
+následujícími podmínkami:
+
+1. POUZE POVOLENÉ POUŽITÍ
+   Gnyida spustíte pouze na systémech, které vlastníte nebo máte výslovné
+   písemné oprávnění k monitorování. Neoprávněné sledování systémů třetích
+   stran může být trestným činem.
+
+2. SOUKROMÍ A SOUHLAS
+   Nebudete používat službu Gnyida ke sledování, sledování nebo
+   shromažďování údajů o jakékoli osobě bez jejího vědomí a souhlasu, pokud
+   to vyžadují platné zákony.
+
+3. ŽÁDNÁ ZÁRUKA
+   Tento software je poskytován „TAK, JAK JE“, bez záruky jakéhokoli druhu,
+   výslovné nebo předpokládané, včetně, ale bez omezení na záruky
+   prodejnosti, vhodnosti pro konkrétní účel a neporušení práv.
+
+4. OMEZENÍ ODPOVĚDNOSTI
+   Autoři a přispěvatelé nepřijímají žádnou odpovědnost za škody, ztrátu
+   dat, nestabilitu systému, falešné poplachy, zmeškané detekce nebo
+   jakékoli jiné škody vyplývající z používání nebo nemožnosti používat
+   tento software.
+
+5. DOPAD NA SYSTÉM
+   Gnyida aktivně ukončuje procesy a upravuje zásady zabezpečení hostitele
+   (pravidla IPSec, pravidla blokování ASR, pravidla brány firewall,
+   posílení registru). Před širokým nasazením otestujte v neprodukčním
+   prostředí.
+
+6. DODRŽOVÁNÍ
+   Jste výhradně odpovědní za to, že vaše používání tohoto softwaru bude v
+   souladu se všemi platnými místními, národními a mezinárodními zákony a
+   předpisy.
+
+Tento software je vydán pod licencí MIT. Celý text licence je v souboru
+LICENSE, který je součástí instalace.
+
+(Machine translation. The English text in DISCLAIMER.txt is authoritative.)
