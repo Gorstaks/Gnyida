@@ -632,6 +632,9 @@ namespace Gnyida.Service
                     services.AddSingleton<HoneypotDllMonitor>();
                     services.AddSingleton<WfpIntegrityMonitor>();
                     services.AddSingleton<DriverLoadMonitor>();
+                    services.AddSingleton<MinifilterMonitor>();
+                    services.AddSingleton<FeodoC2Monitor>();
+                    services.AddSingleton<ExploitProtectionHardener>();
 
                     //  Group 2: Core Detection 
                     // Starts after self-test (2s delay). Primary behavioral detection.
@@ -871,6 +874,9 @@ namespace Gnyida.Service
                             ("PseudoSandbox",                   s => s.GetRequiredService<PseudoSandbox>()),
                             ("WfpIntegrityMonitor",             s => s.GetRequiredService<WfpIntegrityMonitor>()),
                             ("DriverLoadMonitor",               s => s.GetRequiredService<DriverLoadMonitor>()),
+                            ("MinifilterMonitor",               s => s.GetRequiredService<MinifilterMonitor>()),
+                            ("FeodoC2Monitor",                  s => s.GetRequiredService<FeodoC2Monitor>()),
+                            ("ExploitProtectionHardener",       s => s.GetRequiredService<ExploitProtectionHardener>()),
                             ("GpuProcessMonitor",               s => s.GetRequiredService<GpuProcessMonitor>()),
                             ("WmiProviderIntegrityMonitor",     s => s.GetRequiredService<WmiProviderIntegrityMonitor>()),
                             ("KernelModuleAuditMonitor",        s => s.GetRequiredService<KernelModuleAuditMonitor>()),

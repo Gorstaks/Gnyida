@@ -1,5 +1,15 @@
 # Gnyida - Threat Model
 
+## 4.0.7 boundaries
+
+- **Script lockdown (Restrictions.reg) exempts elevated processes.** `PolicyScope=1` means Windows does not apply the Safer rules to a token with Administrators enabled, so installers (UAC-approved or SYSTEM, such as msiexec custom actions) can run the scripts they extract to `%TEMP%`. Malware that obtains an elevated token runs scripts unhindered, but it could already rewrite or delete the policy. Non-elevated scripts are refused before they start. The Script Kiddie Shield runtime layer mirrors this exemption only for its two location rules; its behaviour rules apply to every process.
+- **Allow rules are path rules under admin-only folders.** `<Program Files>\*.ext` rules (six depths) are read from HKLM registry macros, not environment variables a parent process controls. Windows files are allowed by exact path only, so the user-writable folders inside Windows gain nothing. Constrained Language Mode and AllSigned still apply machine-wide, including to elevated installers that run unsigned PowerShell.
+- **Exploit mitigations are Windows-enforced and narrow.** `ExploitProtectionHardener` sets no-remote and no-low-label image loading for document, archive and media applications. These stop DLL planting from network shares and low-integrity drops; they do not stop in-process shellcode, and they are not HVCI. An administrator can clear the IFEO values.
+- **Minifilter inventory sees what the kernel reports.** A kernel attacker can hide a filter from both the registry and Filter Manager views; detection is Tier2 and Gnyida never unloads a filter.
+- **Feodo Tracker list is untrusted input.** It can only produce Tier2 LogOnly findings on established connections. A poisoned or stale list cannot block traffic or kill processes; private and reserved ranges are discarded, and a malformed body never replaces a good list.
+- **Response deduplication is identity-bound.** A repeated action is suppressed only for the same process (PID plus creation time); a reused PID gets its own response.
+- **Self exemptions are path-bound.** `Gnyida.PolicyHost.exe` and `GnyidaAutoRotate.exe` are exempt from self-reports only under the install folder (final path); the PowerShell host-pipe exception additionally requires the PID in the pipe name to match the pipe owner. `conhost.exe` is exempt from the token-privilege audit only at the exact System32/SysWOW64 path with a Microsoft signature. Certificate, Cast, FCM and MitM defenses are unchanged.
+
 ## Red/blue audit remediation (3.7.1)
 
 A source-aware red/blue review found paths where an attacker-controlled signal could steer SYSTEM, or where a local user could reach a secret. Closed in 3.7.1:

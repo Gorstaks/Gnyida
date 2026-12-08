@@ -30,7 +30,7 @@ Install copies the exe to `%ProgramFiles%\ScriptKiddieShield`, registers an auto
 
 Applied at install and re-applied every 30 seconds (and for every user that logs in). Any drift is repaired and logged.
 
-- Safer (SRP) rules: about 75 script file types and about 40 script hosts and helpers are Disallowed. Windows and Program Files are allowed, except the user-writable folders inside Windows (`Tasks`, `Tracing`, and others). `Windows\Temp` has no Safer folder rule: elevated installers (WiX bundles such as vc_redist and the .NET runtimes) start their UI from there. Script files there are still blocked by type, and the runtime layer still treats `Windows\Temp` as untrusted.
+- Safer (SRP) rules: about 75 script file types and about 40 script hosts and helpers are Disallowed for non-elevated processes (`PolicyScope=1`, "all users except local administrators"), so elevated installers can run the scripts they extract to `%TEMP%`. Safer ranks `*.ext` above a folder rule, so the Windows/Program Files exemption is made of higher-ranked rules: exact paths for Windows' own `.com`/`.msc`/`.scr` files (`chcp.com`, `more.com`, `devmgmt.msc`, ...) and `<Program Files>\*.ext` rules (one to six folders deep) for `.bat`, `.cmd`, `.com`, `.msc` and `.ps1`. The user-writable folders inside Windows (`Tasks`, `Tracing`, and others) stay Disallowed. `Windows\Temp` has no Safer folder rule: elevated installers (WiX bundles such as vc_redist and the .NET runtimes) start their UI from there. Script files there are still blocked by type, and the runtime layer still treats `Windows\Temp` as untrusted.
 - `SYSTEM\CurrentControlSet\Control\Srp\Gp\RuleCount` is kept at 0. Windows only applies the Safer policy when that value is 0.
 - Windows Script Host disabled for machine and user.
 - Double-clicking a script, batch file, `.reg`, `.jar`, `.py`, `.ahk` and similar opens a read-only viewer built into this exe. Nothing runs.
@@ -43,7 +43,7 @@ Applied at install and re-applied every 30 seconds (and for every user that logs
 Polls the process list every 40 ms. Each new process is suspended while it is checked, then resumed or killed. This repeats the static rules and adds behaviour checks:
 
 - Script hosts (`wscript`, `cscript`, `mshta`, `wmic`, `cmstp`, ...) never run.
-- An interpreter (`cmd`, `powershell`, `python`, `perl`, `node`, `java`, AutoHotkey, `regsvr32`, `rundll32`, `msbuild`, ...) is killed if its command line names a script file outside Windows and Program Files. This closes the gap that Safer cannot see: `python x.py`, `cmd /c x.bat`, `powershell -File x.ps1`.
+- An interpreter (`cmd`, `powershell`, `python`, `perl`, `node`, `java`, AutoHotkey, `regsvr32`, `rundll32`, `msbuild`, ...) is killed if its command line names a script file outside Windows and Program Files. Like Safer's `PolicyScope=1`, this rule and the script-host rule skip a process whose token has Administrators enabled (elevated or SYSTEM); every behaviour rule below still applies to it. This closes the gap that Safer cannot see: `python x.py`, `cmd /c x.bat`, `powershell -File x.ps1`.
 - PowerShell: encoded commands, version-2 downgrade, hidden window with download or in-memory primitives.
 - Office, PDF readers, browsers, mail clients and archivers spawning shells or interpreters.
 - certutil, bitsadmin, regsvr32, rundll32, wmic and msiexec used as downloaders or script launchers.

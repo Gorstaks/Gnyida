@@ -319,7 +319,7 @@ namespace Gnyida.Core
 
 
         private static readonly Regex PowerShellHostPipe = new(
-            @"^PSHost\.\d{15,20}\.(\d+)\.DefaultAppDomain\.(powershell|pwsh)$",
+            @"^PSHost\.\d{15,20}\.(\d+)\.DefaultAppDomain\.(powershell|pwsh|Gnyida\.PolicyHost)$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
         /// <summary>
@@ -345,6 +345,10 @@ namespace Gnyida.Core
             if (file.Equals("pwsh.exe", StringComparison.OrdinalIgnoreCase))
                 return UnderRoot(image, Path.Combine(pf, "PowerShell"))
                     || (!string.IsNullOrEmpty(pfx86) && UnderRoot(image, Path.Combine(pfx86, "PowerShell")));
+            // Gnyida's firewall host runs a PowerShell runspace; only the installed binary qualifies.
+            if (file.Equals("Gnyida.PolicyHost.exe", StringComparison.OrdinalIgnoreCase))
+                return m.Groups[2].Value.Equals("Gnyida.PolicyHost", StringComparison.OrdinalIgnoreCase)
+                    && SelfPathGuard.IsGnyidaSelfBinary(image);
             return false;
         }
         private static bool PathEquals(string a, string b)

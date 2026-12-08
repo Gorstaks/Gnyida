@@ -564,6 +564,20 @@ namespace Gnyida.Core
             "taskhostw", "dllhost", "sihost", "fontdrvhost"
         };
 
+        /// <summary>
+        /// The console host of an elevated shell inherits its SeDebugPrivilege (104 reports in 3 hours on the
+        /// 4.0.6 test machine). Exempt only the genuine Windows conhost: exact System32/SysWOW64 path plus a
+        /// valid Microsoft signature. A RAT named conhost.exe anywhere else is still reported.
+        /// </summary>
+        private static bool IsGenuineConsoleHost(string? imagePath)
+        {
+            if (string.IsNullOrEmpty(imagePath)) return false;
+            string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+            bool exact = string.Equals(imagePath, Path.Combine(win, "System32", "conhost.exe"), StringComparison.OrdinalIgnoreCase)
+                      || string.Equals(imagePath, Path.Combine(win, "SysWOW64", "conhost.exe"), StringComparison.OrdinalIgnoreCase);
+            return exact && WindowsServicingTrust.IsMicrosoftSigned(imagePath);
+        }
+
         public TokenPrivilegeAuditMonitor(DetectionEngine detectionEngine, ILogger<TokenPrivilegeAuditMonitor> logger)
         {
             _detectionEngine = detectionEngine;
@@ -601,6 +615,10 @@ namespace Gnyida.Core
                 {
                     if (_alertedPids.Contains(proc.Id)) continue;
                     if (SafePrivilegedProcesses.Contains(proc.ProcessName)) continue;
+                    // Gnyida's own binaries, by install path (a same-named copy elsewhere is still reported).
+                    string? auditImage = SecurityValidation.GetProcessImagePath(proc.Id);
+                    if (SelfPathGuard.IsGnyidaSelfBinary(auditImage)) continue;
+                    if (proc.ProcessName.Equals("conhost", StringComparison.OrdinalIgnoreCase) && IsGenuineConsoleHost(auditImage)) continue;
 
                     var hProcess = NativeResolver.OpenProcess(0x0400 /* PROCESS_QUERY_INFORMATION */, false, proc.Id);
                     if (hProcess == IntPtr.Zero)

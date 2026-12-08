@@ -186,6 +186,8 @@ namespace Gnyida.Core
                 new SelfNetworkIsolation(new WindowsSelfNetworkFirewall(), AppDomain.CurrentDomain.BaseDirectory).Remove();
                 TryDeleteAgentRunKey();
                 TryDeleteSafeBootKeys();
+                try { ExploitProtectionHardener.Revert(); }
+                catch (Exception ex) { BestEffort.Debug(ex, "InstallBootstrap.RunUninstallCleanup() exploit protection"); }
                 return 0;
             }
             catch

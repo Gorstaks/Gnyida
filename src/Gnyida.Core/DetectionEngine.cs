@@ -300,6 +300,43 @@ namespace Gnyida.Core
             Interlocked.Exchange(ref _lastProcessedUtcTicks, DateTime.UtcNow.Ticks);
         }
 
+        // path|lastWriteUtc|length -> Microsoft OS image. A replaced or modified file gets a new key.
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> MicrosoftOsImageCache =
+            new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// True for an image inside an OS-protected part of the Windows folder that carries a valid Microsoft
+        /// signature (embedded or catalog). User-writable folders inside Windows (Temp, Tasks, Tracing, spool
+        /// color, ...) never qualify, and a Microsoft binary copied anywhere else is not covered.
+        /// </summary>
+        internal static bool IsMicrosoftOsImage(string? imagePath)
+        {
+            if (string.IsNullOrWhiteSpace(imagePath)) return false;
+            string full;
+            try { full = Path.GetFullPath(imagePath); } catch { return false; }
+            string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows).TrimEnd('\\') + "\\";
+            if (!full.StartsWith(win, StringComparison.OrdinalIgnoreCase)) return false;
+            string rel = full.Substring(win.Length);
+            foreach (var writable in new[] { @"Temp\", @"Tasks\", @"Tracing\", @"PLA\", @"Debug\", @"Registration\CRMLog\",
+                                             @"System32\Tasks\", @"SysWOW64\Tasks\", @"System32\spool\drivers\color\",
+                                             @"System32\Com\dmp\", @"System32\FxsTmp\", @"ServiceProfiles\" })
+                if (rel.StartsWith(writable, StringComparison.OrdinalIgnoreCase)) return false;
+
+            string key;
+            try
+            {
+                var fi = new FileInfo(full);
+                if (!fi.Exists) return false;
+                key = full + "|" + fi.LastWriteTimeUtc.Ticks + "|" + fi.Length;
+            }
+            catch { return false; }
+            if (MicrosoftOsImageCache.TryGetValue(key, out var cached)) return cached;
+            bool result = WindowsServicingTrust.IsMicrosoftSigned(full);
+            if (MicrosoftOsImageCache.Count > 4096) MicrosoftOsImageCache.Clear();
+            MicrosoftOsImageCache[key] = result;
+            return result;
+        }
+
         private async Task ProcessContextAsync(FusedTelemetryContext context, CancellationToken ct)
         {
             try
@@ -429,6 +466,16 @@ namespace Gnyida.Core
                                                     }
                                                 };
                                                 await ProcessDetectionAsync(reputationEvent);
+                                            }
+                                            else if (repoResult.Verdict == FileVerdict.Suspicious &&
+                                                     !isIoC && IsMicrosoftOsImage(imagePath))
+                                            {
+                                                // 4.0.7: Windows' own binaries are catalog-signed, not embedded-signed, so the
+                                                // reputation engine saw "unsigned + unknown" and scored conhost, ctfmon, svchost,
+                                                // explorer and msiexec Suspicious on every start (615 reports in 3 hours, 518 of
+                                                // them conhost). A Microsoft catalog/embedded signature on an image inside an
+                                                // OS-protected Windows folder is a positive identity, so the Tier2 noise is dropped.
+                                                // HighRisk/Malicious verdicts and IoC hits are still reported.
                                             }
                                             else if (repoResult.Verdict == FileVerdict.Suspicious)
                                             {

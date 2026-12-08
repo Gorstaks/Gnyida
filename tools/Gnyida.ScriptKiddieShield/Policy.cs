@@ -80,6 +80,42 @@ namespace ScriptKiddieShield
             @"Registration\CRMLog", @"System32\Com\dmp", @"System32\FxsTmp", @"SysWOW64\Tasks"
         };
 
+        // Safer path-rule precedence puts "*.ext" ABOVE a folder rule ("C:\Program Files\"), so the folder
+        // allow rules alone never exempted a script type: Windows' own chcp.com/more.com and Git's
+        // Program Files\Git\post-install.bat were refused. Allow rules of the more specific forms
+        // "folder\*.ext" and "folder\file.ext" outrank "*.ext".
+
+        // Registry macros, not environment variables: a parent process controls its child's environment,
+        // so "%ProgramFiles%" could be pointed at a user folder. ProgramW6432Dir is the 64-bit Program Files
+        // in both registry views (a 32-bit caller reads ProgramFilesDir as the x86 folder).
+        public static readonly string[] TrustedProgramRoots = {
+            @"%HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\ProgramFilesDir%",
+            @"%HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\ProgramFilesDir (x86)%",
+            @"%HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\ProgramW6432Dir%"
+        };
+
+        // Script types that programs installed under Program Files start through Windows (cmd, ShellExecute,
+        // CreateProcess, PowerShell): npm.cmd, code.cmd, post-install .bat files, vendor .msc consoles.
+        public static readonly string[] ProgramFilesScriptExts = { "bat", "cmd", "com", "msc", "ps1" };
+
+        // "root\*.ext" up to "root\*\*\*\*\*\*.ext". If Safer's "*" also matches "\", depth 1 covers all and the
+        // rest are redundant; if it does not, these reach six folders deep. Program Files is writable only by
+        // administrators, so a broader match cannot admit a user-planted file.
+        public const int ProgramFilesDepth = 6;
+
+        private const string SystemRootMacro = @"%HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRoot%";
+
+        // Exact Windows files of a Disallowed type. Exact paths only: a "System32\*.com" wildcard could also
+        // match the user-writable System32\Tasks or spool\drivers\color folders.
+        public static readonly string[] WindowsFiles = {
+            "chcp.com", "format.com", "mode.com", "more.com", "tree.com", "diskcomp.com", "diskcopy.com",
+            "azman.msc", "certlm.msc", "certmgr.msc", "comexp.msc", "compmgmt.msc", "devmgmt.msc", "diskmgmt.msc",
+            "eventvwr.msc", "fsmgmt.msc", "gpedit.msc", "gpme.msc", "gptedit.msc", "lusrmgr.msc", "napclcfg.msc",
+            "perfmon.msc", "printmanagement.msc", "rsop.msc", "secpol.msc", "services.msc", "taskschd.msc",
+            "tpm.msc", "wf.msc", "wmimgmt.msc", "DevModeRunAsUserConfig.msc",
+            "scrnsave.scr", "ssText3d.scr", "Mystify.scr", "Ribbons.scr", "Bubbles.scr", "PhotoScreensaver.scr"
+        };
+
         // Progids whose double-click action becomes "view in the shield's read-only viewer".
         public static readonly string[] ViewerProgIds = {
             "JSFile", "JSEFile", "VBSFile", "VBEFile", "WSFFile", "WSHFile", "htafile", "scriptletfile",
@@ -151,7 +187,10 @@ namespace ScriptKiddieShield
             foreach (string t in ExtraExecTypes) if (!types.Contains(t)) types.Add(t);
             Dw(l, M, Safer, "DefaultLevel", 0x00040000);
             Dw(l, M, Safer, "TransparentEnabled", 2);
-            Dw(l, M, Safer, "PolicyScope", 0);
+            // 1 = "All users except local administrators". Elevated installers (UAC-approved, and SYSTEM such
+            // as msiexec custom actions) run the scripts they extract to %TEMP%; unelevated scripts are refused
+            // before they start. An elevated process can rewrite this policy anyway, so little is lost.
+            Dw(l, M, Safer, "PolicyScope", 1);
             Set(l, M, Safer, "ExecutableTypes", RegistryValueKind.MultiString, types.ToArray());
             Dw(l, M, Safer, "AuthenticodeEnabled", 1);
             Key(l, Safer + @"\0");
@@ -192,21 +231,37 @@ namespace ScriptKiddieShield
             foreach (string w in WritableWinDirs) deny(@"%SystemRoot%\" + w, "User-writable folder inside Windows: " + w);
             Prune(l, Safer + @"\0\Paths", disallowed.ToArray());
 
-            string[] allow = {
-                @"%HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRoot%",
-                @"%HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\ProgramFilesDir%",
-                @"%HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\ProgramFilesDir (x86)%"
-            };
-            string[] allowGuids = { "{191cd7fa-f240-4a17-8986-94d480a6c8ca}", "{d2c34ab2-529a-46b2-b293-fc853fce72ea}", "{3a1f6c0e-5b7d-4d3e-9a41-6f2b8c1d7e55}" };
-            for (int i = 0; i < allow.Length; i++)
+            List<string> allowGuids = new List<string>();
+            Action<string, string, string> allowRule = delegate (string guid, string item, string desc)
             {
-                string p = Safer + @"\262144\Paths\" + allowGuids[i];
+                allowGuids.Add(guid);
+                string p = Safer + @"\262144\Paths\" + guid;
                 Set(l, M, p, "LastModified", RegistryValueKind.QWord, stamp);
-                Sz(l, M, p, "Description", "");
+                Sz(l, M, p, "Description", desc);
                 Dw(l, M, p, "SaferFlags", 0);
-                Set(l, M, p, "ItemData", RegistryValueKind.ExpandString, allow[i]);
-            }
-            Prune(l, Safer + @"\262144\Paths", allowGuids);
+                Set(l, M, p, "ItemData", RegistryValueKind.ExpandString, item);
+            };
+            // Folder rules (exe/dll and every type without a "*.ext" rule).
+            allowRule("{191cd7fa-f240-4a17-8986-94d480a6c8ca}", SystemRootMacro, "");
+            allowRule("{d2c34ab2-529a-46b2-b293-fc853fce72ea}", TrustedProgramRoots[0], "");
+            allowRule("{3a1f6c0e-5b7d-4d3e-9a41-6f2b8c1d7e55}", TrustedProgramRoots[1], "");
+            int a = 1;
+            Func<string> nextAllow = delegate { return "{00000000-0000-0000-0001-" + (a++).ToString("D12") + "}"; };
+            allowRule(nextAllow(), TrustedProgramRoots[2], "");
+            foreach (string root in TrustedProgramRoots)
+                foreach (string ext in ProgramFilesScriptExts)
+                {
+                    string mid = "";
+                    for (int d = 0; d < ProgramFilesDepth; d++)
+                    {
+                        allowRule(nextAllow(), root + mid + @"\*." + ext, "Program Files ." + ext + " (outranks *." + ext + ")");
+                        mid += @"\*";
+                    }
+                }
+            foreach (string dir in new string[] { "System32", "SysWOW64" })
+                foreach (string f in WindowsFiles)
+                    allowRule(nextAllow(), SystemRootMacro + @"\" + dir + @"\" + f, "Windows file (outranks *" + Path.GetExtension(f) + ")");
+            Prune(l, Safer + @"\262144\Paths", allowGuids.ToArray());
             Dw(l, M, @"SYSTEM\CurrentControlSet\Control\Srp\Gp", "RuleCount", 0);
 
             // ---- Windows Script Host
@@ -449,7 +504,8 @@ namespace ScriptKiddieShield
             StringBuilder sb = new StringBuilder();
             sb.Append("Windows Registry Editor Version 5.00\r\n\r\n");
             sb.Append("; Generated by ScriptKiddieShield (export-reg). The service applies the same settings itself.\r\n");
-            sb.Append("; Safer rules block every script type and script host; double-click opens the read-only viewer.\r\n\r\n");
+            sb.Append("; Safer rules block every script type and script host for non-elevated processes, before they start;\r\n");
+            sb.Append("; elevated installers are exempt (PolicyScope=1). Double-click opens the read-only viewer.\r\n\r\n");
             string lastKey = null;
             foreach (RegOp op in Build(viewerExe))
             {
@@ -457,6 +513,16 @@ namespace ScriptKiddieShield
                 string root = op.Hive == Hive.Machine ? "HKEY_LOCAL_MACHINE" : "HKEY_CURRENT_USER";
                 string full = root + "\\" + op.Path;
                 if (op.Op == OpKind.DeleteKey) { sb.Append("[-" + full + "]\r\n\r\n"); lastKey = null; continue; }
+                // The service prunes rules it does not own; a .reg import cannot, so it deletes and recreates the
+                // rule folders. Otherwise rules from an older policy (the Windows\Temp folder rule, the *.inf
+                // rule) would survive the import.
+                if (op.Op == OpKind.CreateKey && op.Path.StartsWith(Safer + @"\", StringComparison.Ordinal) &&
+                    op.Path.EndsWith(@"\Paths", StringComparison.Ordinal))
+                {
+                    if (lastKey != null) sb.Append("\r\n");
+                    sb.Append("[-" + full + "]\r\n\r\n");
+                    lastKey = null;
+                }
                 if (full != lastKey) { if (lastKey != null) sb.Append("\r\n"); sb.Append("[" + full + "]\r\n"); lastKey = full; }
                 if (op.Op == OpKind.CreateKey) continue;
                 string name = op.Name.Length == 0 ? "@" : "\"" + Esc(op.Name) + "\"";

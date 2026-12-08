@@ -84,6 +84,11 @@ namespace ScriptKiddieShield
         public static extern int NtQueryInformationProcess(IntPtr h, int cls, ref PROCESS_BASIC_INFORMATION info, int len, out int ret);
         [DllImport("ntdll.dll")]
         public static extern int NtQueryInformationProcess(IntPtr h, int cls, out IntPtr info, int len, out int ret);
+        public const uint TOKEN_DUPLICATE = 0x0002;
+        public const uint TOKEN_QUERY = 0x0008;
+        [DllImport("advapi32.dll", SetLastError = true)]
+        public static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+
         [DllImport("ntdll.dll")]
         public static extern int NtSuspendProcess(IntPtr h);
         [DllImport("ntdll.dll")]

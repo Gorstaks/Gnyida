@@ -347,6 +347,9 @@ Organized by MonitorGroup. Each group has staggered startup, independent failure
 | `AcousticThreatMonitor` | Detects harmful audio frequencies via WASAPI loopback + Goertzel algorithm | continuous |
 | `WfpIntegrityMonitor` | Scans WFP filters for BLOCK rules targeting Gnyida/EDR processes | 30s |
 | `DriverLoadMonitor` | BYOVD via Event 7045 (PID when > 4), registry, **interactive user** .sys drops (not SYSTEM profile); cert-tracing | 15s |
+| `MinifilterMonitor` (4.0.7) | File-system minifilter inventory (Instances/Altitude registration + Filter Manager `FilterFindFirst`): altitude collision, edited inbox altitude, loaded-without-registration, deleted image, unsigned / user-folder image, new filter. Tier2 LogOnly; never unloads a filter | 60s |
+| `FeodoC2Monitor` (4.0.7) | NanoAV 0.0.4 import: bounded HTTPS Feodo Tracker botnet C2 list (6h refresh, 48h cache); established TCP to a listed IP = Tier2 LogOnly. No firewalling | 30s |
+| `ExploitProtectionHardener` (4.0.7) | IFEO `MitigationOptions` image-load policies (no remote, no low-label DLLs) for document/archive/media apps and script hosts; merges only unset fields, journaled, reverted at uninstall | startup + 6h |
 | `GpuProcessMonitor` | GPU helper sandbox-escape (child/net/post-ex DLL) + trojanized GPU .sys names | periodic |
 | `KernelModuleAuditMonitor` | **v2.2.0 registered.** NtQuerySystemInformation module list; logs pre-existing RTCore64/WinRing0 | 30s |
 | `LegacyHiveMonitor` | **v2.2.3.** HKU hive loaded for a user who is not logged on (CVE-2026-62832); custom HKU names | 20s |

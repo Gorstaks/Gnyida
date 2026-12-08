@@ -17,6 +17,10 @@ namespace Gnyida.Core
         {
             "Gnyida.Service.exe",
             "Gnyida.Agent.exe",
+            // 4.0.7: the firewall host (4.0.4) and AutoRotate run from the same install folder. Without them
+            // Gnyida reported its own PolicyHost (SeDebug token, PowerShell host pipe) about 270 times in 3 hours.
+            "Gnyida.PolicyHost.exe",
+            "GnyidaAutoRotate.exe",
             "NanoAV.exe",
             "NanoAV.dll",
             "Gnyida.Core.dll",

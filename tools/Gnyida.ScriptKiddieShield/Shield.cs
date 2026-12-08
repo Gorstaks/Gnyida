@@ -160,7 +160,7 @@ namespace ScriptKiddieShield
 
                 string exe = ProcInfo.ImagePath(h) ?? r.Name;
                 string cmd = full ? ProcInfo.CommandLine(h) : null;
-                string reason = Rules.Evaluate(exe, cmd, parentName);
+                string reason = Rules.Evaluate(exe, cmd, parentName, ProcInfo.RunsAsAdministrator(h));
                 if (reason == null) return;
                 if (IsAllowed(cmd)) return;
 

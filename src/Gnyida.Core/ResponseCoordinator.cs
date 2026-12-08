@@ -35,8 +35,12 @@ namespace Gnyida.Core
         // Per-PID response locks (prevents concurrent responses on same process)
         private readonly ConcurrentDictionary<int, SemaphoreSlim> _pidLocks = new();
 
-        // Response history: PID -> last response timestamp (deduplication window)
+        // Response history: PID -> last verified response (deduplication window). Each record carries the
+        // target's creation time, so a reused PID (a different process) is never suppressed as a duplicate.
         private readonly ConcurrentDictionary<int, ResponseRecord> _responseHistory = new();
+
+        // OS process creation time (FILETIME UTC) for a PID, 0 when it cannot be read or the PID is gone.
+        private readonly Func<int, long> _processCreationTime;
 
         // Chain trace holds: PIDs currently being traced (defer kill until trace completes)
         private readonly ConcurrentDictionary<int, DateTimeOffset> _chainTraceHolds = new();
@@ -67,8 +71,10 @@ namespace Gnyida.Core
             IncidentManager incidentManager,
             ContextBus contextBus,
             JsonlEventLogger eventLogger,
-            ILogger<ResponseCoordinator> logger)
+            ILogger<ResponseCoordinator> logger,
+            Func<int, long>? processCreationTime = null)
         {
+            _processCreationTime = processCreationTime ?? (pid => SecurityValidation.TryGetProcessCreationTime(pid));
             _executeResponse = executeResponse;
             _incidentManager = incidentManager;
             _contextBus = contextBus;
@@ -144,6 +150,9 @@ namespace Gnyida.Core
                     return result;
                 }
 
+                // Identity of the target before acting: after a verified kill it can no longer be read.
+                long targetCreation = !recordedOutcome && pid > 0 ? _processCreationTime(pid) : 0;
+
                 // A returned task is not an action receipt. Only verified requested effects
                 // qualify for incident completion or the successful-response deduplication cache.
                 var execution = await _executeResponse(detection).ConfigureAwait(false);
@@ -172,6 +181,7 @@ namespace Gnyida.Core
                         _responseHistory[pid] = new ResponseRecord
                         {
                             Timestamp = result.ExecutedAt.Value,
+                            ProcessCreationTime = targetCreation,
                             Action = requestedAction,
                             RuleName = detection.RuleName
                         };
@@ -259,12 +269,28 @@ namespace Gnyida.Core
                 // Different action kinds are not interchangeable, regardless of enum ordering.
                 if (DateTimeOffset.UtcNow - record.Timestamp < DeduplicationWindow)
                 {
-                    // Only the exact requested action with a verified receipt can be suppressed.
-                    if (requestedAction == record.Action)
+                    // Only the exact requested action with a verified receipt can be suppressed,
+                    // and only for the same process: Windows reuses PIDs, so a new process with the
+                    // old PID must get its own response.
+                    if (requestedAction == record.Action && !IsDifferentProcess(pid, record))
                         return true;
                 }
             }
             return false;
+        }
+
+        /// <summary>
+        /// True when the PID now names a different process than the one the record describes. A PID with
+        /// no readable process is not "different": there is nothing new to respond to, and an unreadable
+        /// identity must not turn a suppressed duplicate into a second action.
+        /// </summary>
+        private bool IsDifferentProcess(int pid, ResponseRecord record)
+        {
+            long current = _processCreationTime(pid);
+            if (current <= 0) return false;
+            if (record.ProcessCreationTime > 0) return current != record.ProcessCreationTime;
+            // Target identity was not captured: a process created after the response cannot be its target.
+            return current > record.Timestamp.UtcDateTime.ToFileTimeUtc();
         }
 
         // 
@@ -353,6 +379,8 @@ namespace Gnyida.Core
     internal sealed class ResponseRecord
     {
         public DateTimeOffset Timestamp { get; set; }
+        /// <summary>Creation time (FILETIME UTC) of the process that was responded to; 0 if unknown.</summary>
+        public long ProcessCreationTime { get; set; }
         public ResponseAction Action { get; set; }
         public string RuleName { get; set; } = string.Empty;
     }

@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <!-- Runs Gnyida's fixed, embedded firewall policy script in a FullLanguage PowerShell runspace.
        Launched only by WindowsFirewallPolicyBridge. It exists so firewall management keeps working
        when machine-wide Constrained Language Mode (__PSLockdownPolicy, e.g. Script Kiddie Shield)
@@ -14,7 +14,7 @@
     <!-- NetSecurity must load in the native (64-bit) PowerShell engine on 64-bit Windows. -->
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
-    <Version>4.0.5</Version>
+    <Version>4.0.7</Version>
   </PropertyGroup>
   <ItemGroup>
     <!-- Windows PowerShell 5.1 engine from the GAC (part of every supported Windows 10/11). Reference only. -->

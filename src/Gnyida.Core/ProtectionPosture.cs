@@ -56,6 +56,35 @@ namespace Gnyida.Core
             return check;
         }
 
+        internal const string DriverBlocklistName = "Vulnerable driver blocklist enforcement";
+
+        /// <summary>
+        /// Windows enforces the Microsoft vulnerable driver blocklist when Memory Integrity, Smart App Control or
+        /// S mode is active (KB5020779); the CI\Config registry value alone does not prove enforcement. S mode is
+        /// not read here, so "not enforced" is reported as NeedsReview, not as a confirmed gap.
+        /// </summary>
+        internal static HardeningAuditCheck DriverBlocklist(uint? configured, string? memoryIntegrityState, uint? smartAppControlState)
+        {
+            bool hvci = memoryIntegrityState == "ObservedActive";
+            bool sac = smartAppControlState == 1;
+            var check = new HardeningAuditCheck
+            {
+                Name = DriverBlocklistName,
+                Observed = "VulnerableDriverBlocklistEnable=" + (configured?.ToString() ?? "absent") +
+                           "; MemoryIntegrity=" + (memoryIntegrityState ?? "unknown") +
+                           "; SmartAppControl=" + (smartAppControlState?.ToString() ?? "absent"),
+            };
+            if (configured == 0)
+            { check.State = "NeedsReview"; check.Detail = "The blocklist is turned off in CI\\Config. Known-vulnerable drivers (BYOVD) can load."; }
+            else if (hvci || sac)
+            { check.State = "ObservedActive"; check.Detail = "Enforced by " + (hvci ? "Memory Integrity" : "Smart App Control") + ". The list covers known drivers only, not new ones."; }
+            else if (memoryIntegrityState == null || memoryIntegrityState == "Unknown")
+            { check.State = "Unknown"; check.Detail = "Memory Integrity runtime state is unknown, so blocklist enforcement cannot be established. Gnyida's DriverLoadMonitor still reports known-vulnerable drivers after they load."; }
+            else
+            { check.State = "NeedsReview"; check.Detail = "Configured, but neither Memory Integrity nor Smart App Control is running, so Windows may not enforce it (S mode not checked). Gnyida's DriverLoadMonitor reports known-vulnerable drivers after they load; it cannot block the load."; }
+            return check;
+        }
+
         internal static HardeningAuditCheck Lsass(uint? level) => new()
         {
             Name = LsassProtection,

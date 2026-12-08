@@ -70,6 +70,24 @@ namespace ScriptKiddieShield
             return null;
         }
 
+        /// <summary>
+        /// True when the process token has the Administrators group enabled (an elevated, UAC-approved process
+        /// or SYSTEM). The same test Safer uses for PolicyScope=1. A filtered (unelevated) admin token has the
+        /// group as deny-only and returns false. Any failure returns false, so the rules still apply.
+        /// </summary>
+        public static bool RunsAsAdministrator(IntPtr h)
+        {
+            IntPtr tok;
+            if (!Native.OpenProcessToken(h, Native.TOKEN_QUERY | Native.TOKEN_DUPLICATE, out tok)) return false;
+            try
+            {
+                using (System.Security.Principal.WindowsIdentity id = new System.Security.Principal.WindowsIdentity(tok))
+                    return new System.Security.Principal.WindowsPrincipal(id).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+            }
+            catch { return false; }
+            finally { Native.CloseHandle(tok); }
+        }
+
         public static IntPtr Open(int pid, bool full)
         {
             uint rights = full

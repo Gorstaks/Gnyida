@@ -28,8 +28,14 @@ namespace Gnyida.Core
             var results = new List<HardeningAuditCheck>();
             ReadRuntimeProvider(results, @"root\Microsoft\Windows\Defender", "MSFT_MpComputerStatus",
                 new[] { "AMServiceEnabled", "AntivirusEnabled", "RealTimeProtectionEnabled" }, ct);
-            results.AddRange(ReadDeviceGuardChecks(ct));
+            var deviceGuard = ReadDeviceGuardChecks(ct);
+            results.AddRange(deviceGuard);
             results.Add(ReadLsassProtection(ct));
+            var hvci = deviceGuard.FirstOrDefault(c => c.Name == ProtectionPosture.MemoryIntegrity);
+            results.Add(ProtectionPosture.DriverBlocklist(
+                ReadDword(@"SYSTEM\CurrentControlSet\Control\CI\Config", "VulnerableDriverBlocklistEnable"),
+                hvci?.State,
+                ReadDword(@"SYSTEM\CurrentControlSet\Control\CI\Policy", "VerifiedAndReputablePolicyState")));
             return results;
         }
 
@@ -61,6 +67,16 @@ namespace Gnyida.Core
                     (failure.ErrorCode == ManagementStatus.InvalidClass || failure.ErrorCode == ManagementStatus.InvalidNamespace);
                 return DeviceGuardUnavailable("Runtime provider unavailable: " + ex.GetType().Name, unsupported);
             }
+        }
+
+        private static uint? ReadDword(string path, string name)
+        {
+            try
+            {
+                using var key = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64).OpenSubKey(path);
+                return key?.GetValue(name) is int v ? unchecked((uint)v) : null;
+            }
+            catch (Exception ex) { BestEffort.Debug(ex, "WindowsSecurityAuditSource.ReadDword()"); return null; }
         }
 
         private static IReadOnlyList<HardeningAuditCheck> DeviceGuardUnavailable(string reason, bool unsupported)
