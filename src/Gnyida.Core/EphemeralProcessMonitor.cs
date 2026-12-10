@@ -510,7 +510,7 @@ namespace Gnyida.Core
         {
             try
             {
-                using var stream = File.OpenRead(filePath);
+                using var stream = SharedFileRead.OpenRead(filePath);
                 var hash = System.Security.Cryptography.Sha256Net48.HashData(stream);
                 return ConvertHex.ToHexString(hash).ToLowerInvariant();
             }
@@ -523,7 +523,7 @@ namespace Gnyida.Core
         {
             try
             {
-                using var stream = File.OpenRead(filePath);
+                using var stream = SharedFileRead.OpenRead(filePath);
                 using var sha1 = System.Security.Cryptography.SHA1.Create();
                 var hash = sha1.ComputeHash(stream);
                 return ConvertHex.ToHexString(hash).ToLowerInvariant();

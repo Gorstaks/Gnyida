@@ -439,7 +439,7 @@ namespace Gnyida.Core
             // Method 2: Simple binary scan for UNC paths in the .lnk file
             try
             {
-                var bytes = File.ReadAllBytes(lnkPath);
+                var bytes = SharedFileRead.ReadAllBytes(lnkPath);
                 if (bytes.Length > 100)
                 {
                     var content = System.Text.Encoding.Unicode.GetString(bytes);

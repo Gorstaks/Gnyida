@@ -217,7 +217,7 @@ namespace Gnyida.Core
             arguments = null;
             try
             {
-                var bytes = File.ReadAllBytes(path);
+                var bytes = SharedFileRead.ReadAllBytes(path);
                 if (bytes.Length < 0x4C) return false;
 
                 // HeaderSize must be 0x4C, CLSID ShellLink
@@ -655,7 +655,7 @@ namespace Gnyida.Core
             try
             {
                 using var sha = SHA256.Create();
-                using var fs = File.OpenRead(path);
+                using var fs = SharedFileRead.OpenRead(path);
                 var bytes = sha.ComputeHash(fs);
                 return BitConverter.ToString(bytes).Replace("-", string.Empty);
             }

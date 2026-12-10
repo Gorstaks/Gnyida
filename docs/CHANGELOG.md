@@ -1,5 +1,8 @@
 ﻿# Changelog
-## [4.0.8] - unreleased
+## [4.0.9] - unreleased
+### Fixed - dashboard stayed English after choosing another language in setup, and installers hit error 32 "file in use"
+- Setup's language dialog chose only the installer's own text; the dashboard still followed the Windows display language, so an English Windows always got an English dashboard. Setup now has a "Dashboard language" page (after the license page) with every supported language plus "Automatic (follow the keyboard layout)", written to `HKLM\SOFTWARE\Gnyida\UiLanguage` (a per-user `HKCU` value overrides it). `UiText` reads that value; "auto" or no value follows the signed-in user's installed keyboard layouts (active one first), then the Windows display language, exactly as before. The page defaults to a previous install's choice, else the language picked in Setup's own language dialog, else Automatic.
+- `EphemeralProcessMonitor`, the module hasher in `CoreDetectionMonitors`, `PsPortedMonitors` (shortcut and hash reads) and `LnkShortcutMonitor` opened files they don't own (a running process image, a `.lnk`) with `FileShare.Read`, which denies other writers and deleters. An installer (Git, Inno Setup, etc.) still writing or deleting its freshly extracted temp executable at that moment failed with Win32 error 32. New `SharedFileRead` opens with `FileShare.ReadWrite | FileShare.Delete` instead, so inspecting a file never blocks the program that owns it.
 ### Changed - dashboard About page
 - The About page now credits how Gnyida was built: mostly in Kiro IDE with its Auto model, under the supervision of Croatian cybersecurity researcher Goran Štambuk Gorštak, to fight hackers and protect high-profile targets as well as single-user gamers and gaming machines.
 ### Added - localization of setup, the settings window and the tray (machine translation)

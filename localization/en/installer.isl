@@ -23,3 +23,7 @@ UninstallExploitShieldStopFailed=Gnyida ExploitShield couldn't be stopped, so th
 UninstallExploitShieldScheduleFailed=The Gnyida ExploitShield schedule couldn't be removed, so the uninstall was cancelled.
 AutoRotateUninstallBlankFailed=The uninstall was stopped so you don't get locked out. Gnyida couldn't clear this account's password, and removing the password rotator now could leave the account with a password nobody knows.%n%nDetails: %1%n%nFix the problem, then uninstall again.
 AutoRotateUninstallExeMissing=The uninstall was stopped so you don't get locked out. The password rotator is still scheduled, but its program file is missing, so Gnyida can't clear this account's password. Install Gnyida again, then uninstall it.
+DashboardLanguageTitle=Dashboard language
+DashboardLanguageSubtitle=Choose the language of the Gnyida tray menu and settings window.
+DashboardLanguageLabel=Language:
+DashboardLanguageAuto=Automatic (follow the keyboard layout)

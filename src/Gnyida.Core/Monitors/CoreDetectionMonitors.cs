@@ -310,7 +310,7 @@ namespace Gnyida.Core
 
         private static string HashFile(string path)
         {
-            using var fs = File.OpenRead(path);
+            using var fs = SharedFileRead.OpenRead(path);
             var hash = System.Security.Cryptography.Sha256Net48.HashData(fs);
             return ConvertHex.ToHexString(hash);
         }

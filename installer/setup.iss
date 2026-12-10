@@ -1,16 +1,16 @@
-[Setup]
+﻿[Setup]
 AppName=Gnyida
-AppVersion=4.0.8
+AppVersion=4.0.9
 AppPublisher=Gorstak
 AppPublisherURL=https://gorstak.eu
 AppCopyright=Copyright (C) 2026 Gorstak
-VersionInfoVersion=4.0.8.0
+VersionInfoVersion=4.0.9.0
 VersionInfoCompany=Gorstak
 VersionInfoDescription=Gnyida Endpoint Detection and Response Setup
 VersionInfoCopyright=Copyright (C) 2026 Gorstak
 VersionInfoProductName=Gnyida EDR
-VersionInfoProductVersion=4.0.8.0
-VersionInfoOriginalFileName=GnyidaSetup-4.0.8.exe
+VersionInfoProductVersion=4.0.9.0
+VersionInfoOriginalFileName=GnyidaSetup-4.0.9.exe
 SourceDir=.
 DefaultDirName={autopf}\Gnyida
 DefaultGroupName=Gnyida
@@ -20,7 +20,7 @@ UninstallDisplayIcon={app}\Gnyida.ico
 Compression=lzma/max
 SolidCompression=no
 OutputDir=.
-OutputBaseFilename=GnyidaSetup-4.0.8
+OutputBaseFilename=GnyidaSetup-4.0.9
 PrivilegesRequired=admin
 SetupMutex=Global\GnyidaSetupMutex
 UsePreviousAppDir=yes
@@ -77,6 +77,12 @@ Name: "{group}\Gnyida Agent"; Filename: "{app}\Gnyida.Agent.exe"; IconFilename: 
 [Run]
 Filename: "{app}\Gnyida.Service.exe"; Parameters: "--install"; Flags: runhidden waituntilterminated; StatusMsg: "{cm:StatusStarting}"
 Filename: "{sys}\cmd.exe"; Parameters: "/c del /f /q ""{app}\*.old"" 2>nul & exit /b 0"; Flags: runhidden waituntilterminated
+
+[Registry]
+; Language of the tray menu and settings window (read by Gnyida.Agent, UiText). "auto" follows the user's keyboard
+; layout, then the Windows display language. Chosen on the Dashboard language page. Setup is 32-bit, so this lands
+; in the 32-bit registry view, which is the view UiText reads.
+Root: HKLM; Subkey: "SOFTWARE\Gnyida"; ValueType: string; ValueName: "UiLanguage"; ValueData: "{code:GetUiLanguage}"; Flags: uninsdeletevalue uninsdeletekeyifempty
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
@@ -395,6 +401,90 @@ begin
   Result := True;
   if not IsDotNet48OrHigher() then
     Result := OfferDotNet48Download();
+end;
+
+// ---------------------------------------------------------------------------------------------
+// Dashboard language page. Entry 0 is "Automatic": the agent follows the user's keyboard layout at run
+// time (then the Windows display language). Any other entry pins that language. Keep the list in step with
+// localization\languages.iss (generated); a language missing here is still reached through Automatic.
+// ---------------------------------------------------------------------------------------------
+const
+  UiLangCount = 20;
+var
+  UiLangPage: TWizardPage;
+  UiLangCombo: TNewComboBox;
+
+function UiLangCode(Index: Integer): String;
+begin
+  case Index of
+    0: Result := 'en';   1: Result := 'hr';   2: Result := 'sr';   3: Result := 'sl';
+    4: Result := 'de';   5: Result := 'fr';   6: Result := 'es';   7: Result := 'it';
+    8: Result := 'pt-BR'; 9: Result := 'nl';  10: Result := 'pl';  11: Result := 'cs';
+    12: Result := 'sk';  13: Result := 'hu';  14: Result := 'ro';  15: Result := 'ru';
+    16: Result := 'uk';  17: Result := 'tr';  18: Result := 'ja';  19: Result := 'zh-CN';
+  else
+    Result := 'en';
+  end;
+end;
+
+function UiLangName(Index: Integer): String;
+begin
+  case Index of
+    0: Result := 'English';    1: Result := 'Hrvatski';   2: Result := 'Srpski';     3: Result := 'Slovenščina';
+    4: Result := 'Deutsch';    5: Result := 'Français';   6: Result := 'Español';    7: Result := 'Italiano';
+    8: Result := 'Português (Brasil)'; 9: Result := 'Nederlands'; 10: Result := 'Polski'; 11: Result := 'Čeština';
+    12: Result := 'Slovenčina'; 13: Result := 'Magyar';   14: Result := 'Română';    15: Result := 'Русский';
+    16: Result := 'Українська'; 17: Result := 'Türkçe';   18: Result := '日本語';     19: Result := '简体中文';
+  else
+    Result := 'English';
+  end;
+end;
+
+// Combo index of a language code, or 0 (Automatic) when it is "auto" or unknown. Items are offset by one.
+function UiLangComboIndex(const Code: String): Integer;
+var
+  I: Integer;
+begin
+  Result := 0;
+  for I := 0 to UiLangCount - 1 do
+    if CompareText(UiLangCode(I), Code) = 0 then
+    begin
+      Result := I + 1;
+      Exit;
+    end;
+end;
+
+function GetUiLanguage(Param: String): String;
+begin
+  if (UiLangCombo = nil) or (UiLangCombo.ItemIndex <= 0) then
+    Result := 'auto'
+  else
+    Result := UiLangCode(UiLangCombo.ItemIndex - 1);
+end;
+
+procedure InitializeWizard();
+var
+  Previous: String;
+  I: Integer;
+begin
+  UiLangPage := CreateCustomPage(wpLicense, Msg('DashboardLanguageTitle'), Msg('DashboardLanguageSubtitle'));
+  UiLangCombo := TNewComboBox.Create(UiLangPage);
+  UiLangCombo.Parent := UiLangPage.Surface;
+  UiLangCombo.Style := csDropDownList;
+  UiLangCombo.Left := 0;
+  UiLangCombo.Top := ScaleY(8);
+  UiLangCombo.Width := UiLangPage.SurfaceWidth;
+  UiLangCombo.Items.Add(Msg('DashboardLanguageAuto'));
+  for I := 0 to UiLangCount - 1 do
+    UiLangCombo.Items.Add(UiLangName(I));
+
+  // Default: a previous install's choice; else the language picked for Setup itself (so choosing Croatian
+  // in the language dialog gives a Croatian dashboard); else Automatic, which follows the keyboard layout.
+  UiLangCombo.ItemIndex := 0;
+  if RegQueryStringValue(HKLM, 'SOFTWARE\Gnyida', 'UiLanguage', Previous) then
+    UiLangCombo.ItemIndex := UiLangComboIndex(Previous)
+  else if CompareText(ActiveLanguage, 'en') <> 0 then
+    UiLangCombo.ItemIndex := UiLangComboIndex(ActiveLanguage);
 end;
 
 function SysNative(const FileName: String): String;

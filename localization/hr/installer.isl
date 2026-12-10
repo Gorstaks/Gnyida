@@ -27,3 +27,7 @@ UninstallExploitShieldStopFailed=Gnyida ExploitShield nije bilo moguće zaustavi
 UninstallExploitShieldScheduleFailed=Raspored Gnyida ExploitShield nije se mogao ukloniti, pa je deinstalacija otkazana.
 AutoRotateUninstallBlankFailed=Deinstalacija je zaustavljena kako ne biste ostali bez pristupa. Gnyida nije mogao izbrisati zaporku ovog računa, a uklanjanjem rotatora zaporke sada bi račun mogao ostati sa zaporkom koju nitko ne zna.%n%nPojedinosti: %1%n%nRiješite problem, a zatim ponovno deinstalirajte.
 AutoRotateUninstallExeMissing=Deinstalacija je zaustavljena kako ne biste ostali bez pristupa. Rotator zaporki je još uvijek zakazan, ali njegova programska datoteka nedostaje, tako da Gnyida ne može izbrisati zaporku ovog računa. Ponovno instalirajte Gnyida, a zatim ga deinstalirajte.
+DashboardLanguageTitle=Jezik nadzorne ploče
+DashboardLanguageSubtitle=Odaberite jezik Gnyida izbornika u programskoj traci i prozora postavki.
+DashboardLanguageLabel=Jezik:
+DashboardLanguageAuto=Automatski (prema rasporedu tipkovnice)
