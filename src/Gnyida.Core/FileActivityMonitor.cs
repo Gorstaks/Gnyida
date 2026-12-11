@@ -90,9 +90,9 @@ namespace Gnyida.Core
             _logger = logger;
             _signerTrust = signerTrust;
 
-            // Restart Manager holder lookup only; probeOpen=false so no file is opened.
+            // Restart Manager identifies holders by path without opening a data handle.
             if (_ransomwareIoMonitor != null)
-                _ransomwareIoMonitor.Attributor = path => GetProcessUsingFile(path, false);
+                _ransomwareIoMonitor.Attributor = GetProcessUsingFile;
 
             Start();
         }
@@ -278,9 +278,10 @@ namespace Gnyida.Core
             // Opening/stat'ing every user-profile write was a hard-fault firehose.
             bool maybeDir = e.ChangeType == WatcherChangeTypes.Created
                 && string.IsNullOrEmpty(Path.GetExtension(e.FullPath));
+            bool relevantFileType = SecurityFileScope.IsFileEventRelevantByExtension(e.FullPath);
             if (!maybeDir
                 && !DllUnloadEngine.IsSideloadTargetFileName(e.FullPath)
-                && !SecurityFileScope.IsRelevantOrHighRisk(e.FullPath)
+                && !relevantFileType
                 && !IsProtectedOsDirectory(pathLower))
             {
                 return;
@@ -298,7 +299,7 @@ namespace Gnyida.Core
                         var attrs = File.GetAttributes(e.FullPath);
                         if ((attrs & FileAttributes.ReparsePoint) != 0)
                         {
-                            var reparseCreator = GetProcessUsingFile(e.FullPath, _config.EnableProactiveFileInspection);
+                            var reparseCreator = GetProcessUsingFile(e.FullPath);
                             var cloud = August2026CveHeuristics.IsCloudPlaceholderAttributes((int)attrs);
                             var hive = August2026CveHeuristics.IsHiveFilePath(e.FullPath);
                             var knownSync = August2026CveHeuristics.IsKnownCloudSyncClient(reparseCreator.name)
@@ -400,8 +401,8 @@ namespace Gnyida.Core
             // cache pages into this process. Only do it for modules/scripts/OS writes.
             bool needWriter = DllUnloadEngine.IsSideloadTargetFileName(e.FullPath)
                 || IsProtectedOsDirectory(pathLower)
-                || SecurityFileScope.IsRelevantOrHighRisk(e.FullPath);
-            var processInfo = needWriter ? GetProcessUsingFile(e.FullPath, _config.EnableProactiveFileInspection) : (pid: 0, name: "unknown");
+                || relevantFileType;
+            var processInfo = needWriter ? GetProcessUsingFile(e.FullPath) : (pid: 0, name: "unknown");
 
             // System-wide DLL sideload plant: known system DLL names written outside System32
             if ((e.ChangeType == WatcherChangeTypes.Created || e.ChangeType == WatcherChangeTypes.Changed) &&
@@ -484,7 +485,7 @@ namespace Gnyida.Core
             }
 
             if (!DllUnloadEngine.IsSideloadTargetFileName(e.FullPath)
-                && !SecurityFileScope.IsRelevantOrHighRisk(e.FullPath)
+                && !SecurityFileScope.IsFileEventRelevantByExtension(e.FullPath)
                 && !IsProtectedOsDirectory(pathLower))
             {
                 // Out-of-scope files (documents, images, databases) get no per-event process lookup.
@@ -494,7 +495,7 @@ namespace Gnyida.Core
                 return;
             }
 
-            var processInfo = GetProcessUsingFile(e.FullPath, _config.EnableProactiveFileInspection);
+            var processInfo = GetProcessUsingFile(e.FullPath);
 
             // Feed mass-rename counter for ransomware behavioral detection
             _ransomwareIoMonitor?.RecordRename(processInfo.pid, processInfo.name, e.OldFullPath, e.FullPath);
@@ -526,37 +527,14 @@ namespace Gnyida.Core
             }
         }
 
-        // probeOpen=false (default policy): no data handle is opened on the file. Restart Manager
-        // still reports the holder; it queries process IDs through an attribute-only open, which
-        // does not take part in share-mode checks, so it cannot fail another process's open.
-        private (int pid, string name) GetProcessUsingFile(string filePath, bool probeOpen)
+        // Restart Manager identifies holders by path without opening a data handle. Do not probe
+        // the file first: even a short shared read can conflict with a writer that opened it
+        // exclusively, which breaks downloads and self-extracting installers.
+        private (int pid, string name) GetProcessUsingFile(string filePath)
         {
             if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
             {
                 return (0, "unknown");
-            }
-
-            // Retry loop to handle temporary sharing violations (e.g. while process is writing the file)
-            int retries = probeOpen ? 5 : 0;
-            while (retries > 0)
-            {
-                try
-                {
-                    using (var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                    {
-                        break; // Successfully opened, not exclusively locked
-                    }
-                }
-                catch (IOException ex) when ((ex.HResult & 0xFFFF) == 32) // Sharing violation (locked)
-                {
-                    if (WaitOrShutdown(30)) break;
-                    retries--;
-                }
-                catch (Exception ex)
-                {
-                    BestEffort.Debug(ex, "FileActivityMonitor.GetProcessUsingFile(probe)");
-                    break;
-                }
             }
 
             string sessionKey = Guid.NewGuid().ToString();

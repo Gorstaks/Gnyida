@@ -1,4 +1,9 @@
 ﻿# Changelog
+## [4.1.0] - 2026-12-11
+### Fixed - live file events no longer open downloads or installer staging files
+- `FileActivityMonitor` and the Kernel-File event filter now use extension/path metadata only while files are being created, changed or renamed. They no longer call `SecurityFileScope.LooksExecutableByContent` on unknown-extension files in `%TEMP%` and other staging paths, which opened downloader/installer files while their owner could still hold an exclusive write handle and caused sharing violations (Win32 error 32).
+- The file monitor still records in-scope activity and uses Restart Manager for writer attribution; it does not read the file contents on that path. Executable content and reputation are inspected when a process actually runs, and administrators can still run explicit/on-demand scans. No filename or download-source allowlist is added.
+
 ## [4.0.9] - unreleased
 ### Fixed - dashboard stayed English after choosing another language in setup, and installers hit error 32 "file in use"
 - Setup's language dialog chose only the installer's own text; the dashboard still followed the Windows display language, so an English Windows always got an English dashboard. Setup now has a "Dashboard language" page (after the license page) with every supported language plus "Automatic (follow the keyboard layout)", written to `HKLM\SOFTWARE\Gnyida\UiLanguage` (a per-user `HKCU` value overrides it). `UiText` reads that value; "auto" or no value follows the signed-in user's installed keyboard layouts (active one first), then the Windows display language, exactly as before. The page defaults to a previous install's choice, else the language picked in Setup's own language dialog, else Automatic.

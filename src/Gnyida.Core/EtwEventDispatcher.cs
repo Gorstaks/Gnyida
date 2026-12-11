@@ -348,7 +348,7 @@ namespace Gnyida.Core
             // Most file-name traffic is outside the scanner's security scope. Parse
             // and filter before live identity resolution (which may open processes).
             string filePath = TryExtractFilePath(evt);
-            if (string.IsNullOrEmpty(filePath) || !SecurityFileScope.IsEtwFileEventRelevant(filePath)) return;
+            if (string.IsNullOrEmpty(filePath) || !SecurityFileScope.IsFileEventRelevantByExtension(filePath)) return;
 
             // Remember who created a DLL in a Temp folder, so an installer that loads the helper DLLs it
             // extracted itself is not killed as a sideload victim (DllUnloadEngine). No-op for other paths.

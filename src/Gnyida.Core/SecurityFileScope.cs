@@ -26,7 +26,10 @@ namespace Gnyida.Core
 
         public const int MaxEtwPathChars = 520;
 
-        public static bool IsEtwFileEventRelevant(string? path)
+        // Path-only relevance check for live file events. This must remain metadata-only:
+        // opening a newly written file from a watcher callback can collide with an
+        // installer or downloader that is creating it with an exclusive handle.
+        public static bool IsFileEventRelevantByExtension(string? path)
         {
             if (string.IsNullOrWhiteSpace(path)) return false;
             if (path!.Length < 4 || path.Length > MaxEtwPathChars) return false;
@@ -37,6 +40,10 @@ namespace Gnyida.Core
             catch { return false; }
             return ext.Length > 0 && RelevantExtensions.Contains(ext);
         }
+
+        // Kept for the ETW filter and existing callers; this remains a path-only check.
+        public static bool IsEtwFileEventRelevant(string? path)
+            => IsFileEventRelevantByExtension(path);
 
         /// <summary>
         /// High-risk staging directories where a file with an UNKNOWN/novel extension is still
@@ -120,15 +127,14 @@ namespace Gnyida.Core
         }
 
         /// <summary>
-        /// Stronger relevance check for callers that already know the directory context.
-        /// Relevant if: the extension is on the allow-list (fast path, unchanged), OR the file
-        /// sits in a high-risk drop directory AND its content looks executable/script. This
-        /// closes the "unmonitored extension" evasion without touching the hot-path firehose
-        /// filter used on the raw ETW stream.
+        /// Explicit content triage for callers that have chosen to inspect a file. Do not call
+        /// this from a live file-event watcher: it opens the file and can interfere with an
+        /// installer/downloader that owns an exclusive write handle. Live monitoring uses the
+        /// metadata-only extension check and inspects executable content when a process runs.
         /// </summary>
         public static bool IsRelevantOrHighRisk(string? path)
         {
-            if (IsEtwFileEventRelevant(path)) return true;
+            if (IsFileEventRelevantByExtension(path)) return true;
             if (!IsHighRiskDropDirectory(path)) return false;
             return LooksExecutableByContent(path);
         }
