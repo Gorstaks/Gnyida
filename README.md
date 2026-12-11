@@ -84,4 +84,4 @@ DNS configuration repair is available from the dashboard Scan page with administ
 
 - **Dependencies:** Windows, .NET Framework 4.8 build tools, PowerShell, and Inno Setup 6 for the installer. No reputation-service API key is required to build or release. For remote publishing, use GitHub CLI authenticated with repository contents access, or the GitHub Releases page.
 - **Version:** edit `version.txt` only; it is the single source of truth and must remain `MAJOR.MINOR.PATCH`.
-- **Publish manually:** follow the sanctioned release path: `installer\release.ps1`, then `D:\Gorstak\push.ps1 -ProjectFilter gnyida`. The workflow files have been removed, so run validation before publishing; the push helper is responsible for the project release operation. Do not rely on an Actions build or release.
+- **Publish manually:** follow the sanctioned release path: `.\installer\release.ps1`, then `D:\Gorstak\push.ps1 -ProjectFilter gnyida`. The workflow files have been removed, so run validation before publishing; the push helper is responsible for the project release operation. Do not rely on an Actions build or release.
