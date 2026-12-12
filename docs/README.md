@@ -26,6 +26,7 @@ Specific feature and capability documentation:
 | [NANOAV.md](NANOAV.md) | Integrated NanoAV threat intelligence coverage and limitations |
 | [RULE_PACKS.md](RULE_PACKS.md) | Local RSA-signed rule packs (no endpoint downloads) |
 | [ATTACK_COVERAGE_2026.md](ATTACK_COVERAGE_2026.md) | Current MITRE ATT&CK coverage and detection gaps |
+| [WINDOWS_BREACH_BASELINE.md](WINDOWS_BREACH_BASELINE.md) | Windows breach trends mapped to Gnyida's pre-applied protection layers and limits |
 | [CAPABILITY_MATRIX.md](CAPABILITY_MATRIX.md) | Remediation coverage matrix and remaining work |
 
 ## Tools Documentation

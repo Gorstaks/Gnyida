@@ -17,56 +17,49 @@ namespace Gnyida.Tests
         private sealed class Handler : HttpMessageHandler
         {
             internal readonly List<string> Requests = new();
-            internal string Feed = "{\"query_status\":\"ok\",\"data\":[{\"sha256_hash\":\"" + new string('b', 64) + "\"}]}";
             internal string Known = "{}";
             internal HttpStatusCode Status = HttpStatusCode.OK;
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
             {
                 Requests.Add(request.RequestUri!.AbsoluteUri);
-                if (request.RequestUri.AbsoluteUri == OnlineHashReputation.MalwareFeed)
-                {
-                    Assert.Equal(HttpMethod.Post, request.Method);
-                    Assert.Equal("fixture-auth-key", Assert.Single(request.Headers.GetValues("Auth-Key")));
-                    Assert.Equal("query=get_recent&selector=100", request.Content!.ReadAsStringAsync().GetAwaiter().GetResult());
-                }
-                else { Assert.Equal(HttpMethod.Get, request.Method); Assert.Null(request.Content); Assert.False(request.Headers.Contains("Auth-Key")); }
+                Assert.Equal(HttpMethod.Get, request.Method);
+                Assert.Null(request.Content);
+                Assert.False(request.Headers.Contains("Auth-Key"));
                 return Task.FromResult(new HttpResponseMessage(Status) {
-                    Content = new StringContent(request.RequestUri.AbsoluteUri == OnlineHashReputation.MalwareFeed ? Feed : Known) });
+                    Content = new StringContent(Known) });
             }
         }
         [Fact]
-        public async Task ExactMalwareMatchWinsOverKnownFileAndSendsNoFileContents()
+        public async Task CirclKnownFileMatchIsNeutralAndSendsOnlyHashWithoutKey()
         {
-            var handler = new Handler { Known = "{\"SHA-256\":\"" + new string('b', 64) + "\"}" };
+            string hash = new string('b', 64);
+            var handler = new Handler { Known = "{\"SHA-256\":\"" + hash + "\"}" };
             using var client = new HttpClient(handler);
-            using var online = new OnlineHashReputation(client, NullLogger<OnlineHashReputation>.Instance, malwareBazaarApiKey: "fixture-auth-key");
-            Assert.Equal(HashVerdict.Unsafe, await online.QueryAsync(new string('b', 64), CancellationToken.None));
-            Assert.Single(handler.Requests); // Known-file endpoint cannot override malware.
-            Assert.Equal(OnlineHashReputation.MalwareFeed, handler.Requests[0]);
+            using var online = new OnlineHashReputation(client, NullLogger<OnlineHashReputation>.Instance);
+            Assert.Equal(HashVerdict.Known, await online.QueryAsync(hash, CancellationToken.None));
+            Assert.Equal(OnlineHashReputation.CirclLookup + hash, Assert.Single(handler.Requests));
+            Assert.Equal(50, FileReputationEngine.HashContextScore(HashVerdict.Known));
         }
         [Theory]
-        [InlineData("<html>blocked</html>", "{}")]
-        [InlineData("# empty", "{\"SHA-256\":\"bad\"}")]
-        [InlineData("invalid hash", "{\"SHA-256\":12}")]
-        [InlineData("", "not json")]
-        public async Task UnavailableMalformedAndAbsentEvidenceRemainUnknown(string feed, string known)
+        [InlineData("{\"SHA-256\":\"bad\"}")]
+        [InlineData("{\"SHA-256\":12}")]
+        [InlineData("not json")]
+        public async Task MalformedAndAbsentKnownFileEvidenceRemainUnknown(string known)
         {
-            var handler = new Handler { Feed = feed, Known = known };
+            var handler = new Handler { Known = known };
             using var client = new HttpClient(handler);
-            using var online = new OnlineHashReputation(client, NullLogger<OnlineHashReputation>.Instance, malwareBazaarApiKey: "fixture-auth-key");
+            using var online = new OnlineHashReputation(client, NullLogger<OnlineHashReputation>.Instance);
             Assert.Equal(HashVerdict.Unknown, await online.QueryAsync(new string('a', 64), CancellationToken.None));
         }
         [Fact]
-        public async Task ExactKnownFileDoesNotGrantProcessTrustAndFailuresDoNotCreateBadVerdicts()
+        public async Task InvalidHashAndServiceFailureRemainUnknown()
         {
-            string hash = new string('a', 64);
-            var handler = new Handler { Known = "{\"SHA-256\":\"" + hash.ToUpperInvariant() + "\"}" };
+            var handler = new Handler { Status = HttpStatusCode.ServiceUnavailable };
             using var client = new HttpClient(handler);
-            using var online = new OnlineHashReputation(client, NullLogger<OnlineHashReputation>.Instance, malwareBazaarApiKey: "fixture-auth-key");
-            Assert.Equal(HashVerdict.Safe, await online.QueryAsync(hash, CancellationToken.None));
+            using var online = new OnlineHashReputation(client, NullLogger<OnlineHashReputation>.Instance);
             Assert.Equal(HashVerdict.Unknown, await online.QueryAsync("../../payload", CancellationToken.None));
-            handler.Status = HttpStatusCode.ServiceUnavailable;
             Assert.Equal(HashVerdict.Unknown, await online.QueryAsync(new string('c', 64), CancellationToken.None));
+            Assert.Single(handler.Requests);
         }
         [Theory]
         [InlineData("TLS: Root Certificate Requires Review", ResponseAction.RemoveCert)]

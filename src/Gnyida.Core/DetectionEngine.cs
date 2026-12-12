@@ -378,6 +378,8 @@ namespace Gnyida.Core
                                                 InstallerHeuristics.IsDirectXOrRuntimeRedist(pt.ProcessName, imagePath))
                                                 return;
 
+                                            // Process-start inspection runs only after Windows has started the image;
+                                            // file-arrival watchers never open installer/download files.
                                             // v1.3.1: Use multi-signal FileReputationEngine for on-execute verdicts
                                             var repoResult = await _fileReputationEngine.EvaluateFileAsync(imagePath, ct);
 
@@ -392,9 +394,9 @@ namespace Gnyida.Core
                                                     RuleName = "File Reputation: Malicious Binary Executed",
                                                     Evidence = $"Process '{pt.ProcessName}' (PID {pt.ProcessId}) binary scored {repoResult.CompositeScore}/100 " +
                                                                $"(Verdict: {repoResult.Verdict}, SHA256: {hash})",
-                                                    Reasoning = "The executed binary's composite reputation score exceeds the malicious threshold. " +
-                                                                "Score is derived from hash reputation (CIRCL + MalwareBazaar public feed), " +
-                                                                "static PE analysis (entropy, imports, packing), signer trust, and contextual risk.",
+                                                    Reasoning = "The executed binary matched a local indicator or static reputation threshold. " +
+                                                                "This is indicator evidence, not proof of malicious behavior; Gnyida records it for correlation " +
+                                                                "and waits for behavioral evidence before any response.",
                                                     Confidence = 0.95,
                                                     Tier = DetectionTier.Tier2Indicator,
                                                     AuthorizedResponse = ResponseAction.LogOnly,
@@ -414,45 +416,18 @@ namespace Gnyida.Core
                                             }
                                             else if (repoResult.Verdict == FileVerdict.HighRisk)
                                             {
-                                                // v1.6.4: EDR philosophy - "unknown" != "malicious".
-                                                // If the binary looks like a legitimate installer and NO reputation
-                                                // source positively confirmed it as malicious (just "not found" / error),
-                                                // demote to Tier2/LogOnly. Let it run; behavioral monitors will catch
-                                                // actual malicious activity. This prevents killing our own installer
-                                                // and other legitimate unsigned software (Git, Python, etc.).
-                                                // v1.8.1 RT-LOW-2: require name match AND benign install path
-                                                var isInstallerLike = InstallerHeuristics.LooksLikeInstallerName(pt.ProcessName, imagePath)
-                                                    && InstallerHeuristics.IsLikelyInstallerPath(imagePath);
-                                                var hasPositiveMaliciousSignal =
-                                                    repoResult.HashReputation.MalwareBazaarVerdict.Status == VerdictStatus.Malicious ||
-                                                    (repoResult.HashReputation.VirusTotalVerdict.Status == VerdictStatus.Malicious) ||
-                                                    isIoC;
-
-                                                var effectiveTier = DetectionTier.Tier1Behavioral;
-                                                var effectiveResponse = ResponseAction.KillProcess;
-                                                var effectiveConfidence = 0.80;
-
-                                                if (isInstallerLike && !hasPositiveMaliciousSignal)
-                                                {
-                                                    // Installer-like + merely "unknown" = observe only
-                                                    effectiveTier = DetectionTier.Tier2Indicator;
-                                                    effectiveResponse = ResponseAction.LogOnly;
-                                                    effectiveConfidence = 0.45;
-                                                }
-
+                                                // File reputation is an indicator, never a behavior. Keep the process
+                                                // running and let behavior rules authorize any Tier1 response.
                                                 var reputationEvent = new DetectionEvent
                                                 {
                                                     RuleName = "File Reputation: High-Risk Binary Executed",
                                                     Evidence = $"Process '{pt.ProcessName}' (PID {pt.ProcessId}) binary scored {repoResult.CompositeScore}/100 " +
                                                                $"(Verdict: {repoResult.Verdict}, Signed: {repoResult.IsSigned})",
-                                                    Reasoning = isInstallerLike && !hasPositiveMaliciousSignal
-                                                        ? "The binary scored HighRisk but matches installer heuristics and has no positive malicious confirmation. " +
-                                                          "Demoted to Tier2/LogOnly per EDR observe-first principle. Behavioral monitors remain active."
-                                                        : "The binary's reputation score indicates high risk based on multi-signal analysis. " +
-                                                          "Flagged by one or more threat intelligence sources or exhibits suspicious static properties.",
-                                                    Confidence = effectiveConfidence,
-                                                    Tier = effectiveTier,
-                                                    AuthorizedResponse = effectiveResponse,
+                                                    Reasoning = "The binary has high static or reputation risk, which is an indicator rather than observed behavior. " +
+                                                                "Gnyida records it as Tier2/LogOnly and waits for behavioral evidence before any response.",
+                                                    Confidence = 0.65,
+                                                    Tier = DetectionTier.Tier2Indicator,
+                                                    AuthorizedResponse = ResponseAction.LogOnly,
                                                     ProcessName = pt.ProcessName,
                                                     ProcessId = pt.ProcessId,
                                                     SignalType = SignalType.SuspiciousProcess,
@@ -461,8 +436,7 @@ namespace Gnyida.Core
                                                         { "SHA256", hash },
                                                         { "CompositeScore", repoResult.CompositeScore.ToString() },
                                                         { "FileVerdict", repoResult.Verdict.ToString() },
-                                                        { "InstallerHeuristic", isInstallerLike.ToString() },
-                                                        { "Demoted", (isInstallerLike && !hasPositiveMaliciousSignal).ToString() }
+                                                        { "IndicatorOnly", "true" }
                                                     }
                                                 };
                                                 await ProcessDetectionAsync(reputationEvent);

@@ -156,13 +156,10 @@ namespace Gnyida.Core
         /// AGGRESSIVE mode: walks ready drive roots for unsigned loadable modules
         /// (.dll/.winmd/.ocx/.cpl/.ax/.node/.drv/...) and quarantines them with hardened removal
         /// (kill holders + takeown/icacls so locked modules leave disk immediately).
-        /// Default FALSE since 3.7.6: "unsigned" is not proof of malice, and the owner's rule is
-        /// that Gnyida touches nothing until it is proven malicious.
-        /// Still compiled-only: disk JSON does NOT enable it (EncryptedConfigStore has no case for
-        /// this key and all JSON sources are stripped), so a planted file can neither arm NOR
-        /// disarm it. To re-arm, change this initializer and rebuild.
+        /// Retained for old configuration compatibility, but automatic unsigned-module sweeps
+        /// are retired. Unsigned status is not proof of malice; only behavior can authorize action.
         /// </summary>
-        public bool EnableAggressiveUnsignedDllSweep { get; set; } = false;
+        public bool EnableAggressiveUnsignedDllSweep { get => false; set { } }
 
         /// <summary>
         /// Proactive file inspection: open, hash and signature-check files just because they
@@ -171,12 +168,12 @@ namespace Gnyida.Core
         /// DriverLoadMonitor's hashing of .sys files dropped in user folders (3.7.6), and
         /// LnkShortcutMonitor, ScriptExecutionMonitor's script-drop check, PrintSpoolerMonitor's
         /// driver-DLL signature check and the unattended ScheduledScanService (3.7.7).
-        /// Default FALSE since 3.7.6 (no touch until proven malicious). A userland handle on a
-        /// freshly written file makes installers that open it exclusively fail with 0x20 (seen
-        /// with NVIDIA driver staging). Process images that actually run are still inspected.
-        /// Compiled-only like the sweep above: EncryptedConfigStore has no case for this key.
+        /// Legacy compatibility switch. Automatic file-arrival and unattended volume content
+        /// inspection are retired because opening freshly written files can race installers and
+        /// downloaders (Windows sharing error 32). Process images that run and explicit user-started
+        /// scans remain available.
         /// </summary>
-        public bool EnableProactiveFileInspection { get; set; } = false;
+        public bool EnableProactiveFileInspection { get => false; set { } }
 
         /// <summary>
         /// v2.7.6: Operator-defined DOMAIN blocks, enforced by the proven forum.hr-style path -

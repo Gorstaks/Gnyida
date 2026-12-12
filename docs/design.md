@@ -51,7 +51,7 @@ Driver paths expand native SystemRoot/NT prefixes against the actual Windows dir
 
 ## Integrated NanoAV coverage (3.4.5)
 
-Useful file and socket-shell coverage is native Core code in `NanoAvCoverage`/`NanoAvBehaviorRule`, `FileVerdictScanner` and `OnlineHashReputation`. There is no second autonomous response engine. The original source remains archived, while installer migration retires only owned runtime/startup artifacts and preserves recovery data. Exact current known-malware hashes use a separate pinned-file policy, not Tier2 response promotion. See [integration and limits](NANOAV.md).
+Useful socket-shell coverage is native Core code in `NanoAvCoverage`/`NanoAvBehaviorRule`; file reputation runs after process start or on explicit user scans. There is no second autonomous response engine. The original source remains archived, while installer migration retires only owned runtime/startup artifacts and preserves recovery data. Hash context never authorizes a response. See [integration and limits](NANOAV.md).
 
 ## Interrupted DNS recovery (3.2.5)
 
@@ -223,7 +223,6 @@ Organized by MonitorGroup. Each group has staggered startup, independent failure
 |-----------|-----------|----------|
 | `AntiTamperGuard` | Service self-reinstall, anti-suspend timing, binary integrity, encrypted config monitoring | 2s timing / 10s integrity |
 | `IPSecIntegrityGuard` | Self-heals GSecurity IPSec: **attack-only** ports by default; full lockdown if `RestrictivePortHardening` | 30s |
-| `AsrPolicyGuard` | Verifies Defender ASR Block rules (Policy hive); re-applies on drift/tamper | 60s |
 | `AgentWatchdog` | Polls for Agent process; relaunches via CreateProcessAsUser if absent | 10s |
 | `SyscallStubMonitor` | Compares ntdll/amsi function prologues against startup baseline; indirect syscall pattern detection | 30s |
 | `EtwSessionGuard` | Checks UnifiedEtwSession IsActive + events/sec floor; auto-recreates | 3s |
@@ -238,7 +237,7 @@ Organized by MonitorGroup. Each group has staggered startup, independent failure
 | `RansomwareIoMonitor` | Rename bursts checked for a file-damage pattern (many types funnelled into one new extension, or user documents losing their type); a bare burst is Tier2 LogOnly (3.9.5) | continuous |
 | `BeaconingDetector` | Statistical CV analysis of connection intervals per (PID, Remote, Port) | 30s |
 | `BehavioralBaselineService` | Learns normal processes, paths, parent-child, network destinations | continuous |
-| `FileVerdictScanner` | Background local file analysis; external hash verdict stays Unknown. Off by default since 3.7.6 (`EnableProactiveFileInspection=false`, no touch until proven malicious): completes as a startup task with no watchers or walk | background walk (only when enabled) |
+| `FileVerdictScanner` | Automatic file-arrival inspection and unattended volume walks are disabled to prevent installer/download sharing violations. Process-start inspection and explicit user-started scans remain available; CIRCL contributes neutral known-file context only | No automatic content watcher or walk |
 | `ConsultantSignalIngestor` | Tails external consultant signal JSONL under ProgramData; owner-checked. Emits via `SubmitConsultantSignalAsync` (sticky **Tier2 + LogOnly** - never kill/isolate) | continuous |
 | `GhostProcessMonitor` | Detects PIDs with network connections but empty/unresolvable process names | 15s |
 | `EphemeralProcessMonitor` | Catches short-lived processes via Prefetch + Event 4688 polling | 5s |
@@ -897,17 +896,9 @@ AV-safe PowerShell residual ports. **Not** included (high AV heuristic risk): Ke
 
 | Capability | Source | Mechanism |
 |------------|--------|-----------|
-| Defender ASR Block rules (14 GUIDs) | `GEDR_ASR_Rules.ps1` + expanded set | Policy hive `...\ASR\Rules` value `"1"`; excludes prevalence-based unknown-exe rule (installer FP) |
+| Defender ASR | Windows administrator policy | Gnyida neither writes nor relies on Defender ASR configuration; local registry state cannot prove enforcement |
 | Credential residual | `Creds.ps1` | `RunAsPPL=1`, `DisableDomainCreds=1`, `CachedLogonsCount=2`, WDigest off |
 | Browser residual | `Browsers.ps1` | WebRTC localhost IP handling policy (Chrome/Edge/Brave); CRD remote-access host policies off; disable `chrome-remote-desktop-host` / `chromoting` |
-
-### AsrPolicyGuard (Service - Critical)
-
-| Item | Value |
-|------|--------|
-| Interval | 60s (20s initial delay) |
-| Check | `HardeningModule.IsAsrPolicyIntact()` - every required GUID present and Block |
-| Response | Re-apply + Tier1 LogOnly Anti-Tamper detection on drift |
 
 ### RemoteSessionGuard (Service - CredentialProtection)
 
@@ -933,12 +924,12 @@ Applied once at service start (best-effort, non-fatal failures):
    - **3.9.0:** the always-on inbound set also covers services Windows PCs commonly expose once an app or firewall prompt adds an allow rule: web servers (80, 443, 8080, 8443), printing (515, 631, 9100), media streaming (554, 10243), PPTP server (1723), Hyper-V VMConnect (2179), network discovery (3702/udp, 5357, 5358), Connected Devices (5050/udp), Delivery Optimization LAN peers (7680), direct VNC/TeamViewer/AnyDesk (5800, 5901, 5938, 7070), Windows Admin Center (6516) and WinRM compat (47001). These are inbound only; outbound use, replies and loopback are untouched.
 3. Safe Mode registration + inbound RPC dynamic block (lateral movement). **3.9.0:** the RPC dynamic range 49664-49699 is a compiled `PortBlockSpec` range (`Gnyida-PortBlock-6-1-49664-49699`), blocked from every remote address and verified/repaired with the other owned port rules. The v1.4.2 `Gnyida-Block-Remote-RPC-Ephemeral` rule (LocalSubnet only, never repaired) is removed only after the compiled range is verified in place.
 4. **Service disable (v1.8.3):** always Telnet + Remote Registry; RDP/SSH/WinRM/TeamViewer/UPnP only if restrictive
-5. Registry security (LSA, TLS 1.3, SEHOP, Spectre/Meltdown, AlwaysInstallElevated, firewall profiles). Remote WMI/WinRM registry clamps only if restrictive
+5. Registry security (LSA, TLS 1.3, SEHOP, Spectre/Meltdown, AlwaysInstallElevated, SMB signing, LLMNR off, firewall profiles). SMB and DNS-client settings apply only when the corresponding Windows service is installed. Remote WMI/WinRM registry clamps only if restrictive
 6. DEP AlwaysOn (`bcdedit /set nx AlwaysOn`)
 7. LGPO import of embedded `GSecurity.inf` (only remaining intentional shell-out for policy template)
-8. ASR Block rules, credential hardening residual, browser/CRD policy hardening
+8. Credential hardening residual, browser/CRD policy hardening
 
-Self-heal loops: `IPSecIntegrityGuard` (30s, rebuilds current profile), `AsrPolicyGuard` (60s), plus various integrity monitors.
+Self-heal loops: `IPSecIntegrityGuard` (30s, rebuilds current profile), plus various integrity monitors. Defender ASR remains under Windows administrator policy control.
 
 ### Response posture (v1.8.3)
 
@@ -1141,7 +1132,7 @@ low-volume HTTPS exfiltration remain limitations.
 
 ## Installer and relay chains (3.4.0)
 
-`RawSocketRedirectRule` reuses the PowerShell decoded-code checks and adds `PythonSocketShellHeuristics` for a narrow inline socket-to-shell pattern. `BehavioralCorrelationEngine` accepts actual ETW credential-store reads plus confirmed C2/reverse-shell evidence only when the read creation time still identifies the live PID. Raw store-read observations cannot fall through to the broader session-theft chain. `FileVerdictScanner` covers ready fixed/removable roots, checks root membership every five seconds and rebuilds subscriptions/walks locally when roots change. No new monitor, content capture or online transport is added. [Limits and native acceptance](INSTALLER_RELAY_COVERAGE.md).
+`RawSocketRedirectRule` reuses the PowerShell decoded-code checks and adds `PythonSocketShellHeuristics` for a narrow inline socket-to-shell pattern. `BehavioralCorrelationEngine` accepts actual ETW credential-store reads plus confirmed C2/reverse-shell evidence only when the read creation time still identifies the live PID. Raw store-read observations cannot fall through to the broader session-theft chain. File creation remains metadata-only; automatic content watchers and unattended volume walks are disabled. Process-start reputation and explicit user-started scans remain. No new monitor, content capture or online transport is added. [Limits and native acceptance](INSTALLER_RELAY_COVERAGE.md).
 
 ### Private PE targets and scoped response (3.4.0 follow-up)
 
@@ -1245,7 +1236,7 @@ The Agent's targeted overlay proof inspector queries only a reported unexpected 
 
 ### 3.4.6 maintenance boundary
 
-Unverified foreign-path DLL identity alone now produces a Tier2 review event, not process containment or a runtime trust grant. Explicit writable-drop and sideload-plant checks remain separate. MalwareBazaar uses its authenticated recent-hash API with an owner-provided protected credential; no key means visible Unknown malware reputation, not a clean verdict. Duplicate per-PID registry hints coalesce before queue admission; all other event and loss semantics remain unchanged. Owner-created GSecurity IPsec policy is preserved during uninstall. See [3.4.6 release scope and limits](RELEASE_3.4.6.md).
+Unverified foreign-path DLL identity alone now produces a Tier2 review event, not process containment or a runtime trust grant. Explicit writable-drop and sideload-plant checks remain separate. MalwareBazaar and ThreatFox integrations are removed because their current feeds require Auth-Keys; CIRCL supplies known-file context only. Duplicate per-PID registry hints coalesce before queue admission; all other event and loss semantics remain unchanged. Owner-created GSecurity IPsec policy is preserved during uninstall. See [3.4.6 release scope and limits](RELEASE_3.4.6.md).
 
 ## GnyidaAutoRotate (standalone opt-in tool, 3.5.4)
 

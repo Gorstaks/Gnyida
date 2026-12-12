@@ -20,12 +20,11 @@ These changes target behaviors and do not establish protection against those sam
   watcher notifications and weak network signals cannot complete that chain.
   Credential reads alone remain Tier2 LogOnly. Independent confirmed terminal
   detections retain their own existing response authority.
-- Ready removable volumes join fixed drives in file watchers and the initial
-  lazy walk. A drive-root change is checked every five seconds and rebuilds
-  subscriptions and the lazy walk after cancelling the previous walk. This
-  expected lifecycle change does not consume the monitor's failure restart
-  budget. Network/optical drives remain excluded. The walk retains its 30-second
-  startup delay, existing exclusions and scan index; analysis is asynchronous.
+- File-arrival events remain metadata-only; automatic content watchers and
+  fixed/removable-volume walks are disabled because their reads can race an
+  installer or downloader and cause sharing error 32. Process-start reputation
+  and explicit user-started scans remain available. Network/optical volumes are
+  not read automatically.
 
 NanoAV and its aggressive original response policy are unchanged. Gnyida
 does not gain a name-based rule for Ren'Py, Python, installers or relay services.

@@ -98,7 +98,7 @@ Game/anti-cheat memory-handle safety restrictions remain. Protected/PPL processe
 
 ## Offline operation and privilege boundary (3.2.3)
 
-Gnyida no longer performs online reputation queries, DNS reputation lookups, live threat/KEV feed downloads, public-IP lookups, cloud connectivity probes, or automatic outbound threat/evidence reporting. Local behavioral telemetry, static/ML analysis, cached/local KEV catalogs, bundled ThreatFox indicators, and local evidence packs remain available. Missing external reputation is Unknown with a neutral score; old online reputation caches are not used. Bundled/cached intelligence becomes stale until supplied through a trusted local update. Legacy encrypted settings cannot re-enable online transports, and the embedded proxy credential has been removed.
+Gnyida does not query API-key-required malware reputation services or send threat/evidence reports. The Service may fetch the keyless Feodo Tracker C2 IP list for Tier2 network context; CIRCL hashlookup is used only for exact known-file context during execution-time or on-demand analysis. Neither source supplies a malware-free verdict. Local behavioral telemetry, static/ML analysis, local KEV catalogs, and local evidence packs remain available. Missing external context is Unknown, never clean. Legacy settings cannot re-enable removed transports.
 
 The SYSTEM service installs and reconciles six fixed, executable-scoped Windows Firewall block rules: inbound and outbound for Gnyida.Service.exe, Gnyida.Agent.exe, and GnyidaAutoRotate.exe, on Domain/Private/Public profiles, for non-loopback IPv4/IPv6 traffic including LAN/link-local destinations. Loopback is excluded from the blocks because an allow rule cannot override a matching block. Rule identifiers remain stable across upgrades, and uninstall removes only these identifiers. Firewall failures or disabled profiles are logged as errors and retried every minute; local detection continues without falsely claiming network enforcement. The service must run with installation/admin privileges to manage these rules. Authenticode verification uses cached URL data only.
 
@@ -430,7 +430,6 @@ See [design.md](design.md) for the full component inventory (all MonitorGroups +
 - **LnkShortcutMonitor** (v1.7.4) - Real-time malicious shortcut guard
 - **AgenticProcessMonitor** (v1.8.2) - AI coding agent / MCP toolchain abuse
 - **PackageRuntimeMonitor** (v1.8.2) - Package-manager runtime + AI config poison
-- **AsrPolicyGuard** (v1.7.5) - Self-healing Defender ASR Block rules
 - **RemoteSessionGuard** (v1.7.5) - Force-logoff unauthorized RDP/remote sessions
 - **HostsFileGuard forum.hr block** (v2.6.9) - forum.hr + subdomains blackholed at hosts-file level plus a wildcard NRPT rule (`.forum.hr` -> 0.0.0.0) covering all subdomains (reinfection vector); `ForumHrWatchMonitor` removed
 - **Observe-first posture (v1.8.3)** - Weak path/port/shell heuristics LogOnly; IPSec attack-only by default; `RestrictivePortHardening` for full lockdown
@@ -451,7 +450,6 @@ See [design.md](design.md) for the full component inventory (all MonitorGroups +
 |---------|---------|
 | SyscallStubMonitor | Detects ntdll unhooking/tampering |
 | IPSecIntegrityGuard | Detects IPSec policy tampering |
-| AsrPolicyGuard | Detects/re-applies demoted ASR Block rules |
 
 ### Group 2: Core Detection
 | Monitor | Purpose |
@@ -896,7 +894,7 @@ See CHANGELOG.md for full history. Key fixes:
 - **v2.1.8:** Binary integrity before agent launch (RT-2026-H1/H3); AntiTamperGuard SHA-256 replacement detection; Worker nonce-after-HMAC (RT-2026-M1); Worker input validation (RT-2026-M4); chain-confirmed budget bypass (RT-2026-M2). Six monitors were **written** here and **wired in 2.2.0**. Dashboard "bearer auth" in 2.1.8 was a Referer shortcut (closed in 2.2.0).
 - **v2.6.9:** Restored the forum.hr hosts-file block (reinfection vector); removed the useless `ForumHrWatchMonitor` and its DNS-feed wiring.
 - **v1.7.6:** Removed opinionated forum.hr hosts block; added `ForumHrWatchMonitor` for non-browser C2/relay abuse of that site alone. **(reverted in v2.6.9)**
-- **v1.7.5:** ASR Block self-heal (`AsrPolicyGuard`), remote session force-logoff (`RemoteSessionGuard`), install-time credential/browser residual hardening. Documentation inventory parity with runtime registration.
+- **v1.7.5:** remote session force-logoff (`RemoteSessionGuard`), install-time credential/browser residual hardening. Documentation inventory parity with runtime registration.
 - **v1.7.4:** ThreatIntelFeedBlocker (Spamhaus/Feodo/ET), real-time `LnkShortcutMonitor`, Agent scareware/cursor/cookie ports.
 - **v2.7.1:** Site-to-local-app hijack/pairing protection: `NativeMessagingHostGuard` (native-messaging bridge planting), `LocalControlChannelMonitor` (loopback control-channel driving of any browser-like app), `DangerousBrowserFlagRule` (dangerous launch flags on any process). Covers browser-like apps outside the mainstream-browser name set.
 - **v1.7.0:** BYOVD cert-tracing: `DriverLoadMonitor` now extracts Authenticode cert from detected drivers, checks TrustedPublisher/Root stores, revokes planted non-public certs via `RemoveCertAndKillAdder`, scans System32\drivers for other drivers signed by same identity. Closes the fake-Chromecast-CA / planted-cert BYOVD attack chain.
@@ -1065,7 +1063,7 @@ Automatic DNS repair is restricted to a protected previously verified selected p
 
 ### 3.4.6 maintenance boundary
 
-Unverified foreign-path DLL identity alone now produces a Tier2 review event, not process containment or a runtime trust grant. Explicit writable-drop and sideload-plant checks remain separate. MalwareBazaar uses its authenticated recent-hash API with an owner-provided protected credential; no key means visible Unknown malware reputation, not a clean verdict. Duplicate per-PID registry hints coalesce before queue admission; all other event and loss semantics remain unchanged. Owner-created GSecurity IPsec policy is preserved during uninstall. See [3.4.6 release scope and limits](RELEASE_3.4.6.md).
+Unverified foreign-path DLL identity alone now produces a Tier2 review event, not process containment or a runtime trust grant. Explicit writable-drop and sideload-plant checks remain separate. MalwareBazaar and ThreatFox integrations are removed because their current feeds require Auth-Keys; CIRCL supplies known-file context only. Duplicate per-PID registry hints coalesce before queue admission; all other event and loss semantics remain unchanged. Owner-created GSecurity IPsec policy is preserved during uninstall. See [3.4.6 release scope and limits](RELEASE_3.4.6.md).
 
 
 ### 3.5.1 policy and compatibility boundary

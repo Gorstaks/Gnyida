@@ -15,11 +15,24 @@ namespace Gnyida.Tests
     public class NoTouchUntilProvenTests
     {
         [Fact]
-        public void ProactiveFileInspectionAndUnsignedDllSweepAreOffByDefault()
+        public void AutomaticContentScanningStaysDisabledEvenForLegacyOptInConfig()
         {
-            var config = new GnyidaConfig();
+            var config = new GnyidaConfig { EnableProactiveFileInspection = true };
+            Assert.False(AutomaticFileInspectionPolicy.IsEnabled(config));
+            Assert.False(AutomaticFileInspectionPolicy.IsEnabled(new GnyidaConfig()));
             Assert.False(config.EnableProactiveFileInspection);
             Assert.False(config.EnableAggressiveUnsignedDllSweep);
+        }
+
+        [Fact]
+        public void NetworkHardeningSettingsAreScopedToPresentWindowsServices()
+        {
+            var all = HardeningModule.NetworkCredentialHardeningSettings(true, true, true);
+            Assert.Equal(5, all.Count);
+            Assert.Contains(all, s => s.Name == "RequireSecuritySignature" && s.Key.Contains("LanmanWorkstation"));
+            Assert.Contains(all, s => s.Name == "RequireSecuritySignature" && s.Key.Contains("LanmanServer"));
+            Assert.Contains(all, s => s.Name == "EnableMulticast" && s.Value == 0);
+            Assert.Empty(HardeningModule.NetworkCredentialHardeningSettings(false, false, false));
         }
 
         [Theory]
@@ -68,9 +81,9 @@ namespace Gnyida.Tests
         {
             // Dependencies are never used on the off-by-policy path.
             using var scanner = new FileVerdictScanner(null!, null!, null!, null!, null!,
-                NullLogger<FileVerdictScanner>.Instance);
+                NullLogger<FileVerdictScanner>.Instance, config: new GnyidaConfig { EnableProactiveFileInspection = true });
             Assert.IsAssignableFrom<IMonitorStartupTask>(scanner);
-            Assert.Contains("Off by policy", scanner.Progress.Scope);
+            Assert.Contains("Automatic file content inspection is disabled", scanner.Progress.Scope);
 
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             await scanner.StartAsync(cts.Token);

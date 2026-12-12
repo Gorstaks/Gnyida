@@ -41,8 +41,6 @@ namespace Gnyida.Core
         private Task? _monitorTask;
 
         private readonly ConcurrentDictionary<string, DomainStats> _domainStats = new(StringComparer.OrdinalIgnoreCase);
-        // GorstaksProtection v2.4.0: optional ThreatFox domain IOC feed integration
-        private ThreatFoxFeedService? _threatFoxFeed;
         private const int RapidQueryThreshold = 50;
         private const double EntropyThreshold = 4.0;
 
@@ -84,8 +82,7 @@ namespace Gnyida.Core
             ILogger<DnsQueryMonitor> logger,
             IDnsEventSource eventSource,
             PersistentConnectionMonitor? persistentConnMon = null,
-            ContextBus? contextBus = null,
-            ThreatFoxFeedService? threatFoxFeed = null)
+            ContextBus? contextBus = null)
         {
             _eventSource = eventSource;
             _detectionEngine = detectionEngine;
@@ -93,7 +90,6 @@ namespace Gnyida.Core
             _logger = logger;
             _persistentConnMon = persistentConnMon;
             _contextBus = contextBus;
-            _threatFoxFeed = threatFoxFeed;
             _pollInterval = TimeSpan.FromSeconds(config.DnsPollIntervalSeconds > 0 ? config.DnsPollIntervalSeconds : 15);
             Progress = new SensorProgress(TimeSpan.FromSeconds(Math.Max(30, _pollInterval.TotalSeconds * 3)))
                 { Scope = "DNS collection reads; Observations counts parsed query-start events, not detections. No cache fallback." };
@@ -266,33 +262,6 @@ namespace Gnyida.Core
                     }
                 });
             }
-            // GorstaksProtection v2.4.0: ThreatFox domain IOC check - fast O(1) lookup
-            if (_threatFoxFeed != null && _threatFoxFeed.IsMaliciousDomain(domain, out var tfVerdict))
-            {
-                _ = _detectionEngine.EmitAsync(new DetectionEvent
-                {
-                    RuleName          = "DNS: ThreatFox Known-Malicious Domain",
-                    RuleId            = "SENT-TF-001",
-                    Evidence          = $"DNS query for '{domain}' matched ThreatFox IOC " +
-                                        $"(malware: {tfVerdict.MalwareFamily ?? "unknown"}, confidence: {tfVerdict.Confidence})",
-                    Reasoning         = "The queried domain is listed in the ThreatFox threat intelligence database as a known C2 or malicious domain. " +
-                                        "Block or investigate the originating process.",
-                    Confidence        = Math.Min(1.0, tfVerdict.Confidence / 100.0),
-                    Tier              = DetectionTier.Tier1Behavioral,
-                    AuthorizedResponse = ResponseAction.NetworkIsolate,
-                    ProcessName       = processName,
-                    ProcessId         = pid,
-                    Metadata          = new Dictionary<string, string>
-                    {
-                        { "RuleId",         "SENT-TF-001" },
-                        { "Domain",         domain },
-                        { "MalwareFamily",  tfVerdict.MalwareFamily ?? "unknown" },
-                        { "ThreatFoxConf",  tfVerdict.Confidence.ToString() },
-                        { "IocSource",      tfVerdict.Source }
-                    }
-                });
-            }
-
             var stats = _domainStats.GetOrAdd(baseDomain, _ => new DomainStats());
             stats.QueryCount++;
             stats.LastSeen = DateTime.UtcNow;
@@ -385,7 +354,7 @@ namespace Gnyida.Core
 
         /// <summary>
         /// DNS Client event log often has PID 0. When PID is real, resolve the
-        /// live name so webhook/mesh/ThreatFox events match other DNS detections.
+        /// live name so webhook/mesh intelligence and other DNS events match detections.
         /// </summary>
         internal static string ResolveDnsProcessName(int pid)
         {

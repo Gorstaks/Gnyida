@@ -3,6 +3,8 @@ using System.Runtime.CompilerServices;
 
 namespace Gnyida.Core
 {
+    public enum WindowsServicePresence { Present, Absent, Unknown }
+
     /// <summary>
     /// Runtime capability probes for a possibly heavily-stripped Windows image.
     ///
@@ -125,9 +127,27 @@ namespace Gnyida.Core
         /// <summary>True if a Windows service with the given name is installed.</summary>
         public static bool ServiceInstalled(string serviceName)
         {
-            if (string.IsNullOrWhiteSpace(serviceName)) return false;
-            try { return ProbeServiceInstalled(serviceName); }
-            catch { return false; }
+            return ServicePresence(serviceName) == WindowsServicePresence.Present;
+        }
+
+        /// <summary>
+        /// Presence probe that distinguishes a stripped service from a failed probe. If the
+        /// Service Control Manager query is unavailable, the service registry key is used as
+        /// a fallback; failure of both sources remains Unknown.
+        /// </summary>
+        public static WindowsServicePresence ServicePresence(string serviceName)
+        {
+            if (string.IsNullOrWhiteSpace(serviceName)) return WindowsServicePresence.Unknown;
+            try { return ProbeServiceInstalled(serviceName) ? WindowsServicePresence.Present : WindowsServicePresence.Absent; }
+            catch
+            {
+                try
+                {
+                    return ProbeRegistryKey(@"SYSTEM\CurrentControlSet\Services\" + serviceName)
+                        ? WindowsServicePresence.Present : WindowsServicePresence.Absent;
+                }
+                catch { return WindowsServicePresence.Unknown; }
+            }
         }
 
         /// <summary>True if the given registry key exists (HKLM\... or full path with hive prefix).</summary>

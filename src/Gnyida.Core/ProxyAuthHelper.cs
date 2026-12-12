@@ -46,8 +46,8 @@ namespace Gnyida.Core
             "RQeZkB42znUfsDIIFWIRiYEcKl7nHwNFwWCrnMMJbVc=",
         };
 
-        // v2.3.8: live-chain SPKI pins (Base64 SHA-256 SPKI) for direct CIRCL / MalwareBazaar HTTPS.
-        // Captured 2026-09-02 from the presented TLS chain - not invented hashes.
+        // v2.3.8: live-chain SPKI pins (Base64 SHA-256 SPKI) for direct CIRCL HTTPS.
+        // Captured 2026-09-02 from the presented TLS chain.
         // Leaf pins rotate; intermediates/roots keep coverage across cert renewal.
         public static readonly string[] CirclHashlookupPins = new[]
         {
@@ -57,16 +57,6 @@ namespace Gnyida.Core
             "Wec45nQiFwKvHtuHxSAMGkt19k+uPSw9JlEkxhvYPHk=",
             // DigiCert Global Root G2 (same pin as VT/report helper)
             "i7WTqTvh0OioIruIfFR4kMPnBqrS2rdiVPl/s2uC/CY=",
-        };
-
-        public static readonly string[] MalwareBazaarPins = new[]
-        {
-            // mb-api.abuse.ch leaf
-            "lcJpD91vTKgimQopP7T3Pojug+KQBRitUbmW90pKTeE=",
-            // Google Trust Services WR3 intermediate
-            "OdSlmQD9NWJh4EbcOHBxkhygPwNSwA9Q91eounfbcoE=",
-            // GTS Root R1
-            "hxqRlPTu1bMS/0DITB1SSu0vd4u/8l8TjPgfaAp63Gc=",
         };
 
         /// <summary>
@@ -84,7 +74,7 @@ namespace Gnyida.Core
         /// <summary>
         /// Creates an HttpClient that requires a matching SPKI (or rotation-safe) pin
         /// from <paramref name="pins"/>. Used for VirusTotal/report (Cloudflare pins)
-        /// and for CIRCL / MalwareBazaar (their own chain pins).
+        /// and for CIRCL (its own chain pins).
         /// </summary>
         public static HttpClient CreatePinnedHttpClient(int timeoutSeconds, IReadOnlyList<string> pins)
         {

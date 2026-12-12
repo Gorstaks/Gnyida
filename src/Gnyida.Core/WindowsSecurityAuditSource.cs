@@ -177,6 +177,20 @@ namespace Gnyida.Core
         public AuditRegistryReading ReadPolicy(AuditPolicy policy, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
+            if (!string.IsNullOrWhiteSpace(policy.RequiredService))
+            {
+                var presence = SystemCapabilities.ServicePresence(policy.RequiredService);
+                if (presence == WindowsServicePresence.Absent)
+                    return new AuditRegistryReading
+                    {
+                        Detail = "Capability unavailable: Windows service '" + policy.RequiredService + "' is not installed."
+                    };
+                if (presence == WindowsServicePresence.Unknown)
+                    return new AuditRegistryReading
+                    {
+                        Detail = "Capability state unknown: Windows service '" + policy.RequiredService + "' could not be checked."
+                    };
+            }
             try
             {
                 using var machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);

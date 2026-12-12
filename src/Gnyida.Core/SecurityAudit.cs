@@ -46,8 +46,9 @@ namespace Gnyida.Core
         public int Expected { get; }
         public bool AcceptTwo { get; }
         public string Scope { get; }
-        public AuditPolicy(string name, string key, string value, int expected, bool acceptTwo = false, string scope = "")
-        { Name = name; Key = key; ValueName = value; Expected = expected; AcceptTwo = acceptTwo; Scope = scope; }
+        public string RequiredService { get; }
+        public AuditPolicy(string name, string key, string value, int expected, bool acceptTwo = false, string scope = "", string requiredService = "")
+        { Name = name; Key = key; ValueName = value; Expected = expected; AcceptTwo = acceptTwo; Scope = scope; RequiredService = requiredService; }
     }
 
     public sealed class AuditRegistryReading
@@ -117,6 +118,8 @@ namespace Gnyida.Core
             }
             if (!reading.Available || reading.Value == null)
             {
+                if (reading.Detail.StartsWith("Capability unavailable:", System.StringComparison.Ordinal))
+                { check.State = "Unsupported"; check.Detail = reading.Detail; return check; }
                 check.Detail = string.IsNullOrEmpty(reading.Detail) ? "No readable explicit setting; defaults and effective enforcement are unknown." : reading.Detail;
                 return Finish();
             }
@@ -132,7 +135,7 @@ namespace Gnyida.Core
             return Finish();
         }
 
-        private static IEnumerable<AuditPolicy> Policies()
+        internal static IEnumerable<AuditPolicy> Policies()
         {
             yield return new AuditPolicy("LSASS protected-process configuration", @"SYSTEM\CurrentControlSet\Control\Lsa", "RunAsPPL", 1, true);
             yield return new AuditPolicy("Credential Guard configuration", @"SYSTEM\CurrentControlSet\Control\Lsa", "LsaCfgFlags", 1, true, ProtectionPosture.CredentialScope);
@@ -140,9 +143,10 @@ namespace Gnyida.Core
             yield return new AuditPolicy("Vulnerable-driver blocklist configuration", @"SYSTEM\CurrentControlSet\Control\CI\Config", "VulnerableDriverBlocklistEnable", 1);
             yield return new AuditPolicy("WDigest plaintext credential caching disabled", @"SYSTEM\CurrentControlSet\Control\SecurityProviders\WDigest", "UseLogonCredential", 0);
             yield return new AuditPolicy("PowerShell script-block logging", @"SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging", "EnableScriptBlockLogging", 1);
-            yield return new AuditPolicy("SMB client signing required", @"SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters", "RequireSecuritySignature", 1);
-            yield return new AuditPolicy("SMB server signing required", @"SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters", "RequireSecuritySignature", 1);
-            yield return new AuditPolicy("SMB1 server disabled", @"SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters", "SMB1", 0);
+            yield return new AuditPolicy("SMB client signing required", @"SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters", "RequireSecuritySignature", 1, requiredService: "LanmanWorkstation");
+            yield return new AuditPolicy("SMB server signing required", @"SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters", "RequireSecuritySignature", 1, requiredService: "LanmanServer");
+            yield return new AuditPolicy("SMB1 server disabled", @"SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters", "SMB1", 0, requiredService: "LanmanServer");
+            yield return new AuditPolicy("LLMNR name resolution disabled", @"SOFTWARE\Policies\Microsoft\Windows NT\DNSClient", "EnableMulticast", 0, requiredService: "Dnscache");
         }
     }
 }

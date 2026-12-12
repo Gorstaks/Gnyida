@@ -4,7 +4,7 @@
 # Usage: .\build.ps1
 # Upgrade ACLs / stop / rename live in setup.iss (ResetInstallDirAcls + --prepare-upgrade).
 
-param([switch]$StampOnly)
+param([switch]$StampOnly, [switch]$LocalOnly)
 
 $ErrorActionPreference = "Stop"
 
@@ -288,7 +288,13 @@ Write-Host "Installer: installer\GnyidaSetup-$Version.exe ($sizeMb MB)" -Foregro
 Write-Host "Runtime:   .NET Framework 4.8 (framework-dependent)" -ForegroundColor Green
 Write-Host "==============================================" -ForegroundColor Green
 
-# 6. Copy to releases/ for GitHub upload
+# 6. Copy to releases/ for GitHub upload unless this is a local-only installer build.
+$InstallerPath = Join-Path $PSScriptRoot "GnyidaSetup-$Version.exe"
+if ($LocalOnly) {
+    Write-Host "Local-only build: leaving installer at installer\GnyidaSetup-$Version.exe; no releases folder created." -ForegroundColor Green
+    return
+}
+
 $ReleasesDir = Join-Path $PSScriptRoot "..\releases\$Version"
 if (-not (Test-Path $ReleasesDir)) { New-Item -ItemType Directory -Path $ReleasesDir -Force | Out-Null }
 Copy-Item $InstallerPath -Destination $ReleasesDir -Force

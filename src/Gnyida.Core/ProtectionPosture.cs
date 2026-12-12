@@ -6,7 +6,7 @@ namespace Gnyida.Core
 {
     internal static class ProtectionPosture
     {
-        internal const string CredentialScope = "Credential Guard chiefly protects domain authentication secrets. It does not protect local-account or personal Microsoft-account sign-in passwords, browser cookies, or saved browser passwords; priority depends on whether domain credentials are used.";
+        internal const string CredentialScope = "Credential Guard protects selected virtualization-isolated Windows authentication secrets, especially domain credentials. It does not protect local-account secrets or the local SAM database, personal Microsoft-account secrets, browser cookies, or session tokens. Gnyida's separate LSASS and behavior protections do not depend on Credential Guard.";
         internal const string CredentialGuard = "Credential Guard runtime";
         internal const string MemoryIntegrity = "Memory Integrity runtime";
         internal const string LsassProtection = "LSASS process protection runtime";

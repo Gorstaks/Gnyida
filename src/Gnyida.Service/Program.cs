@@ -421,7 +421,6 @@ namespace Gnyida.Service
                     services.AddSingleton<EventGraph>();
                     services.AddSingleton<ProcessAncestryCache>();
                     services.AddSingleton<SecureCacheStore>();
-                    services.AddSingleton<MalwareBazaarCredential>();
                     services.AddSingleton<OnlineHashReputation>(s => new OnlineHashReputation(
                         new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler
                         {
@@ -430,7 +429,7 @@ namespace Gnyida.Service
                             SslProtocols = System.Security.Authentication.SslProtocols.Tls12,
                             AutomaticDecompression = System.Net.DecompressionMethods.GZip | System.Net.DecompressionMethods.Deflate
                         }) { Timeout = TimeSpan.FromSeconds(8) },
-                        s.GetRequiredService<ILogger<OnlineHashReputation>>(), ownsClient: true, malwareBazaarApiKey: s.GetRequiredService<MalwareBazaarCredential>().Read()));
+                        s.GetRequiredService<ILogger<OnlineHashReputation>>(), ownsClient: true));
                     services.AddSingleton<HashReputationService>(s => new HashReputationService(s.GetRequiredService<OnlineHashReputation>()));
                     services.AddSingleton<RestoreTransaction>();
                     services.AddSingleton<QuarantineManager>();
@@ -600,7 +599,6 @@ namespace Gnyida.Service
                         var monitors = SafeMonitorResolver.Build(sp,
                             ("AntiTamperGuard",             s => s.GetRequiredService<AntiTamperGuard>()),
                             ("IPSecIntegrityGuard",         s => s.GetRequiredService<IPSecIntegrityGuard>()),
-                            ("AsrPolicyGuard",              s => s.GetRequiredService<AsrPolicyGuard>()),
                             ("AgentWatchdog",               s => s.GetRequiredService<AgentWatchdog>()),
                             ("SyscallStubMonitor",          s => s.GetRequiredService<SyscallStubMonitor>()),
                             ("EtwSessionGuard",             s => s.GetRequiredService<EtwSessionGuard>()),
@@ -624,7 +622,6 @@ namespace Gnyida.Service
                     });
                     services.AddSingleton<AntiTamperGuard>();
                     services.AddSingleton<IPSecIntegrityGuard>();
-                    services.AddSingleton<AsrPolicyGuard>();
                     services.AddSingleton<AgentWatchdog>();
                     services.AddSingleton<SyscallStubMonitor>();
                     services.AddSingleton<EtwSessionGuard>();
@@ -800,7 +797,6 @@ namespace Gnyida.Service
                             ("OutboundConnectionWhitelist",     s => s.GetRequiredService<OutboundConnectionWhitelist>()),
                             ("RemoteAccessMonitor",             s => s.GetRequiredService<RemoteAccessMonitor>()),
                             ("ThreatIntelFeedBlocker",          s => s.GetRequiredService<ThreatIntelFeedBlocker>()),
-                            ("ThreatFoxFeedService",            s => s.GetRequiredService<ThreatFoxFeedService>()),
                             ("UdpFlowMonitor",                  s => s.GetRequiredService<UdpFlowMonitor>()),
                             ("IcmpAnomalyMonitor",              s => s.GetRequiredService<IcmpAnomalyMonitor>()),
                             ("WfpNetEventMonitor",              s => s.GetRequiredService<WfpNetEventMonitor>()),
@@ -838,8 +834,6 @@ namespace Gnyida.Service
                     services.AddSingleton<OutboundConnectionWhitelist>();
                     services.AddSingleton<RemoteAccessMonitor>();
                     services.AddSingleton<ThreatIntelFeedBlocker>();
-                    // GorstaksProtection-ported: ThreatFox hash/domain/IP feed (v2.4.0)
-                    services.AddSingleton<ThreatFoxFeedService>();
                     services.AddSingleton<UdpFlowMonitor>();
                     services.AddSingleton<IcmpAnomalyMonitor>();
                     services.AddSingleton<WfpNetEventMonitor>();

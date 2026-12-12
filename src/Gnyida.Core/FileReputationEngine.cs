@@ -172,11 +172,16 @@ namespace Gnyida.Core
             var verdict = await _hashRepService.GetVerdictAsync(hash, ct).ConfigureAwait(false);
             return new HashReputationResult
             {
-                ConsensusScore = verdict == HashVerdict.Unsafe ? 100 : verdict == HashVerdict.Safe ? 25 : 50,
-                CirclVerdict = new ApiVerdict { Source = "CIRCL hashlookup", Status = verdict == HashVerdict.Safe ? VerdictStatus.Safe : VerdictStatus.Unknown },
-                MalwareBazaarVerdict = new ApiVerdict { Source = "MalwareBazaar public SHA256 feed", Status = verdict == HashVerdict.Unsafe ? VerdictStatus.Malicious : VerdictStatus.Unknown }
+                // CIRCL hashlookup is known-file context, not a clean/malicious verdict.
+                // Keep it neutral in scoring and expose the exact match separately.
+                ConsensusScore = HashContextScore(verdict),
+                CirclVerdict = new ApiVerdict { Source = "CIRCL hashlookup", Status = VerdictStatus.Unknown },
+                CirclKnownFileMatch = verdict == HashVerdict.Known
             };
         }
+
+        internal static int HashContextScore(HashVerdict verdict)
+            => verdict == HashVerdict.Unsafe ? 100 : 50;
 
         private StaticAnalysisResult AnalyzeStaticProperties(string filePath, long fileSize)
         {
@@ -510,20 +515,6 @@ namespace Gnyida.Core
             }
         }
 
-        private static int CalculateHashConsensus(HashReputationResult hr)
-        {
-            int score = 50;
-            if (hr.CirclVerdict.Status == VerdictStatus.Safe) score -= 25;
-            else if (hr.CirclVerdict.Status == VerdictStatus.NotFound) score += 5;
-            if (hr.MalwareBazaarVerdict.Status == VerdictStatus.Malicious) score += 40;
-            else if (hr.MalwareBazaarVerdict.Status == VerdictStatus.NotFound) score -= 10;
-            if (hr.VirusTotalVerdict.Status == VerdictStatus.Malicious) score += 35;
-            else if (hr.VirusTotalVerdict.Status == VerdictStatus.Suspicious) score += 20;
-            else if (hr.VirusTotalVerdict.Status == VerdictStatus.Safe) score -= 25;
-            else if (hr.VirusTotalVerdict.Status == VerdictStatus.NotFound) score += 0;
-            return MathNet48.Clamp(score, 0, 100);
-        }
-
         private static int CalculateCompositeScore(FileReputationResult r)
         {
             double score = 0;
@@ -661,8 +652,7 @@ namespace Gnyida.Core
     public sealed class HashReputationResult
     {
         public ApiVerdict CirclVerdict { get; set; } = new();
-        public ApiVerdict MalwareBazaarVerdict { get; set; } = new();
-        public ApiVerdict VirusTotalVerdict { get; set; } = new();
+        public bool CirclKnownFileMatch { get; set; }
         public int ConsensusScore { get; set; }
     }
 

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using Gnyida.Core;
 using Xunit;
@@ -35,10 +36,28 @@ namespace Gnyida.Tests
                 new AuditRegistryReading { Available = true, Value = 2 }).State);
 
         [Fact]
+        public void StrippedWindowsServicesAreUnsupportedRatherThanMisreportedAsUnhardened()
+        {
+            var policy = new AuditPolicy("SMB", "key", "value", 1, requiredService: "LanmanWorkstation");
+            var result = SecurityAuditService.Evaluate(policy,
+                new AuditRegistryReading { Detail = "Capability unavailable: Windows service 'LanmanWorkstation' is not installed." });
+            Assert.Equal("Unsupported", result.State);
+        }
+
+        [Fact]
+        public void BaselineIncludesCapabilityGatedSmbSigningAndLlmnrPolicies()
+        {
+            var policies = SecurityAuditService.Policies().ToDictionary(p => p.Name);
+            Assert.Equal("LanmanWorkstation", policies["SMB client signing required"].RequiredService);
+            Assert.Equal("LanmanServer", policies["SMB server signing required"].RequiredService);
+            Assert.Equal("Dnscache", policies["LLMNR name resolution disabled"].RequiredService);
+        }
+
+        [Fact]
         public void MissingSources_RemainUnknownInConsolidatedReport()
         {
             var report = new SecurityAuditService(new MissingSource()).Collect(DateTime.UtcNow, CancellationToken.None);
-            Assert.Equal(10, report.Hardening.Count);
+            Assert.Equal(11, report.Hardening.Count);
             Assert.All(report.Hardening, c => Assert.Equal("Unknown", c.State));
             Assert.Equal(4, report.History.Count);
             Assert.All(report.History, s => Assert.Equal("Unknown", s.State));

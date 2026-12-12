@@ -25,11 +25,14 @@ namespace Gnyida.Core
             _scanEngine = scanEngine;
             _logger = logger;
             _statePath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Gnyida", "scheduled-scan.json");
-            _proactiveFileInspection = (config ?? new GnyidaConfig()).EnableProactiveFileInspection;
+            // Never run an unattended full-volume content scan: it can race installers or
+            // downloaders that create and immediately execute files. Keep explicit dashboard
+            // scans available through ScanEngine.
+            _proactiveFileInspection = AutomaticFileInspectionPolicy.IsEnabled(config);
         }
 
-        // An unattended full scan opens every file on disk, so it runs only with proactive file
-        // inspection on. Scans the user starts from the dashboard are unaffected.
+        // Retained as a compatibility gate; unattended scans are retired. User-started scans
+        // are unaffected.
         private readonly bool _proactiveFileInspection;
         internal static bool IsDue(DateTime? lastRunUtc, DateTime nowUtc)
             => lastRunUtc == null || nowUtc - lastRunUtc.Value >= Period || lastRunUtc.Value > nowUtc;

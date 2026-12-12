@@ -237,7 +237,7 @@ namespace Gnyida.Core
         /// <summary>
         /// v2.5.5: Hardening is now unconditional - always active.
         /// The setter is retained for compatibility but is a no-op.
-        /// IPSec port lockdown, ASR Block rules, RPC/DCOM firewall, remote session guard,
+        /// IPSec port lockdown, RPC/DCOM firewall, remote session guard,
         /// registry hardening, credential hardening, browser hardening, and LGPO security
         /// policy run on every Gnyida startup with no config gate.
         /// </summary>
@@ -313,16 +313,11 @@ namespace Gnyida.Core
                 // Inbound RPC ephemeral block - Gnyida-created (identified by prefix "Gnyida-")
                 RemoveFirewallRuleByName("Gnyida-Block-Remote-RPC-Ephemeral");
 
-                // ASR Block rules Gnyida wrote under Policy hive (identified by known GUIDs)
-                ReleaseAsrBlockPolicy();
-
                 // v2.0.4 HIGH-5: Removed RemoteRegistry re-enablement. Gnyida must not
                 // modify system service states it didn't set. If an admin disabled RemoteRegistry,
-                // Gnyida should not override that decision. Only Gnyida-created artifacts
-                // (owned "Gnyida-*" firewall rules and known ASR GUIDs) are removed.
+                // Gnyida should not override that decision. Only Gnyida-created firewall rules are removed.
 
-                // Keep install-dir exclusions only (safe for upgrades)
-                ApplyAsrOnlyExclusions();
+                // Defender ASR policy and exclusions are administrator-owned.
             }
             catch (Exception ex) { /* best effort */ BestEffort.Debug(ex, "HardeningModule.ReleaseUserWorkSurface()"); }
         }
@@ -359,33 +354,11 @@ namespace Gnyida.Core
         }
 
         /// <summary>
-        /// Delete ASR Policy Rules Gnyida previously forced to Block.
-        /// Leaves machine ASR as user/Windows configured (no continuous re-arm).
+        /// Retained for compatibility. ASR policy is owned by local/enterprise Windows policy.
         /// </summary>
         public static void ReleaseAsrBlockPolicy()
         {
-            try
-            {
-                using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(AsrPolicyRulesKey, writable: true);
-                if (key == null) return;
-
-                foreach (var (guid, _) in AsrRules)
-                {
-                    try { key.DeleteValue(guid, throwOnMissingValue: false); } catch (Exception ex) { BestEffort.Debug(ex, "HardeningModule.ReleaseAsrBlockPolicy()"); }
-                }
-
-                // Symmetric teardown of the audit-first tier.
-                foreach (var (guid, _) in AsrRulesAudit)
-                {
-                    try { key.DeleteValue(guid, throwOnMissingValue: false); } catch (Exception ex) { BestEffort.Debug(ex, "HardeningModule.ReleaseAsrBlockPolicy()"); }
-                }
-
-                foreach (var bad in AsrRulesNeverBlock)
-                {
-                    try { key.DeleteValue(bad, throwOnMissingValue: false); } catch (Exception ex) { BestEffort.Debug(ex, "HardeningModule.ReleaseAsrBlockPolicy()"); }
-                }
-            }
-            catch (Exception ex) { /* ignore */ BestEffort.Debug(ex, "HardeningModule.ReleaseAsrBlockPolicy()"); }
+            // Intentionally do not edit administrator or enterprise ASR settings.
         }
 
         private struct PortDef
@@ -943,7 +916,6 @@ namespace Gnyida.Core
                 ApplyRegistryHardening();
                 EnforceDepAlwaysOn();
                 ApplyLgpoSecurityPolicy();
-                ApplyAsrRules();
                 ApplyCredentialHardening();
                 ApplyBrowserHardening();
             }
@@ -1037,6 +1009,13 @@ namespace Gnyida.Core
             // Prevent LM hash storage (CIS 2.3.11.7, MITRE T1003.001)
             SetRegistryDword(@"SYSTEM\CurrentControlSet\Control\LSA", "NoLMHash", 1);
 
+            // --- Credential relay / lateral-movement hardening ---
+            foreach (var setting in NetworkCredentialHardeningSettings(
+                SystemCapabilities.ServiceInstalled("LanmanWorkstation"),
+                SystemCapabilities.ServiceInstalled("LanmanServer"),
+                SystemCapabilities.ServiceInstalled("Dnscache")))
+                SetRegistryDword(setting.Key, setting.Name, setting.Value);
+
             // --- Remote Access Restrictions (restrictive lockdown only) ---
             // v1.8.3: Do not break remote WMI/WinRM for admins by default.
             if (RestrictivePortHardeningEnabled)
@@ -1100,6 +1079,27 @@ namespace Gnyida.Core
                 SetRegistryDword($@"{basePath}\Services\RemoteDesktop", "Enabled", 0);
                 SetRegistryDword($@"{basePath}\Services\UPnPFramework", "Enabled", 0);
             }
+        }
+
+        internal static IReadOnlyList<(string Key, string Name, int Value)> NetworkCredentialHardeningSettings(
+            bool smbClientInstalled, bool smbServerInstalled, bool dnsClientInstalled)
+        {
+            var settings = new List<(string Key, string Name, int Value)>();
+            if (smbClientInstalled)
+            {
+                const string key = @"SYSTEM\CurrentControlSet\Services\LanmanWorkstation\Parameters";
+                settings.Add((key, "EnableSecuritySignature", 1));
+                settings.Add((key, "RequireSecuritySignature", 1));
+            }
+            if (smbServerInstalled)
+            {
+                const string key = @"SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters";
+                settings.Add((key, "EnableSecuritySignature", 1));
+                settings.Add((key, "RequireSecuritySignature", 1));
+            }
+            if (dnsClientInstalled)
+                settings.Add((@"SOFTWARE\Policies\Microsoft\Windows NT\DNSClient", "EnableMulticast", 0));
+            return settings;
         }
 
         private static void SetRegistryDword(string subKey, string valueName, int value)
@@ -1221,12 +1221,10 @@ namespace Gnyida.Core
 
         #endregion
 
-        #region Hardening: Defender ASR Rules
+        #region Defender ASR compatibility metadata (not applied by Gnyida)
 
         /// <summary>
-        /// Microsoft Defender Attack Surface Reduction rules enforced in Block mode (value 1).
-        /// Written to the Policy hive so they survive Defender UI toggles and re-apply via AsrPolicyGuard.
-        /// Sourced from GEDR_ASR_Rules.ps1 + high-value workstation rules.
+        /// Historical Microsoft Defender ASR rule identifiers. Gnyida no longer writes or enforces them.
         ///
         /// NOT included: c1db55ab ("Use advanced protection against ransomware") - that rule blocks
         /// unsigned/low-prevalence executables launched from %TEMP% (classic Inno Setup extract path)
@@ -1251,8 +1249,7 @@ namespace Gnyida.Core
         };
 
         /// <summary>
-        /// Rules that must NOT stay in Block if previously applied (self-upgrade / installer safety).
-        /// Deleted on every ApplyAsrRules so AsrPolicyGuard cannot re-arm them.
+        /// Historical installer-sensitive ASR rule identifier. Gnyida no longer manages it.
         /// </summary>
         internal static readonly string[] AsrRulesNeverBlock =
         {
@@ -1261,16 +1258,9 @@ namespace Gnyida.Core
         };
 
         /// <summary>
-        /// Audit-first ASR tier: enforced in Audit mode (value "2"), never Block.
+        /// Historical audit-first ASR rule identifiers; no longer configured by Gnyida.
         ///
-        /// These rules are high value but have real false-positive potential against
-        /// legitimate line-of-business software, so Gnyida observes them in Audit and
-        /// only promotes them to Block (value "1") after a clean field window on a given
-        /// deployment. Keeping them at "2" generates Defender audit telemetry (what WOULD
-        /// have been blocked) without breaking the user's working software - the audit-first
-        /// rationale that lets us collect evidence before enforcing.
-        ///
-        /// Only GUID-confirmed, lockout-capable rules belong here (no uncertain GUIDs):
+        /// These identifiers remain only as compatibility metadata for old policy cleanup tools.
         ///   7674ba52 Block Adobe Reader from creating child processes
         ///   c0033c00 Block use of copied or impersonated system tools
         ///   01443614 Block executable files from running unless they meet a prevalence/age/trusted-list criterion
@@ -1282,144 +1272,34 @@ namespace Gnyida.Core
             ("01443614-cd74-433a-b99e-2ecdc07bfc25", "Block executable files from running unless they meet a prevalence/age/trusted-list criterion"),
         };
 
-        private const string AsrPolicyRoot =
-            @"SOFTWARE\Policies\Microsoft\Windows Defender\Windows Defender Exploit Guard\ASR";
-        private const string AsrPolicyRulesKey = AsrPolicyRoot + @"\Rules";
-
-        /// <summary>Apply all ASR rules in Block mode (1). Restrictive/kiosk only.</summary>
+        /// <summary>
+        /// Retained for compatibility. ASR policy is managed by Windows administrators;
+        /// Gnyida never writes, repairs, or attests Defender ASR settings.
+        /// </summary>
         public static void ApplyAsrRules()
         {
-            try
-            {
-                if (!RestrictivePortHardeningEnabled)
-                {
-                    ReleaseAsrBlockPolicy();
-                    ApplyAsrOnlyExclusions();
-                    return;
-                }
-
-                // Ensure policy tree exists
-                SetRegistryDword(AsrPolicyRoot, "ExploitGuard_ASR_Rules", 1);
-
-                using var key = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(AsrPolicyRulesKey, writable: true);
-                if (key == null) return;
-
-                foreach (var (guid, _) in AsrRules)
-                {
-                    key.SetValue(guid, "1", Microsoft.Win32.RegistryValueKind.String);
-                }
-
-                // Audit-first tier ("2"): observe-only, promoted to Block later after a clean field window.
-                foreach (var (guid, _) in AsrRulesAudit)
-                {
-                    key.SetValue(guid, "2", Microsoft.Win32.RegistryValueKind.String);
-                }
-
-                // Drop rules that break our own (and most) installers if an older Gnyida applied them.
-                foreach (var bad in AsrRulesNeverBlock)
-                {
-                    try { key.DeleteValue(bad, throwOnMissingValue: false); } catch (Exception ex) { /* ignore */ BestEffort.Debug(ex, "HardeningModule.ApplyAsrRules()"); }
-                }
-
-                ApplyAsrOnlyExclusions();
-            }
-            catch (Exception ex) { /* Non-fatal */ BestEffort.Warn(ex, "HardeningModule.ApplyAsrRules()"); }
+            // Deliberately left unchanged on disk: an ASR value may belong to local or
+            // enterprise policy, and registry presence cannot establish engine enforcement.
         }
 
         /// <summary>
-        /// ASR path exclusions so Gnyida binaries and Setup are not treated as ransomware staging.
-        /// Policy multi-sz: ASROnlyExclusions under the ASR policy root.
+        /// Retained for compatibility. Gnyida does not manage Defender ASR exclusions.
         /// </summary>
         public static void ApplyAsrOnlyExclusions()
         {
-            try
-            {
-                var paths = new List<string>();
-                void Add(string? p)
-                {
-                    if (string.IsNullOrWhiteSpace(p)) return;
-                    try
-                    {
-                        p = Path.GetFullPath(p!.Trim().TrimEnd('\\'));
-                    }
-                    catch { return; }
-                    if (!paths.Exists(x => string.Equals(x, p, StringComparison.OrdinalIgnoreCase)))
-                        paths.Add(p);
-                }
-
-                var pf86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-                var pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-                if (!string.IsNullOrEmpty(pf86)) Add(Path.Combine(pf86, "Gnyida"));
-                if (!string.IsNullOrEmpty(pf)) Add(Path.Combine(pf, "Gnyida"));
-
-                // Running service / agent location (covers non-default install dir)
-                try
-                {
-                    var baseDir = AppContext.BaseDirectory;
-                    if (!string.IsNullOrEmpty(baseDir))
-                        Add(baseDir.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-                }
-                catch (Exception ex) { /* ignore */ BestEffort.Debug(ex, "HardeningModule.ApplyAsrOnlyExclusions()"); }
-
-                if (paths.Count == 0) return;
-
-                using var key = Microsoft.Win32.Registry.LocalMachine.CreateSubKey(AsrPolicyRoot, writable: true);
-                if (key == null) return;
-
-                // Merge with existing exclusions
-                var existing = key.GetValue("ASROnlyExclusions") as string[];
-                if (existing != null)
-                {
-                    foreach (var e in existing)
-                        Add(e);
-                }
-
-                key.SetValue("ASROnlyExclusions", paths.ToArray(), Microsoft.Win32.RegistryValueKind.MultiString);
-            }
-            catch (Exception ex) { /* Non-fatal - barebone / locked policy hives */ BestEffort.Warn(ex, "HardeningModule.ApplyAsrOnlyExclusions()"); }
+            // Intentionally do not edit administrator or enterprise ASR exclusions.
         }
 
         /// <summary>
-        /// Returns true when every required ASR rule is present and set to Block ("1").
-        /// Missing key or any non-block value = not intact.
+        /// Registry state cannot establish Defender ASR runtime enforcement. Gnyida does not attest it.
         /// </summary>
         public static bool IsAsrPolicyIntact()
         {
-            try
-            {
-                using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(AsrPolicyRulesKey, writable: false);
-                if (key == null) return false;
-
-                foreach (var (guid, _) in AsrRules)
-                {
-                    var val = key.GetValue(guid)?.ToString();
-                    if (val != "1") return false;
-                }
-
-                // Audit-first tier must be present and set to Audit ("2").
-                foreach (var (guid, _) in AsrRulesAudit)
-                {
-                    var val = key.GetValue(guid)?.ToString();
-                    if (val != "2") return false;
-                }
-
-                // Intact also means hostile self-block rules are gone
-                foreach (var bad in AsrRulesNeverBlock)
-                {
-                    if (key.GetValue(bad) != null)
-                        return false;
-                }
-
-                return true;
-            }
-            catch
-            {
-                return false;
-            }
+            return false;
         }
 
-        /// <summary>Re-apply ASR rules (called by AsrPolicyGuard on drift/tamper).</summary>
-        public static void ReapplyAsrRules() => ApplyAsrRules();
+        /// <summary>Retained for compatibility; Gnyida does not re-apply ASR policy.</summary>
+        public static void ReapplyAsrRules() { }
 
         #endregion
 

@@ -1,9 +1,4 @@
 using System;
-using System.Net;
-using System.Net.Http;
-using System.Threading;
-using System.Threading.Tasks;
-using Microsoft.Extensions.Logging.Abstractions;
 using Gnyida.Core;
 using Xunit;
 
@@ -34,33 +29,5 @@ namespace Gnyida.Tests
             var drop = ModuleIdentity.Evaluate(@"D:\OSHost\taskhostw.exe", @"C:\Users\Alice\AppData\Local\Temp\overlay.dll", _ => false);
             Assert.False(DllUnloadEngine.IsReviewOnlyIdentity(drop));
         }
-        private sealed class Handler : HttpMessageHandler
-        {
-            internal int FeedRequests;
-            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-            {
-                if (request.RequestUri!.AbsoluteUri == OnlineHashReputation.MalwareFeed) FeedRequests++;
-                Assert.DoesNotContain("/export/", request.RequestUri.AbsoluteUri);
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Gone) { Content = new StringContent("retired") });
-            }
-        }
-        [Theory]
-        [InlineData(null)]
-        [InlineData("bad\r\nkey")]
-        [InlineData("fixture-key")]
-        public async Task MissingCredentialsAndGoneResponsesCannotCreateMalwareOrSafeVerdicts(string? key)
-        {
-            var handler = new Handler();
-            using var client = new HttpClient(handler);
-            using var online = new OnlineHashReputation(client, NullLogger<OnlineHashReputation>.Instance, malwareBazaarApiKey: key);
-            Assert.Equal(HashVerdict.Unknown, await online.QueryAsync(new string('a', 64), CancellationToken.None));
-            Assert.Equal(key == "fixture-key" ? 1 : 0, handler.FeedRequests);
-        }
-        [Theory]
-        [InlineData("{\"query_status\":\"no_results\",\"data\":[]}")]
-        [InlineData("{\"query_status\":\"ok\",\"data\":[{\"sha256_hash\":\"invalid\"}]}")]
-        [InlineData("{\"query_status\":\"ok\",\"data\":[]}")]
-        public void UnconfirmedProviderResponsesNeverBecomeMalwareEvidence(string body)
-            => Assert.Null(OnlineHashReputation.ParseMalwareFeed(body));
     }
 }

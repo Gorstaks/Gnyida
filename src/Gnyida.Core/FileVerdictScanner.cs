@@ -11,6 +11,13 @@ using Microsoft.Extensions.Logging;
 
 namespace Gnyida.Core
 {
+    internal static class AutomaticFileInspectionPolicy
+    {
+        // Automatic content reads race installers and downloaders. Only process-start and
+        // explicitly user-started scans are permitted to inspect file contents.
+        internal static bool IsEnabled(GnyidaConfig? legacyConfig) => false;
+    }
+
     public class FileVerdictScanner : BackgroundService, ISensorProgressSource, IMonitorStartupTask
     {
         public SensorProgress Progress { get; } = new(TimeSpan.FromSeconds(30))
@@ -75,7 +82,7 @@ namespace Gnyida.Core
             return false;
         }
 
-        // Throttle: max concurrent API lookups to avoid hammering CIRCL/MalwareBazaar
+        // Throttle: max concurrent public hash-context lookups.
         private readonly SemaphoreSlim _apiThrottle = new(4, 4);
 
         // Cap on concurrent real-time scan tasks (OnFileCreated / OnFileRenamed).
@@ -111,15 +118,18 @@ namespace Gnyida.Core
             _scanIndex = scanIndex;
             _quarantine = quarantine; _audit = audit;
             _logger = logger;
-            _proactive = (config ?? new GnyidaConfig()).EnableProactiveFileInspection;
-            if (!_proactive)
-                Progress.Scope = "Off by policy (GnyidaConfig.EnableProactiveFileInspection=false): no file is opened because it was created, changed or exists on disk.";
+            // Deliberately do not run content inspection from filesystem events or volume walks.
+            // A watcher that opens newly extracted installer files can race the installer and
+            // cause ERROR_SHARING_VIOLATION (32). Keep the legacy config parameter for DI/API
+            // compatibility; explicit user-started scans and process-start inspection remain.
+            _proactive = AutomaticFileInspectionPolicy.IsEnabled(config);
+            Progress.Scope = "Automatic file content inspection is disabled: file events are metadata-only; explicit on-demand and process-start inspection remain.";
         }
 
         private readonly bool _proactive;
 
         public string CompletionDescription =>
-            "Proactive file inspection is off by policy (no touch until proven malicious). No watchers or drive walk run; process images that execute are still inspected by other monitors.";
+            "Automatic file content inspection is disabled to avoid racing downloads/installers. No file watcher or volume walk opens files; explicit on-demand and process-start inspection remain.";
 
         // A coverage run that lasts at least this long is treated as healthy; restart delays reset after it.
         private static readonly TimeSpan CoverageHealthyRunThreshold = TimeSpan.FromMinutes(10);

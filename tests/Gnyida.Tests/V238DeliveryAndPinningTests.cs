@@ -15,11 +15,10 @@ namespace Gnyida.Tests
     public class V238DeliveryAndPinningTests
     {
         [Fact]
-        public void CirclAndMalwareBazaarPins_AreWellFormedBase64Sha256()
+        public void CirclPins_AreWellFormedBase64Sha256()
         {
             Assert.True(ProxyAuthHelper.CirclHashlookupPins.Length >= 2);
-            Assert.True(ProxyAuthHelper.MalwareBazaarPins.Length >= 2);
-            foreach (var pin in ProxyAuthHelper.CirclHashlookupPins.Concat(ProxyAuthHelper.MalwareBazaarPins))
+            foreach (var pin in ProxyAuthHelper.CirclHashlookupPins)
             {
                 var bytes = Convert.FromBase64String(pin);
                 Assert.Equal(32, bytes.Length);
@@ -38,7 +37,6 @@ namespace Gnyida.Tests
             using var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
 
             Assert.False(ProxyAuthHelper.IsPinMatch(cert, ProxyAuthHelper.CirclHashlookupPins));
-            Assert.False(ProxyAuthHelper.IsPinMatch(cert, ProxyAuthHelper.MalwareBazaarPins));
 
             using var request = new HttpRequestMessage(HttpMethod.Get, "https://hashlookup.circl.lu/");
             Assert.False(ProxyAuthHelper.ValidateCertificatePin(
@@ -55,34 +53,20 @@ namespace Gnyida.Tests
                 HashAlgorithmName.SHA256,
                 RSASignaturePadding.Pkcs1);
             using var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
-            using var request = new HttpRequestMessage(HttpMethod.Get, "https://mb-api.abuse.ch/");
+            using var request = new HttpRequestMessage(HttpMethod.Get, "https://hashlookup.circl.lu/");
             Assert.False(ProxyAuthHelper.ValidateCertificatePin(
-                request, cert, null, SslPolicyErrors.RemoteCertificateNameMismatch, ProxyAuthHelper.MalwareBazaarPins));
+                request, cert, null, SslPolicyErrors.RemoteCertificateNameMismatch, ProxyAuthHelper.CirclHashlookupPins));
         }
 
         [Fact]
         public async Task GetVerdictAsync_UnknownOnPinOrTransportFailure_NeverSafe()
         {
-            var tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "rep_pin_" + Guid.NewGuid().ToString("N"));
-            System.IO.Directory.CreateDirectory(tempDir);
-            try
-            {
-                var cache = new SecureCacheStore(tempDir);
-                using var failing = new HttpClient(new PinMismatchHandler()) { Timeout = TimeSpan.FromSeconds(2) };
-                var service = new HashReputationService(
-                    cache, new ThreatReportingConfig(), NullLogger<HashReputationService>.Instance,
-                    circlClient: failing, malwareBazaarClient: failing);
-
-                var sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-                var verdict = await service.GetVerdictAsync(sha256);
-
-                Assert.Equal(HashVerdict.Unknown, verdict);
-                Assert.NotEqual(HashVerdict.Safe, HashReputationService.UnknownOnPinnedLookupFailure());
-            }
-            finally
-            {
-                try { System.IO.Directory.Delete(tempDir, true); } catch { }
-            }
+            using var failing = new HttpClient(new PinMismatchHandler()) { Timeout = TimeSpan.FromSeconds(2) };
+            using var online = new OnlineHashReputation(failing, NullLogger<OnlineHashReputation>.Instance);
+            var service = new HashReputationService(online);
+            var sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+            Assert.Equal(HashVerdict.Unknown, await service.GetVerdictAsync(sha256));
+            Assert.NotEqual(HashVerdict.Safe, HashReputationService.UnknownOnPinnedLookupFailure());
         }
 
         [Fact]

@@ -5,7 +5,8 @@ using Microsoft.Extensions.Logging;
 
 namespace Gnyida.Core
 {
-    public enum HashVerdict { Safe, Unsafe, Unknown }
+    // Known is neutral context only. It must never authorize execution, containment, or trust.
+    public enum HashVerdict { Safe, Unsafe, Unknown, Known }
 
     /// <summary>Service-only online reputation; other hosts remain local unless explicitly wired.</summary>
     public class HashReputationService

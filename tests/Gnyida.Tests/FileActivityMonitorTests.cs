@@ -144,27 +144,11 @@ namespace Gnyida.Tests
             Assert.False(monitor.IsTrustedSystemWriter(0, "unknown", cmdPath));
         }
         [Fact]
-        public void IsTrustedSystemWriter_PidZeroMicrosoftSignedFile_ReturnsTrueWhenProactiveInspectionEnabled()
+        public void IsTrustedSystemWriter_PidZeroMicrosoftSignedFileStaysUntrustedDespiteLegacyOptIn()
         {
             using var monitor = CreateMonitor(out _, proactiveFileInspection: true);
-            
-            // 1. Verify embedded-signed Microsoft/Dotnet binary (should always succeed)
-            var dotnetDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "dotnet", "host", "fxr");
-            if (Directory.Exists(dotnetDir))
-            {
-                var files = Directory.GetFiles(dotnetDir, "hostfxr.dll", SearchOption.AllDirectories);
-                if (files.Length > 0)
-                {
-                    Assert.True(monitor.IsTrustedSystemWriter(0, "unknown", files[0]));
-                }
-            }
-
-            // 2. Verify catalog-signed system file (if catalog checking works in this environment)
             var cmdPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe");
-            if (File.Exists(cmdPath) && SecurityValidation.VerifyAuthenticodeSignature(cmdPath))
-            {
-                Assert.True(monitor.IsTrustedSystemWriter(0, "unknown", cmdPath));
-            }
+            if (File.Exists(cmdPath)) Assert.False(monitor.IsTrustedSystemWriter(0, "unknown", cmdPath));
         }
 
         public void Dispose()
