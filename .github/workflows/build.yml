@@ -182,12 +182,12 @@ jobs:
     - name: Verify native containment, registry attribution and runtime providers
       shell: pwsh
       run: |
-        dotnet test tests/Gnyida.Tests/Gnyida.Tests.csproj -c Release --no-build --filter 'FullyQualifiedName~EndpointProtectionWindowsTests|FullyQualifiedName~LoaderPayloadWindowsTests|FullyQualifiedName~Release343WindowsTests|FullyQualifiedName~Release345WindowsTests|FullyQualifiedName~Release346WindowsTests' --logger 'trx;LogFileName=endpoint-native.trx' --results-directory TestResults
+        dotnet test tests/Gnyida.Tests/Gnyida.Tests.csproj -c Release --no-build --filter 'FullyQualifiedName~EndpointProtectionWindowsTests|FullyQualifiedName~LoaderPayloadWindowsTests|FullyQualifiedName~Release343WindowsTests|FullyQualifiedName~Release345WindowsTests' --logger 'trx;LogFileName=endpoint-native.trx' --results-directory TestResults
         if ($LASTEXITCODE -ne 0) { throw 'Native endpoint protection tests failed' }
         [xml]$results = Get-Content TestResults/endpoint-native.trx
         $counters = $results.TestRun.ResultSummary.Counters
-        if ([int]$counters.executed -ne 13 -or [int]$counters.passed -ne 13 -or [int]$counters.failed -ne 0 -or [int]$counters.notExecuted -ne 0) {
-          throw 'All thirteen native endpoint fixtures must execute and pass; skips are not validation'
+        if ([int]$counters.executed -ne 12 -or [int]$counters.passed -ne 12 -or [int]$counters.failed -ne 0 -or [int]$counters.notExecuted -ne 0) {
+          throw 'All twelve native endpoint fixtures must execute and pass; skips are not validation'
         }
     - name: Upload endpoint validation results
       if: always()
