@@ -12,6 +12,22 @@ namespace Gnyida.Tests
     public class CveCoverageExpansionTests
     {
         [Fact]
+        public void OwnExploitShieldInProtectedInstallDirIsNotAKernelLoader()
+        {
+            const string dir = @"C:\Program Files (x86)\Gnyida";
+            const string shield = @"C:\Program Files (x86)\Gnyida\ExploitShield\Gnyida.ExploitShield.exe";
+            Assert.True(CveCoverageHeuristics.IsKernelExploitLoaderName(shield));
+            Assert.True(CveCoverageHeuristics.IsOwnInstalledImage(shield, dir, _ => false));
+            // Writable by a standard user: a planted copy is never exempted.
+            Assert.False(CveCoverageHeuristics.IsOwnInstalledImage(shield, dir, _ => true));
+            // Outside the install dir, or not a Gnyida.*.exe image.
+            Assert.False(CveCoverageHeuristics.IsOwnInstalledImage(@"C:\Users\Admin\AppData\Local\Temp\Gnyida.ExploitShield.exe", dir, _ => false));
+            Assert.False(CveCoverageHeuristics.IsOwnInstalledImage(@"C:\Program Files (x86)\Gnyida Evil\Gnyida.ExploitShield.exe", dir, _ => false));
+            Assert.False(CveCoverageHeuristics.IsOwnInstalledImage(@"C:\Program Files (x86)\Gnyida\ExploitShield\cve-2026-1.exe", dir, _ => false));
+            Assert.False(CveCoverageHeuristics.IsOwnInstalledImage(null, dir, _ => false));
+        }
+
+        [Fact]
         public void AllMonitorTypes_LiveInGnyidaCore_NotAHiddenNamespace()
         {
             Assert.Equal("Gnyida.Core", typeof(CveClassCoverageMonitor).Namespace);

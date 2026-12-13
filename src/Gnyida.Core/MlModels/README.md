@@ -1,6 +1,6 @@
-# Offline ML models
+﻿# Offline ML models
 
-Train from the CroatiaSecurity/C datasets:
+Train from the Gorstaks/C datasets:
 
 ```powershell
 dotnet run -c Release --project tools/Gnyida.MlTrainer -- D:\Gorstak\C src\Gnyida.Core\MlModels

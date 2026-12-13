@@ -35,6 +35,17 @@ namespace Gnyida.Tests
             Assert.Empty(HardeningModule.NetworkCredentialHardeningSettings(false, false, false));
         }
 
+        [Fact]
+        public void PrivilegeEscalationHardeningNeverTouchesUserRights()
+        {
+            var all = HardeningModule.PrivilegeEscalationHardeningSettings();
+            Assert.Equal(6, all.Count);
+            Assert.Contains(all, s => s.Name == "RestrictDriverInstallationToAdministrators" && s.Value == 1);
+            Assert.Contains(all, s => s.Name == "LocalAccountTokenFilterPolicy" && s.Value == 0);
+            Assert.DoesNotContain(all, s => s.Name.StartsWith("Se", StringComparison.Ordinal));
+            Assert.All(all, s => Assert.DoesNotContain("Rights", s.Key, StringComparison.OrdinalIgnoreCase));
+        }
+
         [Theory]
         [InlineData(true)]
         [InlineData(false)]

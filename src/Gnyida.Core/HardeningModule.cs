@@ -1044,6 +1044,9 @@ namespace Gnyida.Core
             // --- Privilege Escalation Prevention ---
             // Disable AlwaysInstallElevated (MITRE T1548.002 - MSI privilege escalation)
             SetRegistryDword(@"SOFTWARE\Policies\Microsoft\Windows\Installer", "AlwaysInstallElevated", 0);
+            // Local privilege-escalation / relay-coercion surface that potato-class tools build on.
+            foreach (var setting in PrivilegeEscalationHardeningSettings())
+                SetRegistryDword(setting.Key, setting.Name, setting.Value);
             // Disable COM auto-approval for UAC bypass (MITRE T1548.002)
             SetRegistryDword(@"Software\Microsoft\Windows NT\CurrentVersion\UAC\COMAutoApprovalList", "{ca8c87c1-929d-45ba-94db-ef8e6cb346ad}", 0);
 
@@ -1079,6 +1082,30 @@ namespace Gnyida.Core
                 SetRegistryDword($@"{basePath}\Services\RemoteDesktop", "Enabled", 0);
                 SetRegistryDword($@"{basePath}\Services\UPnPFramework", "Enabled", 0);
             }
+        }
+
+        /// <summary>
+        /// Registry-only mitigations for local privilege escalation. These never change user-rights
+        /// assignments: SeImpersonate / SeAssignPrimaryToken stay as the OS assigns them, because
+        /// services need them. Every value is the secure Windows default or a Microsoft-documented
+        /// hardening value that does not affect normal desktop use.
+        /// </summary>
+        internal static IReadOnlyList<(string Key, string Name, int Value)> PrivilegeEscalationHardeningSettings()
+        {
+            const string lsa = @"SYSTEM\CurrentControlSet\Control\LSA";
+            const string pointAndPrint = @"SOFTWARE\Policies\Microsoft\Windows NT\Printers\PointAndPrint";
+            return new List<(string Key, string Name, int Value)>
+            {
+                // No anonymous SAM enumeration or "Everyone includes Anonymous" (MITRE T1087, T1003)
+                (lsa, "RestrictAnonymousSAM", 1),
+                (lsa, "EveryoneIncludesAnonymous", 0),
+                // Keep remote UAC token filtering for local admin accounts (blocks pass-the-hash with local admins)
+                (@"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System", "LocalAccountTokenFilterPolicy", 0),
+                // PrintNightmare: only administrators may install printer drivers via Point and Print
+                (pointAndPrint, "RestrictDriverInstallationToAdministrators", 1),
+                (pointAndPrint, "NoWarningNoElevationOnInstall", 0),
+                (pointAndPrint, "UpdatePromptSettings", 0),
+            };
         }
 
         internal static IReadOnlyList<(string Key, string Name, int Value)> NetworkCredentialHardeningSettings(

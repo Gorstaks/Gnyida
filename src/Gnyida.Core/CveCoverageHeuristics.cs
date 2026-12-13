@@ -125,6 +125,30 @@ namespace Gnyida.Core
             return CveIdRegex.IsMatch(text!);
         }
 
+        /// <summary>
+        /// True when <paramref name="imagePath"/> is a Gnyida executable inside its own install
+        /// directory (or a subfolder such as ExploitShield) and the file is not writable by a
+        /// non-administrator. "Gnyida.ExploitShield.exe" contains the "Exploit" loader fragment, so
+        /// without this the product flagged its own hardening helper on every apply. The ACL check
+        /// keeps a dropped look-alike in a writable folder from being exempted.
+        /// </summary>
+        public static bool IsOwnInstalledImage(string? imagePath, string? installDir, Func<string, bool> isWritableByNonAdmin)
+        {
+            if (string.IsNullOrWhiteSpace(imagePath) || string.IsNullOrWhiteSpace(installDir)) return false;
+            string fullImage, fullDir;
+            try
+            {
+                fullImage = Path.GetFullPath(imagePath!);
+                fullDir = Path.GetFullPath(installDir!).TrimEnd('\\') + "\\";
+            }
+            catch (Exception) { return false; }
+            if (!fullImage.StartsWith(fullDir, StringComparison.OrdinalIgnoreCase)) return false;
+            var file = Path.GetFileName(fullImage);
+            if (!file.StartsWith("Gnyida.", StringComparison.OrdinalIgnoreCase) ||
+                !file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return false;
+            return !isWritableByNonAdmin(fullImage);
+        }
+
         public static bool IsKernelExploitLoaderName(string? nameOrPath)
         {
             if (string.IsNullOrWhiteSpace(nameOrPath)) return false;

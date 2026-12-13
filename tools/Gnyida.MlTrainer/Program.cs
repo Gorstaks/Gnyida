@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.IO.Compression;
 using Microsoft.ML;
 using Microsoft.ML.Data;
@@ -7,7 +7,7 @@ using Gnyida.Core.Ml;
 namespace Gnyida.MlTrainer
 {
     /// <summary>
-    /// Trains PE + URL FastTree models from the CroatiaSecurity/C datasets and writes
+    /// Trains PE + URL FastTree models from the Gorstaks/C datasets and writes
     /// pe_model.zip / url_model.zip into src/Gnyida.Core/MlModels for packaging.
     ///
     /// Usage:

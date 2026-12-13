@@ -1,4 +1,11 @@
 ﻿# Changelog
+## [4.1.1] - 2026-12-13
+### Added - registry hardening against local privilege escalation
+- `HardeningModule.PrivilegeEscalationHardeningSettings()` applies `RestrictAnonymousSAM=1`, `EveryoneIncludesAnonymous=0`, `LocalAccountTokenFilterPolicy=0` (remote UAC token filtering for local admins) and Point and Print `RestrictDriverInstallationToAdministrators=1`, `NoWarningNoElevationOnInstall=0`, `UpdatePromptSettings=0` (PrintNightmare driver-install path). No user-rights assignment changes: SeImpersonate / SeAssignPrimaryToken stay as Windows assigns them.
+### Fixed - Gnyida flagged its own ExploitShield as a kernel exploit loader
+- `Gnyida.ExploitShield.exe --apply` matched the "Exploit" loader-name fragment and, being unsigned, raised `CVE Class: Kernel Exploit Loader` on every apply. `CveCoverageHeuristics.IsOwnInstalledImage` now skips a `Gnyida.*.exe` image inside the service's install directory when the file is not writable by a non-administrator (DACL-proven); a copy in a writable folder or outside the install directory is still reported.
+### Changed - repository and dataset references use the `Gorstaks` GitHub account
+- LICENSE, ML trainer docs/source comment and historical changelog/validation links point at `github.com/Gorstaks`.
 ## [4.1.0] - 2026-12-11
 ### Fixed - live file events no longer open downloads or installer staging files
 - `FileActivityMonitor` and the Kernel-File event filter now use extension/path metadata only while files are being created, changed or renamed. They no longer call `SecurityFileScope.LooksExecutableByContent` on unknown-extension files in `%TEMP%` and other staging paths, which opened downloader/installer files while their owner could still hold an exclusive write handle and caused sharing violations (Win32 error 32).
@@ -1667,7 +1674,7 @@ Written after release from the v3.6.6..v3.6.7 diff (single commit `e151a3c`); th
 
 ## [3.0.7] - 2026-10-11
 ### Changed
-- **Repository URLs updated from the old `github.com/CroatiaSecurity` org to `github.com/psihijatrija`.** Corrected the two actual GitHub URLs: the `LICENSE` copyright line (`github.com/psihijatrija/Gnyida`) and the 2.3.6 changelog porting link (`github.com/psihijatrija/GorstaksProtection`). Non-URL `CroatiaSecurity/C datasets` references (ML trainer docs) and the compiled Worker HMAC shared-secret constant in `Models.cs` (which must byte-match the Worker env `GNYIDA_SHARED_SECRET` per FR-11) are intentionally left unchanged.
+- **Repository URLs now use the current `github.com/Gorstaks` account.** Corrected the two actual GitHub URLs: the `LICENSE` copyright line (`github.com/Gorstaks/Gnyida`) and the 2.3.6 changelog porting link (`github.com/Gorstaks/GorstaksProtection`). ML trainer docs and model-training source now use the current `Gorstaks/C datasets` owner path. The compiled Worker HMAC shared-secret constant in `Models.cs` remains unchanged because it must byte-match the Worker env `GNYIDA_SHARED_SECRET` per FR-11.
 - Version stamp 3.0.6 -> 3.0.7.
 
 ## [3.0.6] - 2026-10-11
@@ -3990,7 +3997,7 @@ AV false positive elimination: sensitive Win32/NT APIs moved out of the PE impor
 
 ## [2.3.6] - 2026-09-01
 
-Detection quality improvements ported from [GorstaksProtection](https://github.com/psihijatrija/GorstaksProtection): sliding-window ransomware rules, full-path parent verification, ThreatFox live IOC feed, and a mandatory pre-action audit log.
+Detection quality improvements ported from [GorstaksProtection](https://github.com/Gorstaks/GorstaksProtection): sliding-window ransomware rules, full-path parent verification, ThreatFox live IOC feed, and a mandatory pre-action audit log.
 
 ### Fixed
 
@@ -5076,7 +5083,7 @@ Protects users from **machine-side tools** used in online harassment, sexual coe
 
 ### Added - Offline PE/URL ML soft signals
 - `MlThreatScorer` (Microsoft.ML FastTree) scores PE binaries and URLs/hosts from offline models in `MlModels/`
-- Models trained from CroatiaSecurity/C datasets via `tools/Gnyida.MlTrainer` (`pe_model.zip`, `url_model.zip`)
+- Models trained from Gorstaks/C datasets via `tools/Gnyida.MlTrainer` (`pe_model.zip`, `url_model.zip`)
 - `FileReputationEngine` blends PE ML into composite score (15% weight when model present; capped when Authenticode-signed)
 - `DnsQueryMonitor` emits Tier2 log-only `DNS: ML URL Model High Risk` above 90% probability (trusted domains skipped/dampened)
 - Soft signal only - ML never authorizes kill alone

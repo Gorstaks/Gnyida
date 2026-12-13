@@ -119,6 +119,11 @@ namespace Gnyida.Core
                             {
                                 // skip
                             }
+                            else if (CveCoverageHeuristics.IsOwnInstalledImage(path, AppContext.BaseDirectory,
+                                         WritableLocationAcl.IsWritableByNonAdmin))
+                            {
+                                // Gnyida's own ExploitShield/PolicyHost in the protected install dir.
+                            }
                             else if (!signed || staging)
                             {
                                 await EmitAsync(
