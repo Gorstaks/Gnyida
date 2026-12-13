@@ -1,4 +1,8 @@
 ﻿# Changelog
+## [4.1.2] - 2026-12-13
+### Changed - GitHub Actions build and release restored
+- `.github/workflows/build.yml` (Build & Test) and `.github/workflows/release.yml` (Release) are restored unchanged from the 4.1.0 release commit `03b1c0e`. A push to `main` runs Build & Test; when it passes, Release builds and publishes the version in `version.txt`. The README release section describes this path again.
+- This is the first published build since 4.1.0, so it also contains the 4.1.1 changes below: registry hardening against local privilege escalation (anonymous SAM, remote UAC token filtering, Point and Print driver installs) and the fix for Gnyida flagging its own ExploitShield as a kernel exploit loader.
 ## [4.1.1] - 2026-12-13
 ### Added - registry hardening against local privilege escalation
 - `HardeningModule.PrivilegeEscalationHardeningSettings()` applies `RestrictAnonymousSAM=1`, `EveryoneIncludesAnonymous=0`, `LocalAccountTokenFilterPolicy=0` (remote UAC token filtering for local admins) and Point and Print `RestrictDriverInstallationToAdministrators=1`, `NoWarningNoElevationOnInstall=0`, `UpdatePromptSettings=0` (PrintNightmare driver-install path). No user-rights assignment changes: SeImpersonate / SeAssignPrimaryToken stay as Windows assigns them.
