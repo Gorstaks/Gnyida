@@ -24,9 +24,13 @@ function dashboardDocument(elements) {
   };
 }
 function coverageCode() { return ['esc', 'sensorRows', 'renderCoverage', 'renderSensorInventory', 'toggleSensorDetails'].map(sourceOf).join('\n'); }
+// The Protections list is redrawn from the same health reply. With no catalogue loaded it only records the reply.
+function protectionCode() {
+  return 'var PROTECTION_CATALOG = null;\n' + ['protectionState', 'renderProtections'].map(sourceOf).join('\n');
+}
 // Everything loadStatus needs to reach a verdict: coverage, the icon and label tables, and the verdict helpers.
 function statusCode() {
-  return coverageCode() + '\n' + ['HERO_ICONS', 'ROW_ICONS', 'SIDE_LABELS'].map(varSource).join('\n') + '\n' +
+  return coverageCode() + '\n' + protectionCode() + '\n' + ['HERO_ICONS', 'ROW_ICONS', 'SIDE_LABELS'].map(varSource).join('\n') + '\n' +
     ['svgIcon', 'setVerdict', 'technicalState', 'decideVerdict', 'checkRow', 'renderChecks', 'loadStatus'].map(sourceOf).join('\n');
 }
 // The single verdict shown in the hero and the sidebar: ok | limited | attention | busy | stopped.
