@@ -32,6 +32,8 @@
   <ItemGroup>
     <!-- The settings window page. Logical name is fixed so a folder rename cannot silently break the lookup. -->
     <EmbeddedResource Include="Dashboard\dashboard.html" LogicalName="Gnyida.Agent.Dashboard.dashboard.html" />
+    <!-- Plain-language protection catalogue for the "What Gnyida protects you from" page (served at /api/protections). -->
+    <EmbeddedResource Include="Dashboard\protections.json" LogicalName="Gnyida.Agent.Dashboard.protections.json" />
   </ItemGroup>
 
   <ItemGroup>

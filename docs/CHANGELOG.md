@@ -1,4 +1,16 @@
 ﻿# Changelog
+## [4.1.3] - 2026-12-14
+### Changed - simpler dashboard menu
+- The sidebar has five tabs instead of eleven. **Protection** (opens first) shows the status banner, Things to check and the protections list. **Activity** holds the live feed and quarantined files. **Get help** holds Report to police and the personal safety advice. **Tools** has a sub-menu for Scan, Offline scan, DNS setup, Program inspector and Diagnostics; Diagnostics also holds the sensor table and pipeline metrics that were under Protection health. **About** is unchanged apart from the section below. Each tab shows a short description on hover. Existing in-page links (`goTo('events')`, `openSensorHealth()` and so on) still open the right tab.
+- Fixed: opening the old Personal safety tab called `checkHardenedMode()`, which does not exist, and threw a script error.
+### Added - "What Gnyida protects you from" list with live status
+- `src/Gnyida.Agent/Dashboard/protections.json` describes every monitor the service registers (146) in plain language: a title, one "protects you from" sentence and one of nine categories. The Agent serves it at `/api/protections` (bearer-authenticated like the other API routes); the dashboard joins it with the `/api/health` roster every 30 seconds.
+- Each protection shows Online (running and confirmed by heartbeat or a successful collection check), Running, not confirmed, Offline (failed, stale, turned off or not running on this PC) or On standby. Standby backups and finished startup jobs do not count against the online total. A monitor missing from the catalogue still appears under "Other".
+- `ProtectionCatalogTests` parses the monitor registrations in `Program.cs` and `GnyidaService.cs` and fails when a registered monitor has no entry, an entry is stale, an id repeats or a category is unknown.
+### Added - Tools > Offline scan
+- Explains a Microsoft Defender Offline scan in four steps and opens Windows Security (`windowsdefender://threat/`) so the user can start it. Windows runs the scan and asks for administrator approval; Gnyida starts nothing privileged, does not reboot the PC and still does not drive Defender. The route is POST-only and CSRF-checked; the URI is a fixed literal.
+### Added - plain-language capability summary on the About page
+- "What Gnyida does for you" and "What Gnyida can't do" lists written from `docs/CAPABILITY_MATRIX.md`, which keeps the authoritative detail. The Defender row of the matrix mentions the Offline scan shortcut.
 ## [4.1.2] - 2026-12-13
 ### Changed - GitHub Actions build and release restored
 - `.github/workflows/build.yml` (Build & Test) and `.github/workflows/release.yml` (Release) are restored unchanged from the 4.1.0 release commit `03b1c0e`. A push to `main` runs Build & Test; when it passes, Release builds and publishes the version in `version.txt`. The README release section describes this path again.

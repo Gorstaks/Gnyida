@@ -205,6 +205,37 @@ pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; color:
 .sensor-state.unverified, .sensor-state.standby { color: var(--muted); }
 .sensor-state.task-running { color: var(--ok); }
 
+/* ---------- tools sub-tabs, steps, about lists ---------- */
+.tool-tabs { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px; }
+.tool-tab { text-align: start; padding: 12px 14px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface); color: var(--text); cursor: pointer; font: inherit; }
+.tool-tab:hover { background: var(--surface-2); }
+.tool-tab strong { display: block; font-size: 13.5px; }
+.tool-tab span { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+.tool-tab.active { border-color: var(--accent); background: var(--accent-soft); }
+.steps { margin: 12px 0 12px 20px; color: var(--muted); font-size: 13px; }
+.steps li { margin-bottom: 6px; }
+.panel-body > .btn + p { margin-top: 10px; }
+.cap-list { list-style: none; margin: 0; padding: 0; }
+.cap-list li { position: relative; padding: 8px 0 8px 22px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
+.cap-list li:first-child { border-top: 0; }
+.cap-list li strong { color: var(--text); display: block; font-size: 13px; margin-bottom: 2px; }
+.cap-list li::before { content: ""; position: absolute; inset-inline-start: 2px; top: 13px; width: 9px; height: 9px; border-radius: 50%; }
+.cap-list.ok li::before { background: var(--ok); }
+.cap-list.limit li::before { background: var(--warn); }
+
+/* ---------- protections ---------- */
+.pr-group { margin-top: 16px; }
+.pr-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.pr-group-head h4 { font-size: 14px; font-weight: 600; }
+.pr-item { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.pr-group-head + .pr-item { border-top: 0; }
+.pr-dot { width: 9px; height: 9px; border-radius: 50%; margin-top: 5px; flex-shrink: 0; background: var(--faint); }
+.pr-dot.online { background: var(--ok); } .pr-dot.offline { background: var(--bad); } .pr-dot.unconfirmed { background: var(--warn); }
+.pr-text { flex: 1; min-width: 0; }
+.pr-title { font-weight: 600; font-size: 13.5px; }
+.pr-desc { color: var(--muted); font-size: 12.5px; margin-top: 2px; overflow-wrap: anywhere; }
+.pr-reason { color: var(--faint); font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
+
 /* ---------- scrollbars ---------- */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-track { background: transparent; }
@@ -235,19 +266,12 @@ pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; color:
     </div>
     <div class="side-status busy" id="side-status" role="status"><div class="status-dot"></div><span id="side-status-text">Checking...</span></div>
     <nav class="nav" id="sidebar-nav">
-        <div class="nav-label">Protection</div>
-        <div class="nav-item active" data-page="overview"><svg viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.4 3 8.3 7 9.5 4-1.2 7-5.1 7-9.5V6l-7-3z"/></svg><span>Overview</span></div>
-        <div class="nav-item" data-page="events"><svg viewBox="0 0 24 24"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg><span>Activity</span></div>
-        <div class="nav-item" data-page="scan"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><span>Scan</span></div>
-        <div class="nav-item" data-page="quarantine"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/></svg><span>Quarantine</span></div>
-        <div class="nav-label">Tools</div>
-        <div class="nav-item" data-page="modules"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5z"/><path d="m3 13 9 5 9-5"/></svg><span>Program inspector</span></div>
-        <div class="nav-item" data-page="safety"><svg viewBox="0 0 24 24"><path d="M12 21s-7-4.4-7-10.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 7 3.5C19 16.6 12 21 12 21z"/></svg><span>Personal safety</span></div>
-        <div class="nav-item" data-page="report"><svg viewBox="0 0 24 24"><path d="M14 3H6v18h12V7l-4-4z"/><path d="M14 3v4h4M9 13h6M9 17h6"/></svg><span>Report to police</span></div>
-        <div class="nav-label">System</div>
-        <div class="nav-item" data-page="ops"><svg viewBox="0 0 24 24"><path d="M3 12h3l2-5 4 10 2-5h7"/></svg><span>Protection health</span></div>
-        <div class="nav-item" data-page="tools"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2.4-.6-.6-2.4z"/></svg><span>Diagnostics</span></div>
-        <div class="nav-item" data-page="about"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>About</span></div>
+        <!-- Five tabs. data-pages lists the page sections each tab shows; Tools adds the selected tool (see TOOL_PAGES). -->
+        <div class="nav-item active" data-page="protection" data-pages="overview protections" title="Am I safe? Status and everything Gnyida protects you from"><svg viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.4 3 8.3 7 9.5 4-1.2 7-5.1 7-9.5V6l-7-3z"/><path d="m9 12 2 2 4-4"/></svg><span>Protection</span></div>
+        <div class="nav-item" data-page="activity" data-pages="events quarantine" title="What Gnyida saw and did, and files it put aside"><svg viewBox="0 0 24 24"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg><span>Activity</span></div>
+        <div class="nav-item" data-page="help" data-pages="report safety" title="Report to police and personal safety advice"><svg viewBox="0 0 24 24"><path d="M12 21s-7-4.4-7-10.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 7 3.5C19 16.6 12 21 12 21z"/></svg><span>Get help</span></div>
+        <div class="nav-item" data-page="tools" data-pages="toolbar" title="Scans, DNS setup, program inspector and diagnostics"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2.4-.6-.6-2.4z"/></svg><span>Tools</span></div>
+        <div class="nav-item" data-page="about" data-pages="about" title="What Gnyida can and can't do"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>About</span></div>
     </nav>
     <div class="sidebar-foot">
         <label for="theme-select">Theme</label>
@@ -256,7 +280,7 @@ pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; color:
 </aside>
 <main class="main">
     <header class="header">
-        <h2 id="page-title">Overview</h2>
+        <h2 id="page-title">Protection</h2>
         <span class="updated" id="updated"></span>
     </header>
     <div class="content">
@@ -285,6 +309,23 @@ pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; color:
             </div>
         </div>
 
+<!-- PROTECTIONS -->
+        <div class="page active" id="page-protections">
+            <div class="cards">
+                <div class="card"><div class="card-label">Protections online</div><div class="card-value" id="pr-online">&ndash;</div><div class="card-sub" id="pr-online-sub">checking...</div></div>
+                <div class="card"><div class="card-label">Offline</div><div class="card-value" id="pr-offline">&ndash;</div><div class="card-sub">stopped, failed or turned off</div></div>
+                <div class="card"><div class="card-label">On standby</div><div class="card-value" id="pr-standby">&ndash;</div><div class="card-sub">backups ready, or finished their startup job</div></div>
+            </div>
+            <section class="panel">
+                <div class="panel-header"><h3>What Gnyida protects you from</h3><span class="card-sub" id="pr-updated" aria-live="polite"></span></div>
+                <div class="panel-body">
+                    <p class="coverage-note">Each protection below is one part of Gnyida. Online means it is running and has checked in recently. The list refreshes on its own every 30 seconds.</p>
+                    <div class="sensor-toolbar"><input id="pr-search" type="search" aria-label="Search protections" placeholder="Search, for example: ransomware, passwords, USB..." oninput="renderProtections()"><label for="pr-filter">Show</label><select id="pr-filter" onchange="renderProtections()"><option value="all">All protections</option><option value="online">Online</option><option value="offline">Offline</option><option value="standby">On standby</option></select></div>
+                    <div id="pr-list"><div class="empty-state">Loading...</div></div>
+                </div>
+            </section>
+        </div>
+
 <!-- EVENTS -->
         <div class="page" id="page-events">
             <div class="panel">
@@ -293,7 +334,37 @@ pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; color:
             </div>
         </div>
 
-        <!-- SCAN -->
+        <!-- TOOLS BAR: picks which tool page shows under the Tools tab -->
+        <div class="page" id="page-toolbar">
+            <div class="tool-tabs" role="tablist" aria-label="Tools">
+                <button type="button" class="tool-tab active" data-tool="scan" role="tab" onclick="selectTool('scan')"><strong>Scan</strong><span>Check this PC now</span></button>
+                <button type="button" class="tool-tab" data-tool="offline" role="tab" onclick="selectTool('offline')"><strong>Offline scan</strong><span>Deep scan before Windows starts</span></button>
+                <button type="button" class="tool-tab" data-tool="dns" role="tab" onclick="selectTool('dns')"><strong>DNS setup</strong><span>Check and fix internet name lookups</span></button>
+                <button type="button" class="tool-tab" data-tool="modules" role="tab" onclick="selectTool('modules')"><strong>Program inspector</strong><span>See what a running program loaded</span></button>
+                <button type="button" class="tool-tab" data-tool="diag" role="tab" onclick="selectTool('diag')"><strong>Diagnostics</strong><span>Technical details for support</span></button>
+            </div>
+        </div>
+
+        <!-- OFFLINE SCAN (Tools) -->
+        <div class="page" id="page-offline">
+            <div class="panel">
+                <div class="panel-header"><h3>Microsoft Defender Offline scan</h3></div>
+                <div class="panel-body">
+                    <p>Some malware hides while Windows is running. An offline scan restarts the PC and lets Microsoft Defender check it <strong>before Windows starts</strong>, when that malware can't hide or defend itself.</p>
+                    <ol class="steps">
+                        <li>Save your work and close your programs. <strong>The PC will restart</strong> and the scan takes about 15 minutes.</li>
+                        <li>Click <strong>Open Windows Security</strong> below.</li>
+                        <li>Click <strong>Scan options</strong>, choose <strong>Microsoft Defender Offline scan</strong>, then <strong>Scan now</strong>. Windows asks for administrator approval.</li>
+                        <li>After the restart, see the results in Windows Security under <strong>Protection history</strong>.</li>
+                    </ol>
+                    <p class="coverage-note">This scan is done by Windows, not by Gnyida. It needs Microsoft Defender to be on; if another antivirus has replaced Defender, Windows Security will say the option isn't available.</p>
+                    <button type="button" class="btn btn-primary" onclick="openDefenderOffline()">Open Windows Security</button>
+                    <p id="offline-status" class="coverage-note" aria-live="polite"></p>
+                </div>
+            </div>
+        </div>
+
+        <!-- SCAN (Tools) -->
         <div class="page" id="page-scan">
             <div class="cards">
                 <div class="card"><div class="card-label">Scan Status</div><div class="card-value" id="sc-status">Idle</div><div class="card-sub" id="sc-time">No scan run yet</div></div>
@@ -319,6 +390,10 @@ pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; color:
                 <div class="panel-header"><h3>Security audit</h3><button class="btn" id="audit-download" disabled onclick="downloadSecurityAudit()">Download audit JSON</button></div>
                 <div class="panel-body"><p>Run a full scan to collect hardening configuration and recent activity. The download contains account names, addresses and application paths; review it before sharing.</p><div id="security-audit">No audit collected yet.</div></div>
             </div>
+        </div>
+
+        <!-- DNS SETUP (Tools) -->
+        <div class="page" id="page-dns">
             <div class="panel">
                 <div class="panel-header"><h3>DNS inspection and repair</h3><button class="btn" onclick="loadDnsRepair()">Inspect DNS</button></div>
                 <div class="panel-body">
@@ -545,6 +620,39 @@ pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; color:
                     </div>
                 </div>
             </div>
+            <!-- Plain-language summary of docs/CAPABILITY_MATRIX.md. Keep the two in step when the matrix changes. -->
+            <div class="cols">
+                <section class="panel">
+                    <div class="panel-header"><h3>What Gnyida does for you</h3></div>
+                    <div class="panel-body">
+                        <ul class="cap-list ok">
+                            <li><strong>Stops programs that act like malware.</strong> It watches what programs do and ends them when several warning signs agree, so normal programs aren't stopped by mistake.</li>
+                            <li><strong>Blocks risky scripts before they start.</strong> Setup turns on Windows rules that refuse scripts from places like Downloads and Temp, and turns off Office macros.</li>
+                            <li><strong>Makes common apps harder to attack.</strong> Office, PDF readers, archive tools and media players are told to refuse code from risky places.</li>
+                            <li><strong>Watches for password theft.</strong> It notices programs reading browser passwords or the Windows sign-in process, and protects that process.</li>
+                            <li><strong>Spots ransomware.</strong> Mass file encryption is noticed and the program doing it is stopped.</li>
+                            <li><strong>Watches your network.</strong> It looks for malware calling home, sets safer firewall and file-sharing settings, and can fix tampered DNS settings.</li>
+                            <li><strong>Finds hidden startup tricks.</strong> It reports ways malware starts itself again, and removes a startup entry once its program is quarantined.</li>
+                            <li><strong>Checks Windows' own protections.</strong> It tells you if memory protection, the risky-driver block list or sign-in protection are off.</li>
+                            <li><strong>Keeps evidence for the police.</strong> Serious incidents are saved as sealed evidence packs you can hand over.</li>
+                        </ul>
+                    </div>
+                </section>
+                <section class="panel">
+                    <div class="panel-header"><h3>What Gnyida can't do</h3></div>
+                    <div class="panel-body">
+                        <ul class="cap-list limit">
+                            <li><strong>It isn't a full antivirus yet.</strong> It has no big virus database and doesn't scan every download automatically, so it can't promise to stop every bad file before it runs. Keep Microsoft Defender or another antivirus on.</li>
+                            <li><strong>It can't undo ransomware.</strong> Files that were already encrypted can't be decrypted. Keep backups on a drive that isn't always plugged in.</li>
+                            <li><strong>It can't take back stolen logins.</strong> If a password or login session was already stolen, change the password and sign out other devices on that website.</li>
+                            <li><strong>It can't beat an attacker who already fully controls Windows.</strong> Gnyida runs as a normal, visible program and never hides, so someone with full system or driver-level control can switch it off.</li>
+                            <li><strong>Some protections only warn.</strong> Many of them report something suspicious without blocking it, to avoid breaking normal programs.</li>
+                            <li><strong>It only protects this PC.</strong> It doesn't read encrypted web traffic, clean your router or other devices, or stop phone, SMS or online-account scams.</li>
+                            <li><strong>An administrator can turn rules off.</strong> Programs you run as administrator, such as installers, aren't blocked by the script rules.</li>
+                        </ul>
+                    </div>
+                </section>
+            </div>
         </div>
     </div>
 </main>
@@ -638,33 +746,57 @@ function esc(s) {
 }
 
 //  Navigation 
+// Five sidebar tabs; each shows one or more page sections (data-pages). The Tools tab also shows the tool picked in
+// its sub-tab bar. Old page names (events, scan, ops, ...) still work with goTo() so existing links keep working.
+var TOOL_PAGES = { scan: ['scan'], offline: ['offline'], dns: ['dns'], modules: ['modules'], diag: ['tools', 'ops'] };
+var currentTool = 'scan';
+var PAGE_LOADERS = {
+    events: function() { loadEventHistory(); },
+    quarantine: function() { loadQuarantine(); },
+    protections: function() { loadProtectionCatalog(); loadStatus(); },
+    scan: function() { checkScanStatus(); },
+    report: function() { loadReportPacks(); },
+    tools: function() { refreshDiagnostics(); },
+    ops: function() { loadOps(); },
+    modules: function() { loadModuleAuditor(); }
+};
+function showPages(ids) {
+    var pages = document.getElementsByClassName('page'), wanted = {}, i;
+    for (i = 0; i < ids.length; i++) if (ids[i]) wanted['page-' + ids[i]] = true;
+    for (i = 0; i < pages.length; i++) pages[i].className = wanted[pages[i].id] ? 'page active' : 'page';
+    for (i = 0; i < ids.length; i++) if (PAGE_LOADERS[ids[i]]) PAGE_LOADERS[ids[i]]();
+}
+function selectTool(tool) {
+    if (!TOOL_PAGES[tool]) return;
+    currentTool = tool;
+    var tabs = document.getElementsByClassName('tool-tab');
+    for (var i = 0; i < tabs.length; i++) {
+        var on = tabs[i].getAttribute('data-tool') === tool;
+        tabs[i].className = on ? 'tool-tab active' : 'tool-tab';
+        tabs[i].setAttribute('aria-selected', on ? 'true' : 'false');
+    }
+    showPages(['toolbar'].concat(TOOL_PAGES[tool]));
+}
+function openDefenderOffline() {
+    var status = document.getElementById('offline-status');
+    ensureCsrf(function(token) {
+        apiCall('/api/offline-scan/open', { method: 'POST', headers: { 'X-CSRF-Token': token } }, function(data) {
+            status.textContent = data && data.ok
+                ? 'Windows Security is opening. Follow the steps above.'
+                : "Windows Security couldn't be opened. Open it from the Start menu: Windows Security > Virus & threat protection > Scan options.";
+        });
+    });
+}
 (function() {
     var navItems = document.getElementById('sidebar-nav').getElementsByClassName('nav-item');
-    var pages = document.getElementsByClassName('page');
 
     function handleNavClick(idx) {
         return function() {
-            var i;
-            for (i = 0; i < navItems.length; i++) {
-                navItems[i].className = 'nav-item';
-            }
-            for (i = 0; i < pages.length; i++) {
-                pages[i].className = 'page';
-            }
+            for (var i = 0; i < navItems.length; i++) navItems[i].className = 'nav-item';
             navItems[idx].className = 'nav-item active';
-            var page = navItems[idx].getAttribute('data-page');
-            var pageEl = document.getElementById('page-' + page);
-            if (pageEl) pageEl.className = 'page active';
+            if (navItems[idx].getAttribute('data-page') === 'tools') selectTool(currentTool);
+            else showPages((navItems[idx].getAttribute('data-pages') || '').split(' '));
             document.getElementById('page-title').textContent = navItems[idx].textContent.replace(/^\s+|\s+$/g, '');
-            // Load page-specific data
-            if (page === 'events') loadEventHistory();
-            if (page === 'ops') loadOps();
-            if (page === 'quarantine') loadQuarantine();
-            if (page === 'scan') checkScanStatus();
-            if (page === 'report') loadReportPacks();
-            if (page === 'safety') checkHardenedMode();
-            if (page === 'tools') refreshDiagnostics();
-            if (page === 'modules') loadModuleAuditor();
         };
     }
 
@@ -755,6 +887,85 @@ function renderSensorInventory() {
     document.getElementById('sensor-result-count').textContent = count + ' of ' + rows.length + ' sensors';
 }
 
+//  Protections: plain-language catalogue (/api/protections) joined with the live roster from /api/health.
+// "Online" needs the same evidence as the sensor table: a running task that is collection-checked or heartbeat-confirmed.
+// A running task with neither is shown as "Running, not confirmed" so the page never claims more than the service reports.
+var PROTECTION_CATALOG = null;
+function loadProtectionCatalog() {
+    if (PROTECTION_CATALOG || loadProtectionCatalog.pending) return;
+    loadProtectionCatalog.pending = true;
+    apiCall('/api/protections', {}, function(data) {
+        loadProtectionCatalog.pending = false;
+        if (data && data.protections && data.protections.length) { PROTECTION_CATALOG = data; renderProtections(); }
+        else document.getElementById('pr-list').innerHTML = '<div class="empty-state">The list of protections could not be loaded.</div>';
+    });
+}
+function protectionState(row, healthOk) {
+    if (!healthOk) return { kind: 'unknown', label: renderProtections.at ? 'Status unavailable' : 'Checking...' };
+    if (!row) return { kind: 'offline', label: 'Not running on this PC' };
+    if (row.task === 'Disabled') return { kind: 'offline', label: 'Turned off' };
+    if (row.group === 'attention') return { kind: 'offline', label: 'Offline' };
+    if (row.group === 'standby') return { kind: 'standby', label: row.task === 'Completed' ? 'Finished its startup job' : 'On standby' };
+    if (row.group === 'checked' || row.group === 'task-running') return { kind: 'online', label: 'Online' };
+    return { kind: 'unconfirmed', label: 'Running, not confirmed' };
+}
+function renderProtections(health) {
+    if (typeof health !== 'undefined') { renderProtections.health = health; renderProtections.at = new Date(); }
+    var list = document.getElementById('pr-list');
+    if (!PROTECTION_CATALOG) return;
+    health = renderProtections.health;
+    var healthOk = !!(health && health.ok), rows = healthOk ? sensorRows(health) : [], byName = {}, i;
+    for (i = 0; i < rows.length; i++) byName[rows[i].name] = rows[i];
+    var cats = PROTECTION_CATALOG.categories || [], entries = PROTECTION_CATALOG.protections || [], known = {}, groups = {}, order = [];
+    for (i = 0; i < cats.length; i++) { groups[cats[i].id] = { title: cats[i].title, items: [] }; order.push(cats[i].id); }
+    // Anything running that the catalogue doesn't describe still appears, so the page can't hide a monitor.
+    var all = entries.slice();
+    for (i = 0; i < entries.length; i++) known[entries[i].id] = true;
+    for (i = 0; i < rows.length; i++) if (!known[rows[i].name]) all.push({ id: rows[i].name, title: rows[i].title, protectsFrom: '', category: 'other' });
+    var query = (document.getElementById('pr-search').value || '').toLowerCase(), filter = document.getElementById('pr-filter').value || 'all';
+    var counts = { online: 0, unconfirmed: 0, offline: 0, standby: 0, unknown: 0 };
+    for (i = 0; i < all.length; i++) {
+        var e = all[i], row = byName[e.id], st = protectionState(row, healthOk);
+        counts[st.kind]++;
+        var shownKind = st.kind === 'unconfirmed' ? 'online' : st.kind;
+        if (filter !== 'all' && filter !== shownKind) continue;
+        var title = T(e.title), desc = e.protectsFrom ? T(e.protectsFrom) : '';
+        var cat = groups[e.category] ? e.category : 'other';
+        if (query && (title + ' ' + desc + ' ' + e.id + ' ' + (groups[cat] ? groups[cat].title : '')).toLowerCase().indexOf(query) < 0) continue;
+        if (!groups[cat]) { groups[cat] = { title: 'Other', items: [] }; order.push(cat); }
+        groups[cat].items.push({ e: e, title: title, desc: desc, st: st, reason: st.kind === 'offline' && row ? row.reason : '' });
+    }
+    var html = '';
+    for (i = 0; i < order.length; i++) {
+        var g = groups[order[i]];
+        if (!g.items.length) continue;
+        var up = 0;
+        for (var u = 0; u < g.items.length; u++) if (g.items[u].st.kind === 'online' || g.items[u].st.kind === 'unconfirmed' || g.items[u].st.kind === 'standby') up++;
+        html += '<div class="pr-group"><div class="pr-group-head"><h4>' + esc(T(g.title)) + '</h4><span class="chip ' + (!healthOk ? '' : up === g.items.length ? 'ok' : 'bad') + '">' +
+            (healthOk ? up + ' / ' + g.items.length + ' ' + esc(T('working')) : g.items.length + ' ' + esc(T('protections'))) + '</span></div>';
+        for (var k = 0; k < g.items.length; k++) {
+            var it = g.items[k], chip = it.st.kind === 'online' ? 'ok' : it.st.kind === 'offline' ? 'bad' : it.st.kind === 'unconfirmed' ? 'warn' : '';
+            html += '<div class="pr-item"><span class="pr-dot ' + it.st.kind + '" aria-hidden="true"></span><div class="pr-text"><div class="pr-title" title="' + esc(it.e.id) + '">' + esc(it.title) + '</div>' +
+                (it.desc ? '<div class="pr-desc">' + esc(it.desc) + '</div>' : '') + (it.reason ? '<div class="pr-reason">' + esc(it.reason) + '</div>' : '') +
+                '</div><span class="chip ' + chip + '">' + esc(T(it.st.label)) + '</span></div>';
+        }
+        html += '</div>';
+    }
+    if (!html) html = '<div class="empty-state">No protections match this view.</div>';
+    if (list.innerHTML !== html) list.innerHTML = html;
+    // Standby backups and finished startup jobs are not expected to be running, so they don't count against the total.
+    var total = all.length - counts.standby;
+    document.getElementById('pr-online').textContent = healthOk ? (counts.online + counts.unconfirmed) + ' / ' + total : '\u2013';
+    document.getElementById('pr-online').className = 'card-value' + (healthOk ? (counts.offline ? ' warning' : ' success') : '');
+    document.getElementById('pr-online-sub').textContent = !renderProtections.at ? 'checking...' : !healthOk ? "Gnyida's service isn't answering right now"
+        : counts.unconfirmed ? counts.unconfirmed + ' running but not yet confirmed' : 'running and checked in';
+    document.getElementById('pr-offline').textContent = healthOk ? String(counts.offline) : '\u2013';
+    document.getElementById('pr-offline').className = 'card-value' + (healthOk && counts.offline ? ' danger' : '');
+    document.getElementById('pr-standby').textContent = healthOk ? String(counts.standby) : '\u2013';
+    var at = renderProtections.at;
+    document.getElementById('pr-updated').textContent = at ? 'Live status, updated ' + (at.getHours() < 10 ? '0' : '') + at.getHours() + ':' + (at.getMinutes() < 10 ? '0' : '') + at.getMinutes() + ':' + (at.getSeconds() < 10 ? '0' : '') + at.getSeconds() : '';
+}
+
 function toggleSensorDetails(forceOpen) {
     var panel = document.getElementById('sensor-details'), button = document.getElementById('sensor-toggle');
     var open = typeof forceOpen === 'boolean' ? forceOpen : panel.style.display === 'none';
@@ -764,8 +975,7 @@ function toggleSensorDetails(forceOpen) {
 }
 
 function openSensorHealth() {
-    var items = document.getElementById('sidebar-nav').getElementsByClassName('nav-item');
-    for (var i = 0; i < items.length; i++) if (items[i].getAttribute('data-page') === 'ops') { items[i].onclick(); break; }
+    goTo('ops');
     toggleSensorDetails(true);
     document.getElementById('sensor-filter').value = 'attention';
     renderSensorInventory();
@@ -793,9 +1003,21 @@ var ROW_ICONS = {
     stop: '<circle cx="12" cy="12" r="8"/><path d="m6.5 6.5 11 11"/>', box: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 9h6v6H9z"/>'
 };
 function svgIcon(paths) { return '<svg viewBox="0 0 24 24" aria-hidden="true">' + paths + '</svg>'; }
+// Opens the tab that shows a page section (old names like 'events', 'scan', 'ops' map onto the new tabs).
 function goTo(page) {
-    var items = document.getElementById('sidebar-nav').getElementsByClassName('nav-item');
-    for (var i = 0; i < items.length; i++) if (items[i].getAttribute('data-page') === page) { items[i].onclick(); return; }
+    var items = document.getElementById('sidebar-nav').getElementsByClassName('nav-item'), i;
+    for (var tool in TOOL_PAGES) {
+        if (!TOOL_PAGES.hasOwnProperty(tool)) continue;
+        for (i = 0; i < TOOL_PAGES[tool].length; i++) if (TOOL_PAGES[tool][i] === page || tool === page) { currentTool = tool; page = 'tools'; break; }
+        if (page === 'tools') break;
+    }
+    for (i = 0; i < items.length; i++) {
+        var shows = ' ' + (items[i].getAttribute('data-pages') || '') + ' ';
+        if (items[i].getAttribute('data-page') === page || shows.indexOf(' ' + page + ' ') >= 0) {
+            items[i].onclick();
+            return;
+        }
+    }
 }
 var SIDE_LABELS = {
     ok: 'Protected', limited: 'Running, with limits', attention: 'Needs attention', busy: 'Checking...', stopped: 'Not running'
@@ -834,7 +1056,7 @@ function decideVerdict(status, health) {
     if (status.serviceState === 'Starting')
         return { state: 'busy', title: 'Gnyida is starting', body: 'Protection will be on in a moment.', detail: detail };
     if (status.serviceState === 'Stopped' || (!status.serviceRunning && status.ipcReachable !== false && status.serviceControllerState === 'Stopped'))
-        return { state: 'stopped', title: "Gnyida isn't running", body: "This PC isn't protected right now. Restarting the PC starts Gnyida again. If it keeps stopping, check Protection health.", action: 'Details', onAction: function() { goTo('ops'); }, detail: detail };
+        return { state: 'stopped', title: "Gnyida isn't running", body: "This PC isn't protected right now. Restarting the PC starts Gnyida again. If it keeps stopping, check Tools > Diagnostics.", action: 'Details', onAction: function() { goTo('ops'); }, detail: detail };
     if (status.ipcReachable === false || !status.serviceRunning)
         return { state: 'attention', title: "Gnyida isn't responding", body: "The Gnyida service is installed but not answering. It may be busy or stuck. If this lasts more than a few minutes, restart the PC.", detail: detail };
     if (health && health.ok && health.monitorsUnhealthy > 0) {
@@ -891,6 +1113,7 @@ function loadStatus() {
             if (request !== loadStatus.request) return;
             var ok = health && health.ok;
             renderCoverage(ok ? health : null);
+            renderProtections(ok ? health : null);
             setVerdict(decideVerdict(data, ok ? health : null));
             renderChecks(data, ok ? health : null);
             var now = new Date();
@@ -1774,6 +1997,7 @@ if (I18N_ON) {
 }
 
 //  Init 
+loadProtectionCatalog();
 loadStatus();
 loadOps();
 refreshEvents();

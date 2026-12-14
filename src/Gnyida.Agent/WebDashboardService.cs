@@ -268,6 +268,14 @@ namespace Gnyida.Agent
                 case "/api/health":
                     await HandleHealth(response).ConfigureAwait(false);
                     break;
+                case "/api/protections":
+                    await HandleProtections(response).ConfigureAwait(false);
+                    break;
+                case "/api/offline-scan/open":
+                    if (method != "POST") { response.StatusCode = 405; response.Close(); return; }
+                    if (!ValidateCsrf(request, response)) return;
+                    await HandleOpenDefenderOffline(response).ConfigureAwait(false);
+                    break;
                 case "/api/quarantine":
                     await HandleQuarantine(response).ConfigureAwait(false);
                     break;
@@ -754,6 +762,39 @@ namespace Gnyida.Agent
             }
         }
 
+        /// <summary>
+        /// Opens Windows Security at Virus &amp; threat protection so the user can start a Microsoft Defender Offline scan.
+        /// Windows performs the scan and asks for administrator approval itself; Gnyida starts nothing privileged and
+        /// does not reboot the PC. The URI is a fixed literal: nothing from the request reaches the shell.
+        /// </summary>
+        private async Task HandleOpenDefenderOffline(HttpListenerResponse response)
+        {
+            try
+            {
+                using (System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("windowsdefender://threat/") { UseShellExecute = true })) { }
+                await WriteJson(response, new { ok = true }).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException)
+            {
+                _logger.LogInformation(ex, "[WebDashboard] Windows Security could not be opened");
+                await WriteJson(response, new { ok = false, error = "windows_security_unavailable" }).ConfigureAwait(false);
+            }
+        }
+        /// <summary>Static plain-language catalogue of protections; live state comes from /api/health.</summary>
+        private async Task HandleProtections(HttpListenerResponse response)
+        {
+            byte[] buffer;
+            try { buffer = ProtectionCatalog.GetJsonBytes(); }
+            catch (InvalidOperationException ex)
+            {
+                _logger.LogWarning(ex, "[WebDashboard] Protection catalogue unavailable");
+                await WriteJson(response, new { ok = false, error = "catalog_unavailable" }).ConfigureAwait(false);
+                return;
+            }
+            response.ContentLength64 = buffer.Length;
+            await response.OutputStream.WriteAsync(buffer, 0, buffer.Length).ConfigureAwait(false);
+            response.Close();
+        }
         private async Task HandleQuarantine(HttpListenerResponse response)
         {
             try
