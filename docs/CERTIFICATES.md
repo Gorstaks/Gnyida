@@ -4,6 +4,12 @@ Gnyida separates a review finding from permission to change a Windows trust stor
 
 ## Current implementation
 
+The guard also records certificates newly observed in Root and CA since the
+previous successful store enumeration during service uptime. The first
+enumeration establishes a baseline. This does not identify the installer or
+prove abuse, and does not authorize removal. The baseline is not persisted
+across service restarts.
+
 `RootStoreGuard` inventories Root/CA stores at startup and every 90 seconds in the SYSTEM service. It checks the live certificate context for AuthRoot CTL and Microsoft root-program properties. Missing both markers yields a review-only Tier2 observation, not proof that the certificate was planted. Property-read failures can also leave markers unconfirmed. A marker does not prove a certificate cannot be abused, and placing a certificate in a machine store does not make its origin trustworthy.
 
 Automatic removal, insertion into Disallowed and associated file quarantine require an exact thumbprint on the explicit `CertDistrustList`, plus the existing action-specific safeguards. `CertRemediator` refuses heuristic-only requests at its entry point. Names, broad purpose, a self-signed certificate or absence of a Microsoft marker alone cannot authorize removal. This corrects the older 3.0.4 heuristic-removal design; 3.2.2 introduced the safer mutation boundary.

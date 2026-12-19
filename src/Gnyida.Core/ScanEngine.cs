@@ -963,7 +963,7 @@ namespace Gnyida.Core
             try
             {
                 using var sha = SHA256.Create();
-                using var fs = File.Open(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                using var fs = SharedFileRead.OpenRead(filePath);
                 var hash = sha.ComputeHash(fs);
                 return BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
             }

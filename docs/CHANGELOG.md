@@ -1,4 +1,10 @@
 ﻿# Changelog
+## [4.1.4] - 2026-12-19
+### Changed - certificate observation and file sharing
+- Root and CA additions observed during service uptime are recorded for review, including certificates with Windows trust markers. Addition timing alone does not authorize removal.
+- Hashing in the scan engine and process module audit now permits concurrent writes and deletion, reducing potential contention with installers.
+- Explicit certificate distrust policy is unchanged. The guard cannot reconstruct additions made before its first snapshot.
+
 ## [4.1.3] - 2026-12-14
 ### Changed - simpler dashboard menu
 - The sidebar has five tabs instead of eleven. **Protection** (opens first) shows the status banner, Things to check and the protections list. **Activity** holds the live feed and quarantined files. **Get help** holds Report to police and the personal safety advice. **Tools** has a sub-menu for Scan, Offline scan, DNS setup, Program inspector and Diagnostics; Diagnostics also holds the sensor table and pipeline metrics that were under Protection health. **About** is unchanged apart from the section below. Each tab shows a short description on hover. Existing in-page links (`goTo('events')`, `openSensorHealth()` and so on) still open the right tab.

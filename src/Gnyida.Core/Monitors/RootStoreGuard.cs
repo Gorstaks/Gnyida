@@ -41,6 +41,9 @@ namespace Gnyida.Core.Monitors
 
         // Roots already acted on this process lifetime (avoid re-logging every poll).
         private readonly HashSet<string> _handled = new(StringComparer.OrdinalIgnoreCase);
+        // Per-store snapshots are valid only after a successful enumeration. They
+        // establish observation time, never installation provenance or trust.
+        private readonly Dictionary<string, HashSet<string>> _observedStores = new(StringComparer.OrdinalIgnoreCase);
 
         public RootStoreGuard(
             DetectionEngine detectionEngine,
@@ -91,6 +94,8 @@ namespace Gnyida.Core.Monitors
                 {
                     using var store = new X509Store(name, location);
                     store.Open(OpenFlags.ReadOnly);
+                    var current = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    _observedStores.TryGetValue(label, out var previous);
                     foreach (var cert in store.Certificates)
                     {
                         if (ct.IsCancellationRequested) return;
@@ -98,6 +103,33 @@ namespace Gnyida.Core.Monitors
                         {
                             var norm = CertDistrustList.Normalize(cert.Thumbprint);
                             if (norm.Length == 0) continue;
+
+                            current.Add(norm);
+                            if (previous != null && !previous.Contains(norm))
+                            {
+                                await _eventLogger.LogEventAsync("certificate_store_added", new
+                                {
+                                    ObservedUtc = DateTimeOffset.UtcNow, Store = label,
+                                    Thumbprint = norm, cert.Subject, cert.Issuer,
+                                    Attribution = "Unknown; addition alone does not establish maliciousness"
+                                }, ct).ConfigureAwait(false);
+                                await _detectionEngine.EmitAsync(new DetectionEvent
+                                {
+                                    RuleName = "TLS: Certificate Added to Trust Store",
+                                    Evidence = $"Store={label}, Thumbprint={norm}, Subject='{cert.Subject}', Issuer='{cert.Issuer}'",
+                                    Reasoning = "Certificate appeared since the last successful observation. Legitimate updates and local filters can also add roots. Installer identity and malicious use are unknown.",
+                                    Confidence = 0.5,
+                                    Tier = DetectionTier.Tier2Indicator,
+                                    AuthorizedResponse = ResponseAction.LogOnly,
+                                    ProcessName = "SYSTEM", ProcessId = 0,
+                                    SignalType = SignalType.Generic,
+                                    Metadata = new Dictionary<string, string>
+                                    {
+                                        { "CertThumbprint", norm }, { "CertStore", label },
+                                        { "CertSubject", cert.Subject }, { "CertIssuer", cert.Issuer }
+                                    }
+                                }).ConfigureAwait(false);
+                            }
 
                             // Flag if explicitly distrust-listed OR the analyzer verdict is suspicious.
                             bool listed = CertDistrustList.IsDistrusted(norm);
@@ -110,6 +142,7 @@ namespace Gnyida.Core.Monitors
                         catch (Exception ex) { /* per-cert best effort */ _logger.LogDebug(ex, "[RootStoreGuard] SweepAsync failed"); }
                         finally { cert.Dispose(); }
                     }
+                    _observedStores[label] = current;
                 }
                 catch (Exception ex)
                 {

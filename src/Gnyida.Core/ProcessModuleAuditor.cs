@@ -271,7 +271,7 @@ namespace Gnyida.Core
 
         private static void ComputeHashes(string path, out string md5, out string sha256)
         {
-            using var stream = File.OpenRead(path);
+            using var stream = SharedFileRead.OpenRead(path);
             using var md5Alg = MD5.Create();
             using var sha256Alg = SHA256.Create();
 
