@@ -12,8 +12,8 @@ namespace Gnyida.Core.Monitors
 {
     /// <summary>
     /// Root-store inventory and explicit-thumbprint distrust enforcement.
-    /// Confirmed missing markers can trigger backed-up Root removal. Explicit distrust
-    /// separately authorizes blocking and associated file actions.
+    /// Missing markers are review-only. Exact Windows Disallowed matches and explicit
+    /// thumbprint distrust authorize their respective removal paths.
     /// Store changes do not establish malicious use or installer identity.
     /// </summary>
     public sealed class RootStoreGuard : BackgroundService
@@ -95,7 +95,6 @@ namespace Gnyida.Core.Monitors
                 windowsDisallowed = new HashSet<string>(StringComparer.Ordinal);
             }
             var disallowedDuplicates = new Dictionary<string, X509Certificate2>(StringComparer.Ordinal);
-            var unmarkedRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             // Collect suspicious roots across the trusted stores (dedup by thumbprint).
             var suspicious = new Dictionary<string, X509Certificate2>(StringComparer.OrdinalIgnoreCase);
 
@@ -117,8 +116,6 @@ namespace Gnyida.Core.Monitors
                             if (norm.Length == 0) continue;
 
                             current.Add(norm);
-                            if (name == StoreName.Root && CertSuspicionAnalyzer.HasConfirmedMissingRootMarkers(cert))
-                                unmarkedRoots.Add(norm);
                             if (windowsDisallowed.Count != 0)
                             {
                                 string identity = WindowsDisallowedCertificatePolicy.Identity(cert.RawData);
@@ -208,34 +205,6 @@ namespace Gnyida.Core.Monitors
 
                 // Missing store trust markers are an observation, not removal authority.
                 bool explicitlyDistrusted = CertDistrustList.IsDistrusted(norm);
-                if (mayAct && !explicitlyDistrusted && unmarkedRoots.Contains(norm))
-                {
-                    int removed = _remediator.RemoveUnmarkedRootWithRecovery(cert);
-                    if (removed > 0)
-                    {
-                        await _eventLogger.LogEventAsync("certificate_root_recovered", new
-                        {
-                            ObservedUtc = DateTimeOffset.UtcNow, Thumbprint = norm, cert.Subject,
-                            RemovedFromRootStores = removed, RecoveryStore = "LocalMachine\\GnyidaRootRecovery",
-                            Reason = "Both Windows root markers confirmed absent; private roots can also match",
-                            FilesQuarantined = false
-                        }, ct).ConfigureAwait(false);
-                        await _detectionEngine.EmitAsync(new DetectionEvent
-                        {
-                            RuleName = "TLS: Unmarked Root Removed With Recovery",
-                            Evidence = $"Subject='{cert.Subject}', Thumbprint={norm}, removed from {removed} root store(s)",
-                            Reasoning = "Both Windows root markers were absent. Legitimate private roots can also match. " +
-                                        "The certificate was backed up to GnyidaRootRecovery. No files were quarantined.",
-                            Confidence = 0.5,
-                            Tier = DetectionTier.Tier2Indicator,
-                            AuthorizedResponse = ResponseAction.LogOnly,
-                            ProcessName = "SYSTEM", ProcessId = 0,
-                            SignalType = SignalType.Generic,
-                            Metadata = new Dictionary<string, string> { { "CertThumbprint", norm } }
-                        }).ConfigureAwait(false);
-                        continue;
-                    }
-                }
                 if (!mayAct || !explicitlyDistrusted)
                 {
                     if (!firstSeen) continue;
@@ -455,7 +424,7 @@ namespace Gnyida.Core.Monitors
                   "Remediation outcomes are recorded separately; installer/actor attribution is unknown."
                 : "OS root-program metadata could not be confirmed. This can reflect missing properties or read failure. " +
                   "Certificate age, expiration and subject names do not establish malicious use or TLS interception. " +
-                  "Unmarked Root entries require a verified recovery copy before removal. No file quarantine is authorized by this finding.";
+                  "Missing markers alone do not authorize removal or file quarantine.";
 
             return new DetectionEvent
             {

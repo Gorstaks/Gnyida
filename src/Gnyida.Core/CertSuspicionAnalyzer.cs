@@ -9,8 +9,8 @@ namespace Gnyida.Core
     /// Microsoft root-program (property 105) markers. Missing markers can represent
     /// private/enterprise roots or an unsuccessful property read; they do not prove
     /// planting, malicious use or possession of a private key.
-    /// This observer does not assess EKU or all-purpose usability. Confirmed absence
-    /// can trigger backed-up Root removal, including legitimate private roots.
+    /// This observer does not assess EKU/all-purpose usability and never authorizes
+    /// removal. CertRemediator requires independent explicit thumbprint distrust.
     /// A present marker is not a guarantee against certificate or process abuse.
     /// </summary>
     public static class CertSuspicionAnalyzer
@@ -59,34 +59,13 @@ namespace Gnyida.Core
             => cert != null && HasProp(cert.Handle, MS_ROOT_PROGRAM_POLICY_PROP_ID);
 
         /// <summary>
-        /// True when neither marker can be confirmed. This includes property-read failures.
-        /// Removal uses the stricter HasConfirmedMissingRootMarkers check.
+        /// True when neither marker can be confirmed. This is review-only context,
+        /// including property-read failures, not an autonomous removal verdict.
         /// </summary>
         public static bool IsSuspicious(X509Certificate2 cert)
         {
             if (cert == null) return false;
             return !HasCtlStamp(cert) && !HasMsProgramStamp(cert);
-        }
-
-        /// <summary>Confirms both properties are absent, excluding API failures.</summary>
-        public static bool HasConfirmedMissingRootMarkers(X509Certificate2 cert)
-        {
-            if (cert == null) return false;
-            try
-            {
-                IntPtr handle = cert.Handle;
-                return handle != IntPtr.Zero &&
-                       IsPropertyAbsent(handle, CERT_AUTH_ROOT_SHA256_HASH_PROP_ID) &&
-                       IsPropertyAbsent(handle, MS_ROOT_PROGRAM_POLICY_PROP_ID);
-            }
-            finally { GC.KeepAlive(cert); }
-        }
-
-        private static bool IsPropertyAbsent(IntPtr context, uint property)
-        {
-            uint size = 0;
-            if (CertGetCertificateContextProperty(context, property, null, ref size)) return false;
-            return Marshal.GetLastWin32Error() == unchecked((int)0x80092004); // CRYPT_E_NOT_FOUND
         }
 
         /// <summary>

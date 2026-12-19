@@ -26,7 +26,7 @@ namespace Gnyida.Tests
                 HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
             using var certificate = request.CreateSelfSigned(System.DateTimeOffset.UtcNow.AddMinutes(-1),
                 System.DateTimeOffset.UtcNow.AddDays(1));
-            Assert.True(Gnyida.Core.CertSuspicionAnalyzer.HasConfirmedMissingRootMarkers(certificate));
+            Assert.True(Gnyida.Core.CertSuspicionAnalyzer.IsSuspicious(certificate));
         }
     }
 }

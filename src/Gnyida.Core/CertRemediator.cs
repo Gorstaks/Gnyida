@@ -19,9 +19,8 @@ namespace Gnyida.Core
     ///      <see cref="X509Store"/>; if the cert was already gone from every trusted store we
     ///      still write a thumbprint-keyed Disallowed registry entry as a belt-and-braces block.
     ///
-    /// The separate unmarked-root path backs up and removes Root entries with confirmed
-    /// missing Windows markers. Legitimate private roots can match. The Windows Disallowed
-    /// path removes exact duplicates without blocking or quarantining files.
+    /// The Windows Disallowed path removes exact duplicate Root/CA entries without
+    /// changing Disallowed or quarantining files.
     /// </summary>
     public sealed class CertRemediator
     {
@@ -146,54 +145,6 @@ namespace Gnyida.Core
                 catch (Exception ex)
                 {
                     _logger.LogWarning(ex, "[CertRemediator] Disallowed duplicate removal failed in {Store}/{Loc}", name, location);
-                }
-            }
-            return removed;
-        }
-
-        /// <summary>
-        /// Backs up an unmarked root in a non-trust recovery store before removing it.
-        /// Marker absence can include legitimate private roots. It never blocks the certificate
-        /// or quarantines files. The live store context is checked again before removal.
-        /// </summary>
-        internal int RemoveUnmarkedRootWithRecovery(X509Certificate2 certificate)
-        {
-            byte[] expected = certificate.RawData;
-            int removed = 0;
-            foreach (var location in new[] { StoreLocation.LocalMachine, StoreLocation.CurrentUser })
-            {
-                try
-                {
-                    using var root = new X509Store(StoreName.Root, location);
-                    root.Open(OpenFlags.ReadWrite | OpenFlags.OpenExistingOnly);
-                    var matches = root.Certificates.Find(X509FindType.FindByThumbprint, certificate.Thumbprint, false);
-                    foreach (var match in matches)
-                    {
-                        using (match)
-                        {
-                            if (!match.RawData.SequenceEqual(expected) ||
-                                !CertSuspicionAnalyzer.HasConfirmedMissingRootMarkers(match)) continue;
-
-                            // This custom store does not grant Windows root trust.
-                            using var recovery = new X509Store("GnyidaRootRecovery", StoreLocation.LocalMachine);
-                            recovery.Open(OpenFlags.ReadWrite);
-                            recovery.Add(match);
-                            var saved = recovery.Certificates.Find(X509FindType.FindByThumbprint, match.Thumbprint, false);
-                            bool verified = false;
-                            foreach (var backup in saved)
-                            {
-                                using (backup) verified |= backup.RawData.SequenceEqual(expected);
-                            }
-                            if (!verified || !CertSuspicionAnalyzer.HasConfirmedMissingRootMarkers(match)) continue;
-                            root.Remove(match);
-                            removed++;
-                            _logger.LogWarning("[CertRemediator] Removed unmarked root {Thumb} from {Location}; recovery store GnyidaRootRecovery", match.Thumbprint, location);
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "[CertRemediator] Unmarked root recovery/removal failed for {Location}", location);
                 }
             }
             return removed;

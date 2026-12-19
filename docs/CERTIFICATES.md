@@ -2,18 +2,14 @@
 
 ## Automatic removal
 
-RootStoreGuard checks Root and CA stores at startup and every 90 seconds in the SYSTEM service. A certificate newly observed during service uptime is recorded without attributing its installation to a particular actor.
+RootStoreGuard checks Root and CA stores at startup and every 90 seconds in the SYSTEM service. Newly observed certificates are recorded without attributing installation to a particular actor.
 
-For Root entries, the guard checks the live Windows AuthRoot and Microsoft root-program properties. If both are confirmed absent, it copies the certificate to the machine's GnyidaRootRecovery store, verifies the encoded certificate, and removes the Root entry. A property-read failure cannot authorize removal. This heuristic can remove legitimate private, development, or filtering roots and disrupt applications. A root with either marker present will not match this heuristic. These checks do not establish maliciousness or reproduce Zemana's proprietary rules.
+Missing AuthRoot or Microsoft root-program properties are review evidence only. They cannot establish that a certificate is outside the Windows inbox or that it was used for interception. The guard does not remove a root on this basis.
 
-The guard also removes duplicate Root/CA entries that exactly match a certificate already in the machine Disallowed store, after a live recheck. Neither of these paths adds to Disallowed or quarantines files. Explicit thumbprint distrust retains its separate blocking and file-action policy.
-
-## Recovery
-
-Stop the Gnyida service before restoring a root. Export the certificate from the machine GnyidaRootRecovery store with an elevated certificate-management tool, verify its identity, and restore it to its original Root store. Review the policy before restarting the service or the root may be removed again. Removal events and logs record the thumbprint and store context.
+The guard can remove a duplicate Root or CA entry when the exact encoded certificate is already in the machine Disallowed store. It rechecks the live store before removal. This path does not change Disallowed or quarantine files. Explicit thumbprint distrust retains its separate blocking and file-action policy.
 
 ## Interpretation
 
-CurrentUser in the SYSTEM service refers to the service account. It does not cover every interactive user's store. A marker does not establish that a certificate cannot be abused. A missing marker does not establish possession of a private key or malicious use. Certificate purpose, key access and installer identity require separate investigation.
+CurrentUser in the SYSTEM service refers to the service account. It does not cover every interactive user's store. A Windows trust marker does not establish that a certificate cannot be abused. A missing marker does not establish possession of a private key or malicious use. Certificate purpose, key access and installer identity require separate investigation.
 
 See [requirements](requirements.md), [threat model](THREAT_MODEL.md) and [Windows validation](OFFLINE_VALIDATION.md).

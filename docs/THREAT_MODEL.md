@@ -121,7 +121,7 @@ Versioned subsections below record earlier behavior, not additional current resp
 
 A trusted-store certificate can affect TLS and signed-code trust, but its presence, Subject/Issuer strings or absent OS trust markers do not establish hostile installation or malicious use. `RootStoreGuard` inventories existing certificates as well as later changes. Missing AuthRoot/OS trust markers yield Tier2 LogOnly review findings.
 
-Confirmed missing Windows root markers can cause automatic Root removal after a verified recovery copy. Legitimate private roots can match and applications may fail. Explicit thumbprint distrust separately authorizes Disallowed insertion and associated file quarantine. Exact machine Disallowed matches permit duplicate Root/CA removal.
+Missing Windows root markers are review-only and cannot establish malicious use. Explicit thumbprint distrust authorizes blocking and associated file quarantine. Exact machine Disallowed matches permit duplicate Root/CA removal.
 
 ### v2.8.2 - a new network adapter appearing ("attacker adds his network to mine")
 
@@ -478,7 +478,7 @@ See [design.md](design.md) for the full component inventory (all MonitorGroups +
 | SecureBootIntegrityMonitor | Checks Secure Boot state |
 | ScheduledTaskMonitor | Detects new/modified scheduled tasks |
 | TlsCertificateMonitor | Detects unauthorized root CA installations |
-| RootStoreGuard | Removes confirmed unmarked Root entries after backup, and duplicates of machine Disallowed certificates. Explicit distrust separately authorizes blocking and file actions. |
+| RootStoreGuard | Reviews missing markers without removal. Exact machine Disallowed matches permit duplicate Root/CA removal. Explicit distrust separately authorizes blocking and file actions. |
 | UacBypassSurfaceMonitor | Detects autoelevate binary abuse |
 
 ### Group 5: Credential Protection

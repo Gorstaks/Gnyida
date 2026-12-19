@@ -2,7 +2,7 @@
 ## [4.1.5] - 2026-12-19
 ### Changed - certificate policy and code analysis
 - Enable the machine WinINet server certificate revocation policy.
-- Remove duplicate Root/CA entries when the exact certificate is already in machine Disallowed. Automatically back up and remove Root entries with both Windows markers confirmed absent. Legitimate private roots can match.
+- Remove duplicate Root/CA entries only when the exact certificate is already in machine Disallowed. Missing markers remain review-only because they cannot establish inbox provenance or malicious use.
 - Use ordinal comparisons for ScriptKiddieShield path and prefix checks identified by Roslyn.
 
 ## [4.1.4] - 2026-12-19
