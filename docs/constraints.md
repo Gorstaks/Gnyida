@@ -1,5 +1,11 @@
 # Gnyida - Constraints
 
+The optional ScriptKiddieShield policy applies to administrators and blocks
+listed script types under Windows and Program Files. This can interrupt
+installers and maintenance. Registry rules cover supported launch paths;
+interpreter monitoring is best-effort and cannot guarantee blocking in-memory
+or extensionless scripts.
+
 **Version: 3.6.6**
 
 3.4.5 scope, explicitly authorized by the owner: Gnyida is online-capable; the Service may perform fixed HTTPS hash-only reputation requests. Inbound-only image rules cover Service/Guard and Agent; old outbound self-blocks are removed. Outbound threat reporting remains removed. NanoAV coverage follows Gnyida policy; its archived independent engine is no longer packaged or executed. An exact current malware-feed match may authorize the separately compiled, audited, bounded pinned-file containment policy, never a process kill or a Tier2 response. See [integration limits](NANOAV.md).

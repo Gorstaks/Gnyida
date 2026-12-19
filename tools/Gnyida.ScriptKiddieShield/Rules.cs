@@ -124,11 +124,8 @@ namespace ScriptKiddieShield
         }
 
         /// <param name="administrator">
-        /// The process runs elevated or as SYSTEM. Like Safer's PolicyScope=1, the two location rules that mirror
-        /// the Safer policy (script host by name, interpreter running a script outside Windows/Program Files)
-        /// do not apply, so elevated installers can run what they extract to %TEMP%. Every behaviour rule
-        /// (encoded or download PowerShell, Office/browser children, LOLBin downloads, ransomware preparation,
-        /// filename spoofing) still applies.
+        /// The process runs elevated or as SYSTEM. Script host and script argument rules also
+        /// apply to elevated processes.
         /// </param>
         public static string Evaluate(string exePath, string commandLine, string parentName, bool administrator)
         {
@@ -143,17 +140,16 @@ namespace ScriptKiddieShield
                 return "double extension executable (" + Path.GetFileName(exePath) + ")";
 
             // Layer 2 mirror of the Safer policy: script hosts never run.
-            if (!administrator && HostSet.Contains(name))
+            if (HostSet.Contains(name))
                 return "script host " + name + " is blocked";
 
             // Mirror of the Safer script-extension rules for interpreters, which Safer cannot see
             // because the script is only an argument (python x.py, cmd /c x.bat, powershell -File x.ps1).
-            if (!administrator && Interpreters.Contains(name) && !string.IsNullOrEmpty(cmd))
+            if (Interpreters.Contains(name) && !string.IsNullOrEmpty(cmd))
             {
                 foreach (Match m in ScriptToken.Matches(cmd))
                 {
-                    if (!IsAllowedLocation(m.Value))
-                        return name + " running script " + m.Value + " outside Windows/Program Files";
+                    return name + " running script " + m.Value;
                 }
             }
 

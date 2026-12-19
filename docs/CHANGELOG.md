@@ -1,4 +1,10 @@
 ﻿# Changelog
+## [4.1.6] - 2026-12-19
+### Changed - stricter script blocking
+- ScriptKiddieShield covers CommonJS, JavaScript modules and TypeScript extensions.
+- Script policies now apply to administrators and scripts under Windows and Program Files. This can interrupt installers and maintenance tasks that use scripts.
+- Regenerated Restrictions.reg from the bundled policy. Interpreter monitoring remains best-effort and cannot block every form of in-memory execution.
+
 ## [4.1.5] - 2026-12-19
 ### Changed - certificate policy and code analysis
 - Enable the machine WinINet server certificate revocation policy.

@@ -162,7 +162,7 @@ namespace ScriptKiddieShield
                 string cmd = full ? ProcInfo.CommandLine(h) : null;
                 string reason = Rules.Evaluate(exe, cmd, parentName, ProcInfo.RunsAsAdministrator(h));
                 if (reason == null) return;
-                if (IsAllowed(cmd)) return;
+                if (IsAllowed(cmd) && !reason.Contains(" running script ") && !reason.StartsWith("script host ", StringComparison.Ordinal)) return;
 
                 string line = reason + " | pid " + r.Pid + " " + exe + " | parent " + (parentName ?? "?") + " (" + r.ParentPid + ") | " + Trim(cmd);
                 if (_audit) { Logger.Write("AUDIT  would block: " + line); return; }

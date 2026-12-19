@@ -1,6 +1,6 @@
 # ScriptKiddieShield
 
-> **In Gnyida:** this folder is the ScriptKiddieShield project, built by `Gnyida.ScriptKiddieShield.csproj` (same sources, plus a `--quiet` flag: no message boxes, result as exit code). Gnyida setup offers it as an optional task (off by default) and runs `install --quiet`, or `install --audit --quiet` for "log only". Changes for Gnyida: no Safer folder rule for `Windows\Temp` (elevated installers run from there), and a runtime check that stops PowerShell engine hosts other than Windows' own, PowerShell 7 and `Gnyida.PolicyHost.exe` in the Gnyida service folder. Gnyida reads `shield.log` into log-only dashboard events (`ScriptKiddieShieldLogMonitor`) and runs its own firewall management in `Gnyida.PolicyHost.exe`, so it keeps working under the shield's Constrained Language Mode. Uninstalling Gnyida removes the shield only if Gnyida setup turned it on.
+> **In Gnyida:** the bundled shield is optional in setup. It applies machine-wide script rules, including to administrators. Gnyida uses its compiled policy host for firewall management.
 
 One exe. Run it, accept the UAC prompt once, and forget it. It blocks script execution of every kind with two independent layers that overlap on purpose.
 
@@ -30,7 +30,7 @@ Install copies the exe to `%ProgramFiles%\ScriptKiddieShield`, registers an auto
 
 Applied at install and re-applied every 30 seconds (and for every user that logs in). Any drift is repaired and logged.
 
-- Safer (SRP) rules: about 75 script file types and about 40 script hosts and helpers are Disallowed for non-elevated processes (`PolicyScope=1`, "all users except local administrators"), so elevated installers can run the scripts they extract to `%TEMP%`. Safer ranks `*.ext` above a folder rule, so the Windows/Program Files exemption is made of higher-ranked rules: exact paths for Windows' own `.com`/`.msc`/`.scr` files (`chcp.com`, `more.com`, `devmgmt.msc`, ...) and `<Program Files>\*.ext` rules (one to six folders deep) for `.bat`, `.cmd`, `.com`, `.msc` and `.ps1`. The user-writable folders inside Windows (`Tasks`, `Tracing`, and others) stay Disallowed. `Windows\Temp` has no Safer folder rule: elevated installers (WiX bundles such as vc_redist and the .NET runtimes) start their UI from there. Script files there are still blocked by type, and the runtime layer still treats `Windows\Temp` as untrusted.
+- Safer applies to administrators and blocks listed script types in Windows and Program Files too. Installers and maintenance tasks that use scripts may fail.
 - `SYSTEM\CurrentControlSet\Control\Srp\Gp\RuleCount` is kept at 0. Windows only applies the Safer policy when that value is 0.
 - Windows Script Host disabled for machine and user.
 - Double-clicking a script, batch file, `.reg`, `.jar`, `.py`, `.ahk` and similar opens a read-only viewer built into this exe. Nothing runs.
@@ -43,7 +43,7 @@ Applied at install and re-applied every 30 seconds (and for every user that logs
 Polls the process list every 40 ms. Each new process is suspended while it is checked, then resumed or killed. This repeats the static rules and adds behaviour checks:
 
 - Script hosts (`wscript`, `cscript`, `mshta`, `wmic`, `cmstp`, ...) never run.
-- An interpreter (`cmd`, `powershell`, `python`, `perl`, `node`, `java`, AutoHotkey, `regsvr32`, `rundll32`, `msbuild`, ...) is killed if its command line names a script file outside Windows and Program Files. Like Safer's `PolicyScope=1`, this rule and the script-host rule skip a process whose token has Administrators enabled (elevated or SYSTEM); every behaviour rule below still applies to it. This closes the gap that Safer cannot see: `python x.py`, `cmd /c x.bat`, `powershell -File x.ps1`.
+- The runtime layer stops recognized interpreters when their command line names a script, including elevated processes and scripts under Windows or Program Files. Monitoring is best-effort and cannot prevent every in-memory or renamed script.
 - PowerShell: encoded commands, version-2 downgrade, hidden window with download or in-memory primitives.
 - Office, PDF readers, browsers, mail clients and archivers spawning shells or interpreters.
 - certutil, bitsadmin, regsvr32, rundll32, wmic and msiexec used as downloaders or script launchers.
@@ -58,12 +58,12 @@ Polls the process list every 40 ms. Each new process is suspended while it is ch
 
 ## Allowing something
 
-- Put the script under `Program Files` or `Windows`: passes both layers.
-- Or add a substring of its command line to `allowlist.txt`: bypasses the runtime layer only. Safer still blocks the file type, so use this for interpreter-driven scripts, not for `.bat`/`.cmd` launched directly.
+- Windows and Program Files no longer exempt script files.
+- The runtime allowlist does not exempt recognized script arguments or script hosts.
 
 ## Expect disruption
 
-This is deliberately strict. Python, Node, PowerShell and batch files outside Program Files will be killed, `cscript`, `wmic`, `wsl` and `bash` do not run, and `.ps1` files need a signature. Use `--audit` first.
+This policy can interrupt installers and Windows maintenance tasks that use scripts. Use `--audit` to observe runtime decisions before enforcement.
 
 ## Limits
 
