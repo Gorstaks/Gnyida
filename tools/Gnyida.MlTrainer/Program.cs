@@ -123,7 +123,7 @@ namespace Gnyida.MlTrainer
             }
             finally
             {
-                try { File.Delete(csvPath); } catch { }
+                DeleteTemporaryCsv(csvPath);
             }
         }
 
@@ -327,8 +327,15 @@ namespace Gnyida.MlTrainer
             }
             finally
             {
-                if (extracted) { try { File.Delete(csvPath); } catch { } }
+                if (extracted) DeleteTemporaryCsv(csvPath);
             }
+        }
+
+        private static void DeleteTemporaryCsv(string path)
+        {
+            try { File.Delete(path); }
+            catch (IOException ex) { Console.Error.WriteLine($"Temporary CSV cleanup failed: {ex.Message}"); }
+            catch (UnauthorizedAccessException ex) { Console.Error.WriteLine($"Temporary CSV cleanup failed: {ex.Message}"); }
         }
 
         private static string ExtractCsv(string zipPath)

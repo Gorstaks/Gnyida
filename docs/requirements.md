@@ -363,8 +363,8 @@ The user-session Agent must provide a Settings window (tray menu + double-click)
 ### FR-24: Root-store review and explicit distrust enforcement (3.2.2 / 3.2.3)
 
 - `RootStoreGuard` inventories Root/CA stores on startup and every 90 seconds in the SYSTEM service.
-- Missing Microsoft trust markers are uncertain Tier2 LogOnly review findings; absence is never removal, Disallowed insertion or file-quarantine authority.
-- Only a thumbprint explicitly authorized by `CertDistrustList` may enter the certificate mutation path. `CertRemediator` enforces this at its entry point; names and signature-chain shape cannot authorize it.
+- Root entries with both Windows markers confirmed absent are backed up to GnyidaRootRecovery and removed after verification. Marker read failures never authorize removal. Legitimate private roots can match. Exact machine Disallowed matches may be removed from Root/CA without file quarantine.
+- Confirmed missing Windows root markers permit Root removal after a verified recovery copy. Explicit thumbprint distrust separately authorizes blocking and file actions. Names and signature-chain shape alone cannot authorize either path.
 - Existing protected-path, blast-radius and action-specific response safeguards still apply to associated files.
 - On net48, chain-shape enrichment that could trigger AIA downloads is omitted. Signature verification uses cached URL data; the guard does not fetch certificate material.
 - CurrentUser stores refer to the service's security context; do not infer inventory of every logged-on user's certificate store.

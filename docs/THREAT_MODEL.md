@@ -121,7 +121,7 @@ Versioned subsections below record earlier behavior, not additional current resp
 
 A trusted-store certificate can affect TLS and signed-code trust, but its presence, Subject/Issuer strings or absent OS trust markers do not establish hostile installation or malicious use. `RootStoreGuard` inventories existing certificates as well as later changes. Missing AuthRoot/OS trust markers yield Tier2 LogOnly review findings.
 
-Autonomous removal, Disallowed insertion and associated file quarantine require an exact thumbprint in the explicit `CertDistrustList`, with the existing mutation policy and file protections. The remediator refuses heuristic-only requests. Historical list entries for three legitimate Microsoft roots were removed; old logs are not authorization to distrust them again. Local administrative rights and incomplete telemetry remain limits, and recorded action labels alone do not prove final store state.
+Confirmed missing Windows root markers can cause automatic Root removal after a verified recovery copy. Legitimate private roots can match and applications may fail. Explicit thumbprint distrust separately authorizes Disallowed insertion and associated file quarantine. Exact machine Disallowed matches permit duplicate Root/CA removal.
 
 ### v2.8.2 - a new network adapter appearing ("attacker adds his network to mine")
 
@@ -478,7 +478,7 @@ See [design.md](design.md) for the full component inventory (all MonitorGroups +
 | SecureBootIntegrityMonitor | Checks Secure Boot state |
 | ScheduledTaskMonitor | Detects new/modified scheduled tasks |
 | TlsCertificateMonitor | Detects unauthorized root CA installations |
-| RootStoreGuard | Reviews missing trust markers as Tier2 LogOnly; only explicit thumbprint distrust policy authorizes certificate mutations and associated file actions |
+| RootStoreGuard | Removes confirmed unmarked Root entries after backup, and duplicates of machine Disallowed certificates. Explicit distrust separately authorizes blocking and file actions. |
 | UacBypassSurfaceMonitor | Detects autoelevate binary abuse |
 
 ### Group 5: Credential Protection

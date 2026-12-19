@@ -275,7 +275,7 @@ namespace ScriptKiddieShield
                     if (!string.IsNullOrEmpty(image))
                     {
                         image = Environment.ExpandEnvironmentVariables(image.Trim());
-                        string exe = image.StartsWith("\"") ? image.Substring(1, Math.Max(0, image.IndexOf('"', 1) - 1)) : image.Split(' ')[0];
+                        string exe = image.StartsWith("\"", StringComparison.Ordinal) ? image.Substring(1, Math.Max(0, image.IndexOf('"', 1) - 1)) : image.Split(' ')[0];
                         if (exe.Length > 0) dir = Path.GetDirectoryName(Path.GetFullPath(exe));
                     }
                 }
@@ -306,7 +306,7 @@ namespace ScriptKiddieShield
                     foreach (string raw in File.ReadAllLines(AllowFile))
                     {
                         string s = raw.Trim();
-                        if (s.Length > 0 && !s.StartsWith("#")) l.Add(s.ToLowerInvariant());
+                        if (s.Length > 0 && !s.StartsWith("#", StringComparison.Ordinal)) l.Add(s.ToLowerInvariant());
                     }
                     _allow = l.ToArray();
                     _allowLoaded = t;

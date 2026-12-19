@@ -12,8 +12,8 @@ namespace Gnyida.Core.Monitors
 {
     /// <summary>
     /// Root-store inventory and explicit-thumbprint distrust enforcement.
-    /// Missing OS trust markers are review-only Tier2 findings. Only an explicit
-    /// CertDistrustList identity can authorize removal, blocking or associated file actions.
+    /// Confirmed missing markers can trigger backed-up Root removal. Explicit distrust
+    /// separately authorizes blocking and associated file actions.
     /// Store changes do not establish malicious use or installer identity.
     /// </summary>
     public sealed class RootStoreGuard : BackgroundService
@@ -41,6 +41,7 @@ namespace Gnyida.Core.Monitors
 
         // Roots already acted on this process lifetime (avoid re-logging every poll).
         private readonly HashSet<string> _handled = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _reportedWindowsDuplicates = new(StringComparer.Ordinal);
         // Per-store snapshots are valid only after a successful enumeration. They
         // establish observation time, never installation provenance or trust.
         private readonly Dictionary<string, HashSet<string>> _observedStores = new(StringComparer.OrdinalIgnoreCase);
@@ -84,6 +85,17 @@ namespace Gnyida.Core.Monitors
 
         private async Task SweepAsync(CancellationToken ct)
         {
+            // Windows machine distrust is an independent, explicit policy anchor. A failed
+            // read authorizes no removals, and never promotes heuristic findings.
+            HashSet<string> windowsDisallowed;
+            try { windowsDisallowed = WindowsDisallowedCertificatePolicy.ReadMachineIdentities(); }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "[RootStoreGuard] Machine Disallowed store unavailable");
+                windowsDisallowed = new HashSet<string>(StringComparer.Ordinal);
+            }
+            var disallowedDuplicates = new Dictionary<string, X509Certificate2>(StringComparer.Ordinal);
+            var unmarkedRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             // Collect suspicious roots across the trusted stores (dedup by thumbprint).
             var suspicious = new Dictionary<string, X509Certificate2>(StringComparer.OrdinalIgnoreCase);
 
@@ -105,6 +117,18 @@ namespace Gnyida.Core.Monitors
                             if (norm.Length == 0) continue;
 
                             current.Add(norm);
+                            if (name == StoreName.Root && CertSuspicionAnalyzer.HasConfirmedMissingRootMarkers(cert))
+                                unmarkedRoots.Add(norm);
+                            if (windowsDisallowed.Count != 0)
+                            {
+                                string identity = WindowsDisallowedCertificatePolicy.Identity(cert.RawData);
+                                if (windowsDisallowed.Contains(identity))
+                                {
+                                    if (!disallowedDuplicates.ContainsKey(identity))
+                                        disallowedDuplicates.Add(identity, new X509Certificate2(cert.RawData));
+                                    continue;
+                                }
+                            }
                             if (previous != null && !previous.Contains(norm))
                             {
                                 await _eventLogger.LogEventAsync("certificate_store_added", new
@@ -150,11 +174,28 @@ namespace Gnyida.Core.Monitors
                 }
             }
 
+            bool mayAct = ResponsePolicy.MayPerformInlineHostMutation(_config);
+            foreach (var entry in disallowedDuplicates)
+            {
+                var duplicate = entry.Value;
+                using (duplicate)
+                {
+                    if (ct.IsCancellationRequested) continue;
+                    int removed = mayAct ? _remediator.RemoveWindowsDisallowedDuplicate(duplicate) : 0;
+                    if (!_reportedWindowsDuplicates.Add(entry.Key) && removed == 0) continue;
+                    await _eventLogger.LogEventAsync("certificate_windows_disallowed_duplicate", new
+                    {
+                        ObservedUtc = DateTimeOffset.UtcNow, duplicate.Thumbprint, duplicate.Subject,
+                        RemovedFromTrustStores = removed,
+                        Authority = "Exact DER match in machine Disallowed store",
+                        FilesQuarantined = false
+                    }, ct).ConfigureAwait(false);
+                }
+            }
             if (suspicious.Count == 0) return;
 
             // Autonomous removal is a host mutation - gate on ActiveResponse. If disabled, we
             // still surface a log-only finding. Heuristic-only findings remain Tier2.
-            bool mayAct = ResponsePolicy.MayPerformInlineHostMutation(_config);
 
             foreach (var kvp in suspicious)
             {
@@ -167,6 +208,34 @@ namespace Gnyida.Core.Monitors
 
                 // Missing store trust markers are an observation, not removal authority.
                 bool explicitlyDistrusted = CertDistrustList.IsDistrusted(norm);
+                if (mayAct && !explicitlyDistrusted && unmarkedRoots.Contains(norm))
+                {
+                    int removed = _remediator.RemoveUnmarkedRootWithRecovery(cert);
+                    if (removed > 0)
+                    {
+                        await _eventLogger.LogEventAsync("certificate_root_recovered", new
+                        {
+                            ObservedUtc = DateTimeOffset.UtcNow, Thumbprint = norm, cert.Subject,
+                            RemovedFromRootStores = removed, RecoveryStore = "LocalMachine\\GnyidaRootRecovery",
+                            Reason = "Both Windows root markers confirmed absent; private roots can also match",
+                            FilesQuarantined = false
+                        }, ct).ConfigureAwait(false);
+                        await _detectionEngine.EmitAsync(new DetectionEvent
+                        {
+                            RuleName = "TLS: Unmarked Root Removed With Recovery",
+                            Evidence = $"Subject='{cert.Subject}', Thumbprint={norm}, removed from {removed} root store(s)",
+                            Reasoning = "Both Windows root markers were absent. Legitimate private roots can also match. " +
+                                        "The certificate was backed up to GnyidaRootRecovery. No files were quarantined.",
+                            Confidence = 0.5,
+                            Tier = DetectionTier.Tier2Indicator,
+                            AuthorizedResponse = ResponseAction.LogOnly,
+                            ProcessName = "SYSTEM", ProcessId = 0,
+                            SignalType = SignalType.Generic,
+                            Metadata = new Dictionary<string, string> { { "CertThumbprint", norm } }
+                        }).ConfigureAwait(false);
+                        continue;
+                    }
+                }
                 if (!mayAct || !explicitlyDistrusted)
                 {
                     if (!firstSeen) continue;
@@ -386,7 +455,7 @@ namespace Gnyida.Core.Monitors
                   "Remediation outcomes are recorded separately; installer/actor attribution is unknown."
                 : "OS root-program metadata could not be confirmed. This can reflect missing properties or read failure. " +
                   "Certificate age, expiration and subject names do not establish malicious use or TLS interception. " +
-                  "Review-only context: no removal, file quarantine or actor response is authorized.";
+                  "Unmarked Root entries require a verified recovery copy before removal. No file quarantine is authorized by this finding.";
 
             return new DetectionEvent
             {
@@ -397,7 +466,7 @@ namespace Gnyida.Core.Monitors
                 Evidence = evidence,
                 Reasoning = reasoning,
                 Confidence = listed ? 0.95 : 0.5,
-                // Heuristics cannot authorize host mutation; only explicit identity policy may act.
+                // This finding never authorizes a further response action.
                 Tier = listed ? DetectionTier.Tier1Behavioral : DetectionTier.Tier2Indicator,
                 AuthorizedResponse = removed ? ResponseAction.RemoveCert : ResponseAction.LogOnly,
                 ProcessName = "SYSTEM",

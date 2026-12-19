@@ -113,7 +113,7 @@ namespace ScriptKiddieShield
 
         private static bool StartsWithDir(string path, string dir)
         {
-            if (!dir.EndsWith("\\")) dir += "\\";
+            if (!dir.EndsWith("\\", StringComparison.Ordinal)) dir += "\\";
             return path.StartsWith(dir, StringComparison.OrdinalIgnoreCase);
         }
 

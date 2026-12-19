@@ -347,7 +347,7 @@ namespace ScriptKiddieShield
             foreach (string sid in Registry.Users.GetSubKeyNames())
             {
                 if (sid.EndsWith("_Classes", StringComparison.OrdinalIgnoreCase)) continue;
-                if (!sid.StartsWith("S-1-5-21-") && !sid.StartsWith("S-1-12-1-")) continue;
+                if (!sid.StartsWith("S-1-5-21-", StringComparison.Ordinal) && !sid.StartsWith("S-1-12-1-", StringComparison.Ordinal)) continue;
                 try { RegistryKey k = Registry.Users.OpenSubKey(sid, true); if (k != null) r.Add(k); } catch { }
             }
             return r;

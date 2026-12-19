@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32;
@@ -7,7 +8,7 @@ using Microsoft.Win32;
 namespace Gnyida.Core
 {
     /// <summary>
-    /// SYSTEM-side certificate remediation primitive. Goal-oriented: make the target cert
+    /// SYSTEM-side certificate remediation. Explicit distrust makes the target cert
     /// (identified by thumbprint) <b>untrusted and blocked</b>, by whatever means are most
     /// reliable - a superset of what Registry\Certificates.reg does:
     ///
@@ -18,10 +19,9 @@ namespace Gnyida.Core
     ///      <see cref="X509Store"/>; if the cert was already gone from every trusted store we
     ///      still write a thumbprint-keyed Disallowed registry entry as a belt-and-braces block.
     ///
-    /// This is a host mutation. It runs only when explicitly invoked from the dashboard
-    /// remediation action (user-triggered), never autonomously, and only for thumbprints on
-    /// <see cref="CertDistrustList"/> (fail-closed - an attacker-chosen thumbprint cannot drive
-    /// arbitrary cert removal through this path).
+    /// The separate unmarked-root path backs up and removes Root entries with confirmed
+    /// missing Windows markers. Legitimate private roots can match. The Windows Disallowed
+    /// path removes exact duplicates without blocking or quarantining files.
     /// </summary>
     public sealed class CertRemediator
     {
@@ -113,6 +113,90 @@ namespace Gnyida.Core
                 Thumbprint = thumbprint,
                 Message = "Certificate lacks explicit distrust authorization; heuristic-only removal refused."
             };
+        }
+
+        /// <summary>
+        /// Removes duplicate trust for an exact certificate already explicitly disallowed by
+        /// the machine Windows store. Never changes the Disallowed store or associated files.
+        /// </summary>
+        internal int RemoveWindowsDisallowedDuplicate(X509Certificate2 certificate)
+        {
+            byte[] expected = certificate.RawData;
+            int removed = 0;
+            foreach (var (name, location) in TrustStores)
+            {
+                if (name != StoreName.Root && name != StoreName.CertificateAuthority) continue;
+                try
+                {
+                    using var store = new X509Store(name, location);
+                    store.Open(OpenFlags.ReadWrite | OpenFlags.OpenExistingOnly);
+                    var matches = store.Certificates.Find(X509FindType.FindByThumbprint, certificate.Thumbprint, false);
+                    foreach (var match in matches)
+                    {
+                        using (match)
+                        {
+                            // Recheck the live machine distrust store and exact DER before removal.
+                            if (!match.RawData.SequenceEqual(expected) ||
+                                !WindowsDisallowedCertificatePolicy.IsMachineDisallowed(expected)) continue;
+                            store.Remove(match);
+                            removed++;
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "[CertRemediator] Disallowed duplicate removal failed in {Store}/{Loc}", name, location);
+                }
+            }
+            return removed;
+        }
+
+        /// <summary>
+        /// Backs up an unmarked root in a non-trust recovery store before removing it.
+        /// Marker absence can include legitimate private roots. It never blocks the certificate
+        /// or quarantines files. The live store context is checked again before removal.
+        /// </summary>
+        internal int RemoveUnmarkedRootWithRecovery(X509Certificate2 certificate)
+        {
+            byte[] expected = certificate.RawData;
+            int removed = 0;
+            foreach (var location in new[] { StoreLocation.LocalMachine, StoreLocation.CurrentUser })
+            {
+                try
+                {
+                    using var root = new X509Store(StoreName.Root, location);
+                    root.Open(OpenFlags.ReadWrite | OpenFlags.OpenExistingOnly);
+                    var matches = root.Certificates.Find(X509FindType.FindByThumbprint, certificate.Thumbprint, false);
+                    foreach (var match in matches)
+                    {
+                        using (match)
+                        {
+                            if (!match.RawData.SequenceEqual(expected) ||
+                                !CertSuspicionAnalyzer.HasConfirmedMissingRootMarkers(match)) continue;
+
+                            // This custom store does not grant Windows root trust.
+                            using var recovery = new X509Store("GnyidaRootRecovery", StoreLocation.LocalMachine);
+                            recovery.Open(OpenFlags.ReadWrite);
+                            recovery.Add(match);
+                            var saved = recovery.Certificates.Find(X509FindType.FindByThumbprint, match.Thumbprint, false);
+                            bool verified = false;
+                            foreach (var backup in saved)
+                            {
+                                using (backup) verified |= backup.RawData.SequenceEqual(expected);
+                            }
+                            if (!verified || !CertSuspicionAnalyzer.HasConfirmedMissingRootMarkers(match)) continue;
+                            root.Remove(match);
+                            removed++;
+                            _logger.LogWarning("[CertRemediator] Removed unmarked root {Thumb} from {Location}; recovery store GnyidaRootRecovery", match.Thumbprint, location);
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "[CertRemediator] Unmarked root recovery/removal failed for {Location}", location);
+                }
+            }
+            return removed;
         }
 
         /// <summary>

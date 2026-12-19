@@ -1025,6 +1025,10 @@ namespace Gnyida.Core
             }
 
             // --- TLS Hardening ---
+            // Enable the machine policy for server-certificate revocation in WinINet.
+            // Applications using their own TLS stack may have separate settings.
+            var revocation = ServerCertificateRevocationPolicy;
+            SetRegistryDword(revocation.Key, revocation.Name, revocation.Value);
             // Enable TLS 1.3 client support
             SetRegistryDword(@"SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL\Protocols\TLS 1.3\Client", "Enabled", 1);
             SetRegistryDword(@"SYSTEM\CurrentControlSet\Control\SecurityProviders\SCHANNEL\Protocols\TLS 1.3\Client", "DisabledByDefault", 0);
@@ -1083,6 +1087,9 @@ namespace Gnyida.Core
                 SetRegistryDword($@"{basePath}\Services\UPnPFramework", "Enabled", 0);
             }
         }
+
+        internal static (string Key, string Name, int Value) ServerCertificateRevocationPolicy =>
+            (@"Software\Policies\Microsoft\Windows\CurrentVersion\Internet Settings", "CertificateRevocation", 1);
 
         /// <summary>
         /// Registry-only mitigations for local privilege escalation. These never change user-rights

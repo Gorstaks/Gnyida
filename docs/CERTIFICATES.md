@@ -1,25 +1,19 @@
-# Certificate trust and removal (3.2.3)
+# Certificate trust and removal (4.1.5)
 
-Gnyida separates a review finding from permission to change a Windows trust store.
+## Automatic removal
 
-## Current implementation
+RootStoreGuard checks Root and CA stores at startup and every 90 seconds in the SYSTEM service. A certificate newly observed during service uptime is recorded without attributing its installation to a particular actor.
 
-The guard also records certificates newly observed in Root and CA since the
-previous successful store enumeration during service uptime. The first
-enumeration establishes a baseline. This does not identify the installer or
-prove abuse, and does not authorize removal. The baseline is not persisted
-across service restarts.
+For Root entries, the guard checks the live Windows AuthRoot and Microsoft root-program properties. If both are confirmed absent, it copies the certificate to the machine's GnyidaRootRecovery store, verifies the encoded certificate, and removes the Root entry. A property-read failure cannot authorize removal. This heuristic can remove legitimate private, development, or filtering roots and disrupt applications. A root with either marker present will not match this heuristic. These checks do not establish maliciousness or reproduce Zemana's proprietary rules.
 
-`RootStoreGuard` inventories Root/CA stores at startup and every 90 seconds in the SYSTEM service. It checks the live certificate context for AuthRoot CTL and Microsoft root-program properties. Missing both markers yields a review-only Tier2 observation, not proof that the certificate was planted. Property-read failures can also leave markers unconfirmed. A marker does not prove a certificate cannot be abused, and placing a certificate in a machine store does not make its origin trustworthy.
+The guard also removes duplicate Root/CA entries that exactly match a certificate already in the machine Disallowed store, after a live recheck. Neither of these paths adds to Disallowed or quarantines files. Explicit thumbprint distrust retains its separate blocking and file-action policy.
 
-Automatic removal, insertion into Disallowed and associated file quarantine require an exact thumbprint on the explicit `CertDistrustList`, plus the existing action-specific safeguards. `CertRemediator` refuses heuristic-only requests at its entry point. Names, broad purpose, a self-signed certificate or absence of a Microsoft marker alone cannot authorize removal. This corrects the older 3.0.4 heuristic-removal design; 3.2.2 introduced the safer mutation boundary.
+## Recovery
 
-On net48, chain-shape enrichment that cannot prevent AIA downloads is omitted. Signature verification uses cached URL data. CurrentUser enumeration by the SYSTEM service is scoped to its own context; it does not establish inventory of every interactive user's personal store.
+Stop the Gnyida service before restoring a root. Export the certificate from the machine GnyidaRootRecovery store with an elevated certificate-management tool, verify its identity, and restore it to its original Root store. Review the policy before restarting the service or the root may be removed again. Removal events and logs record the thumbprint and store context.
 
-## Purpose and attacker usability
+## Interpretation
 
-A non-system certificate permitting code signing or all purposes is useful review context, particularly if newly installed or linked to suspicious execution. Windows' all-purposes display can mean no EKU restriction; it does not mean an attacker possesses the corresponding private key. Assess effective chain/application-policy restrictions, CA versus leaf role, private-key presence and access, installation provenance, and observed use. The absence of a local private key does not exclude use of a key held elsewhere.
+CurrentUser in the SYSTEM service refers to the service account. It does not cover every interactive user's store. A marker does not establish that a certificate cannot be abused. A missing marker does not establish possession of a private key or malicious use. Certificate purpose, key access and installer identity require separate investigation.
 
-The current guard does **not** implement this combined purpose/private-key/provenance classifier. Its trust-marker observation must not be described as that stronger assessment. Legitimate enterprise/private CAs and development signers exist; broad purpose alone must not become an automatic-delete rule. Conversely, a Windows-trusted signer or OS-rooted chain is not a runtime safety exemption for a process.
-
-See [requirements](requirements.md), [threat model](THREAT_MODEL.md) and [Windows validation](OFFLINE_VALIDATION.md) for response boundaries and remaining validation.
+See [requirements](requirements.md), [threat model](THREAT_MODEL.md) and [Windows validation](OFFLINE_VALIDATION.md).
