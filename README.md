@@ -1,4 +1,4 @@
-﻿# Gnyida
+# Gnyida
 
 Userland endpoint detection and response (EDR) for Windows. Gnyida runs entirely in
 user mode â€” no kernel driver, no rootkit â€” yet fuses real-time telemetry from eleven ETW
@@ -85,3 +85,7 @@ DNS configuration repair is available from the dashboard Scan page with administ
 - **Dependencies:** Windows, .NET Framework 4.8 build tools, PowerShell, and Inno Setup 6 for the installer. No reputation-service API key is required to build or release. For remote publishing, use GitHub CLI authenticated with repository contents access, or the GitHub Releases page.
 - **Version:** edit `version.txt` only; it is the single source of truth and must remain `MAJOR.MINOR.PATCH`.
 - **Publish:** a push to `main` runs Build & Test (`.github/workflows/build.yml`); when it passes, Release (`.github/workflows/release.yml`) builds and publishes the version in `version.txt` unless that release already exists. To publish locally instead, use `.\installer\release.ps1`, then `D:\Gorstak\push.ps1 -ProjectFilter gnyida`.
+
+## Code signing policy
+
+See the [project license](LICENSE). See the [Code signing policy](SIGNING.md) for the proposed signing process, privacy information and removal instructions. No application has been submitted by this workflow. Existing downloads have not been signed through this workflow.
