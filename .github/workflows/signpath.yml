@@ -67,14 +67,14 @@ jobs:
           if (!(Test-Path LICENSE)) { throw 'Missing license' }
           $exe = Get-Item -LiteralPath 'releases/4.1.6/GnyidaSetup-4.1.6.exe'
           $info = $exe.VersionInfo
-          $version = $info.ProductVersion
-          if ($info.ProductName -cne 'Gnyida' -or $version -cne '4.1.6.0') {
-            throw "Unexpected metadata $($info.ProductName) $version. Review product and version before signing."
+          $version = $info.ProductVersion.TrimEnd()
+          if ($info.ProductName.TrimEnd() -cne 'Gnyida' -or $version -cne '4.1.6.0') {
+            throw "Unexpected metadata $($info.ProductName.TrimEnd()) $version. Review product and version before signing."
           }
           if ((Get-AuthenticodeSignature $exe.FullName).Status -ne 'NotSigned') { throw 'Expected an unsigned input' }
           [xml]$xml = Get-Content .github/signpath/artifact.xml -Raw
           $pe = $xml.'artifact-configuration'.'zip-file'.'pe-file'
-          if ($pe.path -cne $exe.Name -or $pe.'product-name' -cne $info.ProductName -or $pe.'product-version' -cne $version) { throw 'Artifact configuration mismatch' }
+          if ($pe.path -cne $exe.Name -or $pe.'product-name' -cne $info.ProductName.TrimEnd() -or $pe.'product-version' -cne $version) { throw 'Artifact configuration mismatch' }
           "version=$version" >> $env:GITHUB_OUTPUT
           Get-FileHash $exe.FullName
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -118,7 +118,7 @@ jobs:
           $exe = Get-Item -LiteralPath 'signed/GnyidaSetup-4.1.6.exe'
           $sig = Get-AuthenticodeSignature $exe.FullName
           if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.Subject -notmatch 'SignPath Foundation') { throw 'Unexpected signature or timestamp' }
-          if ($exe.VersionInfo.ProductName -cne 'Gnyida' -or $exe.VersionInfo.ProductVersion -cne '${{ needs.build.outputs.version }}') { throw 'Unexpected signed metadata' }
+          if ($exe.VersionInfo.ProductName.TrimEnd() -cne 'Gnyida' -or $exe.VersionInfo.ProductVersion.TrimEnd() -cne '${{ needs.build.outputs.version }}') { throw 'Unexpected signed metadata' }
           Get-FileHash $exe.FullName
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
