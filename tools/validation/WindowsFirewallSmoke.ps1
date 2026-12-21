@@ -79,7 +79,9 @@ try {
         }
     }
     Assert-Smoke $result.LocalGpoAvailable 'Local computer GPO is available on the Windows runner'
-    Assert-Smoke ((Get-NetFirewallRule -PolicyStore localhost -Name ($prefix + '-GPO-IN')).Enabled -eq 'False') 'Unapproved local-GPO inbound rule is retained and disabled'
+    # GFocus: the allowlist is the only exception source, so foreign local-GPO rules are deleted outright.
+    Assert-Smoke (@(Get-NetFirewallRule -PolicyStore localhost | Where-Object { $_.Name -eq ($prefix + '-GPO-IN') }).Count -eq 0) 'Foreign local-GPO inbound rule is deleted'
+    Assert-Smoke (@(Get-NetFirewallRule -PolicyStore localhost | Where-Object { $_.Name -like 'Gnyida-Offline-*' -and $_.Action -eq 'Block' }).Count -gt 0) 'Gnyida local-GPO block rules survive the deletion'
     Assert-Smoke $result.SelfBlocksEffective 'Real ActiveStore reports the two inbound image blocks covering Service, Agent and Guard fully effective'
     Assert-Smoke ((Get-NetFirewallRule -PolicyStore PersistentStore -Name ($prefix + '-IN')).Enabled -eq 'False') 'Unapproved local inbound rule is retained and disabled'
     Assert-Smoke ((Get-NetFirewallRule -PolicyStore PersistentStore -Name ($prefix + '-OUT')).Enabled -eq 'True') 'Outbound allow rule remains enabled'
@@ -103,7 +105,6 @@ try {
     $null = Invoke-Policy Restore
     $null = Invoke-Policy NativeRemove
     Assert-Smoke ((Get-NetFirewallRule -PolicyStore PersistentStore -Name ($prefix + '-IN')).Enabled -eq 'True') 'Rollback restores the original inbound enabled state'
-    Assert-Smoke ((Get-NetFirewallRule -PolicyStore localhost -Name ($prefix + '-GPO-IN')).Enabled -eq 'True') 'Rollback restores the original local-GPO inbound enabled state'
     foreach ($executable in @('Gnyida.Service.exe', 'Gnyida.Agent.exe', 'GnyidaAutoRotate.exe')) {
         foreach ($direction in @('IN', 'OUT')) {
             $ruleName = 'Gnyida-Offline-' + $executable + '-' + $direction
