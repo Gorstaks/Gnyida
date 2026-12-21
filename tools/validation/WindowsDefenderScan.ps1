@@ -9,29 +9,47 @@ New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 $outputRoot = (Resolve-Path -LiteralPath $OutputDirectory).Path
 $reportPath = Join-Path $outputRoot 'defender-scan.json'
 $report = [ordered]@{ StartedUtc=[DateTime]::UtcNow.ToString('O'); Status='NotPassed'; Engine=$null; Signature=$null; SignatureUpdated=$null; Files=@(); ExitCode=$null; Error=$null }
+function Invoke-DefenderRpc {
+    param([string]$Operation, [scriptblock]$Action)
+    for ($retry = 0; $retry -lt 5; $retry++) {
+        try {
+            $result = & $Action
+            return $result
+        } catch {
+            $detail = "$($_.FullyQualifiedErrorId) $($_.Exception.Message) $($_.Exception.ErrorCode) $($_.Exception.HResult.ToString('X8'))"
+            if ($retry -eq 4 -or $detail -notmatch '800706B[ABEF]|\b(1722|1723|1726|1727)\b|remote procedure call failed|RPC server is unavailable') {
+                throw
+            }
+            $delay = 2 -shl $retry
+            Write-Warning "$Operation encountered an RPC error. Retrying in $delay seconds. $detail"
+            Start-Sleep -Seconds $delay
+        }
+    }
+}
+
 # Keep scan targets outside the workspace and user-controlled TEMP/exclusion roots.
 $scanRoot = Join-Path ($env:SystemDrive + '\') ('GnyidaDefenderValidation-' + [Guid]::NewGuid().ToString('N'))
 try {
     Import-Module Defender -ErrorAction Stop
-    $status = Get-MpComputerStatus -ErrorAction Stop
+    $status = Invoke-DefenderRpc 'Get-MpComputerStatus' { Get-MpComputerStatus -ErrorAction Stop }
     if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted' -and
         (-not $status.AMServiceEnabled -or -not $status.RealTimeProtectionEnabled)) {
         # Enable protection only on the disposable runner. Never disable it or add exclusions.
-        Start-Service WinDefend -ErrorAction Stop
-        Set-MpPreference -DisableRealtimeMonitoring $false -ErrorAction Stop
-        $status = Get-MpComputerStatus -ErrorAction Stop
+        Invoke-DefenderRpc 'Start-Service' { Start-Service WinDefend -ErrorAction Stop }
+        Invoke-DefenderRpc 'Set-MpPreference' { Set-MpPreference -DisableRealtimeMonitoring $false -ErrorAction Stop }
+        $status = Invoke-DefenderRpc 'Get-MpComputerStatus' { Get-MpComputerStatus -ErrorAction Stop }
     }
     for ($attempt=0; $attempt -lt 15; $attempt++) {
         if ($status.AMServiceEnabled -and $status.AntivirusEnabled -and $status.RealTimeProtectionEnabled -and $status.AMRunningMode -eq 'Normal') { break }
         Start-Sleep -Seconds 2
-        $status = Get-MpComputerStatus -ErrorAction Stop
+        $status = Invoke-DefenderRpc 'Get-MpComputerStatus' { Get-MpComputerStatus -ErrorAction Stop }
     }
     $report['Availability'] = $status | Select-Object AMServiceEnabled,AntivirusEnabled,RealTimeProtectionEnabled,AMRunningMode
     if (-not $status.AMServiceEnabled -or -not $status.AntivirusEnabled -or -not $status.RealTimeProtectionEnabled -or $status.AMRunningMode -ne 'Normal') {
         throw ('Defender unavailable: AMServiceEnabled={0}; AntivirusEnabled={1}; RealTimeProtectionEnabled={2}; AMRunningMode={3}. Unavailable is NOT a pass.' -f $status.AMServiceEnabled,$status.AntivirusEnabled,$status.RealTimeProtectionEnabled,$status.AMRunningMode)
     }
-    Update-MpSignature -ErrorAction Stop
-    $status = Get-MpComputerStatus -ErrorAction Stop
+    Invoke-DefenderRpc 'Update-MpSignature' { Update-MpSignature -ErrorAction Stop }
+    $status = Invoke-DefenderRpc 'Get-MpComputerStatus' { Get-MpComputerStatus -ErrorAction Stop }
     $report.Engine = $status.AMEngineVersion
     $report.Signature = $status.AntivirusSignatureVersion
     $report.SignatureUpdated = $status.AntivirusSignatureLastUpdated.ToUniversalTime().ToString('O')
@@ -40,10 +58,10 @@ try {
     $command = Get-ChildItem -LiteralPath $platform -Directory -ErrorAction Stop | Sort-Object Name -Descending |
         ForEach-Object { Join-Path $_.FullName 'MpCmdRun.exe' } | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
     if (-not $command) { throw 'Supported Defender MpCmdRun.exe was not found.' }
-    $preference = Get-MpPreference -ErrorAction Stop
+    $preference = Invoke-DefenderRpc 'Get-MpPreference' { Get-MpPreference -ErrorAction Stop }
     if ([int]$preference.MAPSReporting -eq 0) {
         if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
-            Set-MpPreference -MAPSReporting Advanced -ErrorAction Stop
+            Invoke-DefenderRpc 'Set-MpPreference' { Set-MpPreference -MAPSReporting Advanced -ErrorAction Stop }
         } else { throw 'Defender cloud protection must be enabled for compatibility validation.' }
     }
     $cloudExit = -1
@@ -91,7 +109,7 @@ try {
             throw ('A scanned payload was removed or changed (including possible real-time quarantine): ' + $file.Path)
         }
     }
-    $after = Get-MpComputerStatus -ErrorAction Stop
+    $after = Invoke-DefenderRpc 'Get-MpComputerStatus' { Get-MpComputerStatus -ErrorAction Stop }
     if (-not $after.AntivirusEnabled -or -not $after.RealTimeProtectionEnabled -or $after.AMRunningMode -ne 'Normal') { throw 'Defender ceased to be active during validation.' }
     $report.Status = 'Passed'
     Write-Host 'Actual Defender scan passed; engine, signatures and exact file hashes recorded.'

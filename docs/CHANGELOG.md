@@ -1,4 +1,9 @@
 ﻿# Changelog
+## [4.1.7] - 2026-12-21
+### Changed
+- Retry transient Defender RPC failures during validation. A successful scan is still required.
+- GSecurity.inf clears impersonation, primary token assignment, quota increase, TCB, token creation and debug rights for all accounts. Applying this policy can disrupt services that rely on these rights.
+
 ## [4.1.6] - 2026-12-19
 ### Changed - stricter script blocking
 - ScriptKiddieShield covers CommonJS, JavaScript modules and TypeScript extensions.
