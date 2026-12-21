@@ -443,8 +443,11 @@ namespace ScriptKiddieShield
         /// <summary>Best-effort removal of what Apply wrote. Used by uninstall.</summary>
         public static void Remove()
         {
+            // The whole CodeIdentifiers key goes (not only \0 and \262144), so no empty Safer key or stray value stays.
             string[] killTrees = {
-                Safer + @"\0", Safer + @"\262144",
+                Safer,
+                @"SYSTEM\CurrentControlSet\Control\Srp\Gp",
+                @"SOFTWARE\Microsoft\SystemCertificates\Disallowed\" + CertThumb,
                 @"SOFTWARE\Policies\Microsoft\Windows\PowerShell", @"SOFTWARE\Policies\Microsoft\PowerShellCore",
                 @"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Associations"
             };
@@ -463,6 +466,7 @@ namespace ScriptKiddieShield
             {
                 try { using (RegistryKey k = u.OpenSubKey(@"SOFTWARE\Microsoft\Windows Script Host\Settings", true)) { if (k != null) foreach (string v in new string[] { "Enabled", "Remote", "TrustPolicy" }) k.DeleteValue(v, false); } } catch { }
                 try { u.DeleteSubKeyTree(@"SOFTWARE\Policies\Microsoft\Office\16.0", false); } catch { }
+                try { u.DeleteSubKeyTree(@"SOFTWARE\Policies\Microsoft\Office\Common\Security", false); } catch { }
                 u.Close();
             }
 

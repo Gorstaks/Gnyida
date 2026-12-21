@@ -1,4 +1,9 @@
-﻿# Changelog
+# Changelog
+## [4.2.1] - 2026-12-21
+### Fixed
+- Uninstall now removes the Script Kiddie Shield policy that `Restrictions.reg` imports on every install, whether or not the shield setup task was selected. Before, only a shield turned on by setup (marker file) was removed, so the Safer policy stayed behind. This also removes a standalone Script Kiddie Shield install on the same machine. Uninstall still stops if the shield removal fails.
+- `Policy.Remove()` deletes the whole `Safer\CodeIdentifiers` key (not only rules `0` and `262144`), `Srp\Gp`, the distrusted-certificate key and the per-user `Office\Common\Security` key. The last one also removes any other Office policy values stored there.
+- The script viewer copy in `%ProgramFiles%\ScriptKiddieShield` is removed on uninstall. This replaces the earlier behavior where it stayed with the policy.
 ## [4.2.0] - 2026-12-21
 ### Fixed
 - Prevent the file watcher from competing with Edge Update for staged WebView2 packages. The watcher still reports matching executable events with an unknown holder. Kernel telemetry, process checks and DLL monitoring remain active.

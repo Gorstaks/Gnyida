@@ -1,16 +1,16 @@
-﻿[Setup]
+[Setup]
 AppName=Gnyida
-AppVersion=4.1.0
+AppVersion=4.2.1
 AppPublisher=Gorstak
 AppPublisherURL=https://gorstak.eu
 AppCopyright=Copyright (C) 2026 Gorstak
-VersionInfoVersion=4.1.0.0
+VersionInfoVersion=4.2.1.0
 VersionInfoCompany=Gorstak
 VersionInfoDescription=Gnyida Endpoint Detection and Response Setup
 VersionInfoCopyright=Copyright (C) 2026 Gorstak
 VersionInfoProductName=Gnyida EDR
-VersionInfoProductVersion=4.1.0.0
-VersionInfoOriginalFileName=GnyidaSetup-4.1.0.exe
+VersionInfoProductVersion=4.2.1.0
+VersionInfoOriginalFileName=GnyidaSetup-4.2.1.exe
 SourceDir=.
 DefaultDirName={autopf}\Gnyida
 DefaultGroupName=Gnyida
@@ -20,7 +20,7 @@ UninstallDisplayIcon={app}\Gnyida.ico
 Compression=lzma/max
 SolidCompression=no
 OutputDir=.
-OutputBaseFilename=GnyidaSetup-4.1.0
+OutputBaseFilename=GnyidaSetup-4.2.1
 PrivilegesRequired=admin
 SetupMutex=Global\GnyidaSetupMutex
 UsePreviousAppDir=yes
@@ -87,6 +87,7 @@ Root: HKLM; Subkey: "SOFTWARE\Gnyida"; ValueType: string; ValueName: "UiLanguage
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"
 Type: filesandordirs; Name: "{commonpf32}\Gnyida"
+Type: filesandordirs; Name: "{commonpf64}\ScriptKiddieShield"
 
 [Code]
 // Gnyida's own message by name (localization\<language>\installer.isl). %n becomes a line break and %1 the argument.
@@ -288,8 +289,8 @@ end;
 // Restrictions.reg points double-click on a script at the read-only viewer in
 // %ProgramFiles%\ScriptKiddieShield\ScriptKiddieShield.exe (the shield's own install location; 64-bit
 // Program Files). Without the shield task that file does not exist, so the viewer copy is placed there
-// (no service is installed). It is not removed by Gnyida's uninstall, because the policy stays too;
-// "ScriptKiddieShield.exe uninstall" removes both.
+// (no service is installed). Gnyida's uninstall removes it together with the policy
+// ("ScriptKiddieShield.exe uninstall").
 procedure EnsureScriptViewer();
 var
   Dir, Target: String;
@@ -837,14 +838,15 @@ begin
       if ResultCode <> 0 then
         RaiseException(Msg('UninstallExploitShieldScheduleFailed'));
     end;
-    // Remove a Script Kiddie Shield that Gnyida setup turned on (marker present). Fail closed: its
-    // service and script policy would otherwise stay without the files that can remove them.
-    if FileExists(ScriptKiddieShieldMarker()) and FileExists(ScriptKiddieShieldExe()) then
+    // Always remove the Script Kiddie Shield service, the Safer/script policy that Restrictions.reg imports on
+    // every install (with or without the shield task), and the script viewer copy in Program Files. Fail
+    // closed: the policy would otherwise stay without the files that can remove it.
+    if FileExists(ScriptKiddieShieldExe()) then
     begin
       if RunScriptKiddieShield('uninstall') <> 0 then
         RaiseException(Msg('UninstallScriptKiddieShieldFailed'));
-      DeleteFile(ScriptKiddieShieldMarker());
     end;
+    DeleteFile(ScriptKiddieShieldMarker());
     // GnyidaAutoRotate blanks the account password before its tasks are removed. Fail closed:
     // if the blank cannot be restored, cancel the uninstall so the account is not left on an
     // unknown password. The exe is still present at this point, so it can run its own cleanup.
