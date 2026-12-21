@@ -75,7 +75,14 @@ function Invoke-GnyidaFirewallPolicy {
         return ((@($port.LocalPort) -join ',') -eq '68' -and (@($port.RemotePort) -join ',') -eq '67') -or
                ((@($port.LocalPort) -join ',') -eq '546' -and (@($port.RemotePort) -join ',') -eq '547')
     }
+    # GFocus allowlist exceptions, created and verified by the service (WindowsFirewallLockdown). Any other rule
+    # in this group or with this prefix is deleted there, so disabling these would only cut off the allowlist.
+    function Test-GFocusRule($rule) {
+        return [string]$rule.Group -ceq 'Gnyida GFocus' -and (([string]$rule.DisplayName).StartsWith('Gnyida-GFocus-', [StringComparison]::Ordinal) -or
+            ([string]$rule.Name).StartsWith('Gnyida-GFocus-', [StringComparison]::Ordinal))
+    }
     function Test-EssentialInbound($rule) {
+        if (Test-GFocusRule $rule) { return $true }
         if (Test-Dhcp $rule) { return $true }
         $port = $rule | Get-NetFirewallPortFilter
         $app = $rule | Get-NetFirewallApplicationFilter

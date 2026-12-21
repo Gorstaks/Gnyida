@@ -89,23 +89,39 @@ namespace Gnyida.Core
                     finally { Release(entry); }
                 }
 
-                int deleted = 0;
+                if (remove.Count == 0 && desired.Keys.All(keepNames.Contains)) return 0;
+                int before = (int)rules.Count;
                 foreach (var pair in remove)
                 {
                     // A name shared with a kept rule could remove the kept one instead; recreate below.
                     int times = pair.Value + (keepNames.Remove(pair.Key) ? 1 : 0);
                     for (int i = 0; i < times; i++)
                     {
-                        try { rules.Remove(pair.Key); deleted++; }
+                        try { rules.Remove(pair.Key); }
                         catch (COMException) { break; }
                     }
+                }
+                // Store app and some Windows component rules live outside the local store: Remove succeeds
+                // without deleting them. Disable what is left instead, so they still grant nothing.
+                foreach (dynamic entry in rules)
+                {
+                    try
+                    {
+                        string name = (string)entry.Name ?? "";
+                        if (!remove.ContainsKey(name) || !(bool)entry.Enabled) continue;
+                        try { entry.Enabled = false; }
+                        catch (COMException) { /* Read-only store (Group Policy, MDM): the GFocus block overrides it. */ }
+                        catch (UnauthorizedAccessException) { /* Same: not writable from the local store. */ }
+                    }
+                    finally { Release(entry); }
                 }
                 foreach (var spec in desired.Values)
                 {
                     if (keepNames.Contains(spec.Name)) continue;
                     Add(rules, spec);
                 }
-                return deleted;
+                // Report only rules that are really gone, not attempts.
+                return Math.Max(0, before - (int)rules.Count + desired.Values.Count(s => !keepNames.Contains(s.Name)));
             }
             finally
             {
