@@ -534,10 +534,21 @@ namespace Gnyida.Core
         internal static bool UseEventHolderLookup(string path)
         {
             string lower = path.Replace('/', '\\').ToLowerInvariant();
-            return !lower.EndsWith(".exe", StringComparison.Ordinal)
-                || !lower.Contains(@"\appdata\local\temp\")
-                || IsProtectedOsDirectory(lower)
-                || DllUnloadEngine.IsSideloadTargetFileName(path);
+            if (!lower.EndsWith(".exe", StringComparison.Ordinal) ||
+                IsProtectedOsDirectory(lower) || DllUnloadEngine.IsSideloadTargetFileName(path))
+                return true;
+            if (lower.Contains(@"\appdata\local\temp\")) return false;
+
+            // Edge Update moves the package out of Temp and immediately guards it
+            // with an exclusive open. Match only a direct child of Install\{GUID}.
+            const string staging = @"\appdata\local\microsoft\edgeupdate\install\";
+            int index = lower.LastIndexOf(staging, StringComparison.Ordinal);
+            if (index < 0) return true;
+            int start = index + staging.Length;
+            int end = lower.LastIndexOf('\\');
+            return end - start != 38 ||
+                !Guid.TryParseExact(lower.Substring(start, 38), "B", out _) ||
+                !lower.Substring(end + 1).StartsWith("microsoftedge_", StringComparison.Ordinal);
         }
 
         private (int pid, string name) ResolveEventHolder(string path) =>

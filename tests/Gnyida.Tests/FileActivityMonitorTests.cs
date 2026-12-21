@@ -15,7 +15,12 @@ namespace Gnyida.Tests
         [InlineData(@"C:\Users\A\AppData\Local\Temp\setup.exe.ps1", true)]
         [InlineData(@"C:\Users\A\AppData\Local\Temp2\setup.exe", true)]
         [InlineData(@"C:\Windows\System32\setup.exe", true)]
-        public void TempInstallerEventsRemainRelevantWithoutContendingForTheFile(string path, bool lookup)
+        [InlineData(@"C:\Users\A\AppData\Local\Microsoft\EdgeUpdate\Install\{4E2D34B4-E4E0-49EA-8FC1-E7C159D8EE7D}\MicrosoftEdge_X64_159.0.exe", false)]
+        [InlineData(@"C:\Users\A\AppData\Local\Microsoft\EdgeUpdate\Install\{4E2D34B4-E4E0-49EA-8FC1-E7C159D8EE7D}\other.exe", true)]
+        [InlineData(@"C:\Users\A\AppData\Local\Microsoft\EdgeUpdate\Install\{4E2D34B4-E4E0-49EA-8FC1-E7C159D8EE7D}\MicrosoftEdge_X64.dll", true)]
+        [InlineData(@"C:\Users\A\AppData\Local\Microsoft\EdgeUpdate\Install\invalid\MicrosoftEdge_X64.exe", true)]
+        [InlineData(@"C:\Users\A\AppData\Local\Microsoft\EdgeUpdate\Install\{4E2D34B4-E4E0-49EA-8FC1-E7C159D8EE7D}\sub\MicrosoftEdge_X64.exe", true)]
+        public void InstallerEventsRemainRelevantWithoutContendingForTheFile(string path, bool lookup)
         {
             Assert.True(SecurityFileScope.IsFileEventRelevantByExtension(path));
             Assert.Equal(lookup, FileActivityMonitor.UseEventHolderLookup(path));

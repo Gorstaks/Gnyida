@@ -1,4 +1,8 @@
 ﻿# Changelog
+## [4.2.0] - 2026-12-21
+### Fixed
+- Prevent the file watcher from competing with Edge Update for staged WebView2 packages. The watcher still reports matching executable events with an unknown holder. Kernel telemetry, process checks and DLL monitoring remain active.
+
 ## [4.1.9] - 2026-12-21
 ### Fixed
 - Avoid Restart Manager lookups on executable file events in the user Temp folder to prevent sharing conflicts during WebView2 installation. The watcher still reports these events with an unknown holder. Kernel telemetry, DLL checks and process monitoring remain active.
