@@ -8,7 +8,7 @@ The proposed publisher credit after acceptance is “Free code signing provided 
 
 The proposed author, reviewer of outside contributions and release approver is the repository owner [Gorstaks](https://github.com/Gorstaks). Confirm these roles and enforce MFA for all project members on GitHub and SignPath before applying. Review all outside contributions, build scripts and workflow changes. A trusted approver must inspect the exact commit, build provenance and signing request for each release.
 
-The only proposed target is **GnyidaSetup-4.1.8.exe** (product Gnyida, version 4.1.8.0) built by [the Windows workflow](.github/workflows/signpath.yml). This policy covers the outer installer only. Its contents do not receive individual signatures. Confirm payload licensing and installer eligibility with the Foundation. Do not submit third-party binaries, existing releases or local builds. Confirm source ownership, dependency licenses and the [Foundation conditions](https://signpath.org/terms) before requesting access.
+The only proposed target is **GnyidaSetup-4.1.9.exe** (product Gnyida, version 4.1.9.0) built by [the Windows workflow](.github/workflows/signpath.yml). This policy covers the outer installer only. Its contents do not receive individual signatures. Confirm payload licensing and installer eligibility with the Foundation. Do not submit third-party binaries, existing releases or local builds. Confirm source ownership, dependency licenses and the [Foundation conditions](https://signpath.org/terms) before requesting access.
 
 ## Privacy and system changes
 

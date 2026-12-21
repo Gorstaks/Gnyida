@@ -1,4 +1,8 @@
 ﻿# Changelog
+## [4.1.9] - 2026-12-21
+### Fixed
+- Avoid Restart Manager lookups on executable file events in the user Temp folder to prevent sharing conflicts during WebView2 installation. The watcher still reports these events with an unknown holder. Kernel telemetry, DLL checks and process monitoring remain active.
+
 ## [4.1.8] - 2026-12-21
 ### Fixed
 - WebView2 setup retries twice after a file sharing violation (0x80070020). If all three attempts fail with a sharing violation, Gnyida displays the error code. Each attempt verifies the Microsoft signature before launch.

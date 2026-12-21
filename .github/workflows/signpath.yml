@@ -54,7 +54,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          if (Test-Path 'releases/4.1.8/GnyidaSetup-4.1.8.exe') { throw 'Prebuilt input rejected' }
+          if (Test-Path 'releases/4.1.9/GnyidaSetup-4.1.9.exe') { throw 'Prebuilt input rejected' }
           $iss = 'installer/setup.iss'
           (Get-Content $iss -Raw).Replace('VersionInfoProductName=Gnyida EDR','VersionInfoProductName=Gnyida') | Set-Content $iss -Encoding utf8BOM
           ./installer/build.ps1
@@ -65,10 +65,10 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           if (!(Test-Path LICENSE)) { throw 'Missing license' }
-          $exe = Get-Item -LiteralPath 'releases/4.1.8/GnyidaSetup-4.1.8.exe'
+          $exe = Get-Item -LiteralPath 'releases/4.1.9/GnyidaSetup-4.1.9.exe'
           $info = $exe.VersionInfo
           $version = $info.ProductVersion.TrimEnd()
-          if ($info.ProductName.TrimEnd() -cne 'Gnyida' -or $version -cne '4.1.8.0') {
+          if ($info.ProductName.TrimEnd() -cne 'Gnyida' -or $version -cne '4.1.9.0') {
             throw "Unexpected metadata $($info.ProductName.TrimEnd()) $version. Review product and version before signing."
           }
           if ((Get-AuthenticodeSignature $exe.FullName).Status -ne 'NotSigned') { throw 'Expected an unsigned input' }
@@ -81,7 +81,7 @@ jobs:
         id: upload
         with:
           name: unsigned-Gnyida
-          path: 'releases/4.1.8/GnyidaSetup-4.1.8.exe'
+          path: 'releases/4.1.9/GnyidaSetup-4.1.9.exe'
           if-no-files-found: error
           retention-days: 7
   sign:
@@ -115,7 +115,7 @@ jobs:
       - name: Verify signed output without executing it
         shell: pwsh
         run: |
-          $exe = Get-Item -LiteralPath 'signed/GnyidaSetup-4.1.8.exe'
+          $exe = Get-Item -LiteralPath 'signed/GnyidaSetup-4.1.9.exe'
           $sig = Get-AuthenticodeSignature $exe.FullName
           if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.Subject -notmatch 'SignPath Foundation') { throw 'Unexpected signature or timestamp' }
           if ($exe.VersionInfo.ProductName.TrimEnd() -cne 'Gnyida' -or $exe.VersionInfo.ProductVersion.TrimEnd() -cne '${{ needs.build.outputs.version }}') { throw 'Unexpected signed metadata' }
@@ -123,5 +123,5 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: signed-Gnyida
-          path: 'signed/GnyidaSetup-4.1.8.exe'
+          path: 'signed/GnyidaSetup-4.1.9.exe'
           if-no-files-found: error

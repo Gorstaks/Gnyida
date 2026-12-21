@@ -1,6 +1,6 @@
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
   <zip-file>
-    <pe-file path="GnyidaSetup-4.1.8.exe" product-name="Gnyida" product-version="4.1.8.0">
+    <pe-file path="GnyidaSetup-4.1.9.exe" product-name="Gnyida" product-version="4.1.9.0">
       <authenticode-sign />
     </pe-file>
   </zip-file>

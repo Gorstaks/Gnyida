@@ -8,6 +8,19 @@ namespace Gnyida.Tests
 {
     public class FileActivityMonitorTests : IDisposable
     {
+        [Theory]
+        [InlineData(@"C:\Users\A\AppData\Local\Temp\{abc}-MicrosoftEdge_X64_159.0.exe", false)]
+        [InlineData(@"C:\Users\A\APPDATA\LOCAL\TEMP\sub\setup.EXE", false)]
+        [InlineData(@"C:\Users\A\AppData\Local\Temp\version.dll", true)]
+        [InlineData(@"C:\Users\A\AppData\Local\Temp\setup.exe.ps1", true)]
+        [InlineData(@"C:\Users\A\AppData\Local\Temp2\setup.exe", true)]
+        [InlineData(@"C:\Windows\System32\setup.exe", true)]
+        public void TempInstallerEventsRemainRelevantWithoutContendingForTheFile(string path, bool lookup)
+        {
+            Assert.True(SecurityFileScope.IsFileEventRelevantByExtension(path));
+            Assert.Equal(lookup, FileActivityMonitor.UseEventHolderLookup(path));
+        }
+
         private readonly string _tempPath;
 
         public FileActivityMonitorTests()

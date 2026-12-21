@@ -90,7 +90,7 @@ namespace Gnyida.Core
             _logger = logger;
             _signerTrust = signerTrust;
 
-            // Restart Manager identifies holders by path without opening a data handle.
+            // Resolve a sample only after the ransomware monitor detects a pattern.
             if (_ransomwareIoMonitor != null)
                 _ransomwareIoMonitor.Attributor = GetProcessUsingFile;
 
@@ -397,12 +397,12 @@ namespace Gnyida.Core
                 catch (Exception ex) { _logger.LogDebug(ex, "[FileActivityMonitor] OnFileEvent failed"); }
             }
 
-            // Opening every user-profile file (Restart Manager + FileStream) hard-faults
+            // Running Restart Manager on every user-profile file hard-faults
             // cache pages into this process. Only do it for modules/scripts/OS writes.
             bool needWriter = DllUnloadEngine.IsSideloadTargetFileName(e.FullPath)
                 || IsProtectedOsDirectory(pathLower)
                 || relevantFileType;
-            var processInfo = needWriter ? GetProcessUsingFile(e.FullPath) : (pid: 0, name: "unknown");
+            var processInfo = needWriter ? ResolveEventHolder(e.FullPath) : (pid: 0, name: "unknown");
 
             // System-wide DLL sideload plant: known system DLL names written outside System32
             if ((e.ChangeType == WatcherChangeTypes.Created || e.ChangeType == WatcherChangeTypes.Changed) &&
@@ -495,7 +495,7 @@ namespace Gnyida.Core
                 return;
             }
 
-            var processInfo = GetProcessUsingFile(e.FullPath);
+            var processInfo = ResolveEventHolder(e.FullPath);
 
             // Feed mass-rename counter for ransomware behavioral detection
             _ransomwareIoMonitor?.RecordRename(processInfo.pid, processInfo.name, e.OldFullPath, e.FullPath);
@@ -527,9 +527,22 @@ namespace Gnyida.Core
             }
         }
 
-        // Restart Manager identifies holders by path without opening a data handle. Do not probe
-        // the file first: even a short shared read can conflict with a writer that opened it
-        // exclusively, which breaks downloads and self-extracting installers.
+        // RmGetList can trigger antivirus reads while an updater is moving a download
+        // into place. Even a shared read conflicts with the next exclusive open.
+        // Leave the watcher event unattributed in this case. Kernel file telemetry
+        // supplies its own PID. Never treat a path or an unknown writer as trusted.
+        internal static bool UseEventHolderLookup(string path)
+        {
+            string lower = path.Replace('/', '\\').ToLowerInvariant();
+            return !lower.EndsWith(".exe", StringComparison.Ordinal)
+                || !lower.Contains(@"\appdata\local\temp\")
+                || IsProtectedOsDirectory(lower)
+                || DllUnloadEngine.IsSideloadTargetFileName(path);
+        }
+
+        private (int pid, string name) ResolveEventHolder(string path) =>
+            UseEventHolderLookup(path) ? GetProcessUsingFile(path) : (0, "unknown");
+
         private (int pid, string name) GetProcessUsingFile(string filePath)
         {
             if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
