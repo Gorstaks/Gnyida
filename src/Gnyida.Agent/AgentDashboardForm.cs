@@ -230,6 +230,7 @@ namespace Gnyida.Agent
             {
                 WebView2Installer.Outcome.DownloadFailed => "The download didn't work. Check your internet connection and try again.",
                 WebView2Installer.Outcome.NotSignedByMicrosoft => "The downloaded file wasn't signed by Microsoft, so Gnyida didn't run it. Try again later.",
+                WebView2Installer.Outcome.FileInUse => "WebView2 setup could not access a file after three attempts (0x80070020). Close other installers and try again.",
                 WebView2Installer.Outcome.TimedOut => "The installer is taking unusually long. It may still finish; reopen Gnyida in a few minutes.",
                 _ => "The installer didn't finish. You can also get WebView2 from microsoft.com/edge/webview2.",
             };

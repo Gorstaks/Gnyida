@@ -26,7 +26,10 @@ namespace Gnyida.Agent
         private const long MinimumBootstrapperBytes = 100 * 1024;
         private const long MaximumBootstrapperBytes = 50L * 1024 * 1024;
 
-        internal enum Outcome { Installed, DownloadFailed, NotSignedByMicrosoft, InstallerFailed, TimedOut }
+        internal enum Outcome { Installed, DownloadFailed, NotSignedByMicrosoft, InstallerFailed, TimedOut, FileInUse }
+
+        internal static bool IsSharingViolation(int exitCode) =>
+            exitCode == 32 || exitCode == unchecked((int)0x80070020);
 
         /// <summary>True when the WebView2 Runtime is registered machine-wide or for this user.</summary>
         internal static bool IsRuntimeInstalled()
@@ -83,22 +86,36 @@ namespace Gnyida.Agent
                 Outcome fetched = DownloadVerified(setup);
                 if (fetched != Outcome.Installed) return fetched;
 
-                // Hold the file open against writes while it is re-checked and started, so it can't change in between.
-                using (new FileStream(setup, FileMode.Open, FileAccess.Read, FileShare.Read))
+                var timer = Stopwatch.StartNew();
+                for (int attempt = 0; ; attempt++)
                 {
-                    if (!IsSignedByMicrosoft(setup)) return Outcome.NotSignedByMicrosoft;
-
-                    using var process = Process.Start(new ProcessStartInfo(setup, "/silent /install")
+                    if (attempt > 0 && IsRuntimeInstalled()) return Outcome.Installed;
+                    Process? started;
+                    // Protect the verified bootstrapper through launch only.
+                    using (new FileStream(setup, FileMode.Open, FileAccess.Read, FileShare.Read))
                     {
-                        UseShellExecute = false,
-                        CreateNoWindow = true,
-                        WorkingDirectory = folder,
-                    });
+                        if (!IsSignedByMicrosoft(setup)) return Outcome.NotSignedByMicrosoft;
+                        if (timer.Elapsed >= InstallTimeout) return Outcome.TimedOut;
+                        started = Process.Start(new ProcessStartInfo(setup, "/silent /install")
+                        {
+                            UseShellExecute = false,
+                            CreateNoWindow = true,
+                            WorkingDirectory = folder,
+                        });
+                    }
+                    using var process = started;
                     if (process == null) return Outcome.InstallerFailed;
-                    if (!process.WaitForExit((int)InstallTimeout.TotalMilliseconds))
+                    var remaining = InstallTimeout - timer.Elapsed;
+                    if (remaining <= TimeSpan.Zero || !process.WaitForExit((int)remaining.TotalMilliseconds))
                         return Outcome.TimedOut;
+                    if (IsRuntimeInstalled()) return Outcome.Installed;
+                    if (!IsSharingViolation(process.ExitCode)) return Outcome.InstallerFailed;
+                    if (attempt >= 2) return Outcome.FileInUse;
+                    int delay = 2000 << attempt;
+                    if (timer.ElapsedMilliseconds + delay >= InstallTimeout.TotalMilliseconds)
+                        return Outcome.TimedOut;
+                    System.Threading.Thread.Sleep(delay);
                 }
-                return IsRuntimeInstalled() ? Outcome.Installed : Outcome.InstallerFailed;
             }
             catch (Exception) { return Outcome.InstallerFailed; }
             finally

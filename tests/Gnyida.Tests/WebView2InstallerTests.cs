@@ -7,6 +7,15 @@ namespace Gnyida.Tests
 {
     public class WebView2InstallerTests
     {
+        [Theory]
+        [InlineData(32, true)]
+        [InlineData(unchecked((int)0x80070020), true)]
+        [InlineData(0, false)]
+        [InlineData(unchecked((int)0x80070005), false)]
+        [InlineData(-1, false)]
+        public void OnlySharingViolationsTriggerRetry(int code, bool expected) =>
+            Assert.Equal(expected, WebView2Installer.IsSharingViolation(code));
+
         [Fact]
         public void AnUnsignedFileIsNeverTreatedAsTheMicrosoftBootstrapper()
         {

@@ -1,4 +1,8 @@
 ﻿# Changelog
+## [4.1.8] - 2026-12-21
+### Fixed
+- WebView2 setup retries twice after a file sharing violation (0x80070020). If all three attempts fail with a sharing violation, Gnyida displays the error code. Each attempt verifies the Microsoft signature before launch.
+
 ## [4.1.7] - 2026-12-21
 ### Changed
 - Retry transient Defender RPC failures during validation. A successful scan is still required.
