@@ -23,6 +23,8 @@ public sealed class GFocusGuard : IDisposable
     private readonly FocusLearning _window = new();
     private readonly GFocusTraffic _traffic;
     private readonly GFocusDiscordMedia _media;
+    private readonly Func<long> _foregroundEpoch;
+    private readonly GFocusDwell _dwell = new();
     private (string Image, IPAddress Ip, ushort Port, byte Protocol)[] _pinned =
         Array.Empty<(string, IPAddress, ushort, byte)>();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
@@ -33,9 +35,10 @@ public sealed class GFocusGuard : IDisposable
     private HashSet<string> _playback = new(StringComparer.OrdinalIgnoreCase);
     private IPAddress[] _dns = Array.Empty<IPAddress>();
 
-    public GFocusGuard(ProcessAncestryCache ancestry, SignerTrustService signers, GFocusTraffic traffic, GFocusDiscordMedia media)
+    public GFocusGuard(ProcessAncestryCache ancestry, SignerTrustService signers, GFocusTraffic traffic, GFocusDiscordMedia media, Func<long> foregroundEpoch)
     {
         _media = media;
+        _foregroundEpoch = foregroundEpoch;
         _traffic = traffic;
         _ancestry = ancestry;
         _signers = signers;
@@ -88,6 +91,7 @@ public sealed class GFocusGuard : IDisposable
         catch (Exception ex)
         {
             // Never leave an old all-destinations window installed on a failed refresh.
+            _dwell.Reset();
             _filters.Replace(GFocusPolicy.Baseline(_dns));
             _previous = null;
             return new[] { "Only DHCP and configured DNS eligible · " + ex.Message };
@@ -97,8 +101,10 @@ public sealed class GFocusGuard : IDisposable
     private string[] RefreshCore(int clickedBrowser, int mediaPid)
     {
         if (!_traffic.Active) throw new InvalidOperationException("Network tracing unavailable");
-        GetWindowThreadProcessId(GetForegroundWindow(), out int pid);
-        var visible = GFocusVisibility.VisibleProcesses();
+        long epoch = _foregroundEpoch();
+        var foreground = GetForegroundWindow();
+        GetWindowThreadProcessId(foreground, out int pid);
+        bool visible = GFocusVisibility.Exposed(foreground);
         var apps = new Dictionary<int, ProcessAncestryCache.Identity>();
         foreach (var process in Process.GetProcesses())
         {
@@ -111,16 +117,22 @@ public sealed class GFocusGuard : IDisposable
         var now = _clock.Elapsed;
         var utc = DateTime.UtcNow;
         _window.Prune((id, born, path) => apps.TryGetValue(id, out var a) && a.CreationTicks == born && a.ImagePath == path);
-        foreach (var id in visible)
-            if (apps.TryGetValue(id, out var app))
-                _window.See(id, app.CreationTicks, app.ImagePath, now,
-                    clickedBrowser == id && pid == id && GFocusSnapshot.IsBrowser(app.Name));
+        bool exposed = visible && GetForegroundWindow() == foreground && epoch == _foregroundEpoch();
+        if (exposed && apps.TryGetValue(pid, out var current))
+        {
+            bool ready = _dwell.Ready(foreground, pid, current.CreationTicks, current.ImagePath, epoch, true, now);
+            bool known = _window.Seen(pid, current.CreationTicks, current.ImagePath);
+            if (ready || known)
+                _window.See(pid, current.CreationTicks, current.ImagePath, now,
+                    known && clickedBrowser == pid && GFocusSnapshot.IsBrowser(current.Name));
+        }
+        else _dwell.Reset();
 
         var discord = apps.Values.Where(a => string.Equals(a.Name, "Discord", StringComparison.OrdinalIgnoreCase)
             && _window.Seen(a.Pid, a.CreationTicks, a.ImagePath)).Select(a => a.ImagePath)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Where(path => GFocusDiscordMedia.Matches(path, _signers.GetSignerName(path))).ToArray();
-        if (mediaPid == pid && visible.Contains(pid) && apps.TryGetValue(pid, out var player)
+        if (mediaPid == pid && exposed && apps.TryGetValue(pid, out var player)
             && discord.Contains(player.ImagePath, StringComparer.OrdinalIgnoreCase))
             _media.Click(pid, player.CreationTicks, player.ImagePath, now);
         bool Playback(ProcessAncestryCache.Identity a, TimeSpan at) =>

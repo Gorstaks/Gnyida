@@ -21,7 +21,7 @@ internal static class Program
             return;
         }
         if (MessageBox.Show("Restrict networking for ALL sessions until this window closes?\n\n" +
-            "First visible windows and recognized browser navigation allow new destinations for 30 seconds. " +
+            "Three seconds in the foreground or recognized browser navigation allows new destinations for 30 seconds. " +
             "Discord media clicks reopen port 443 for 30 seconds. Learned endpoints " +
             "remain eligible until exit. DHCP and configured DNS are exceptions. VPNs and remote access may disconnect. Use a local console. " +
             "Other instances of an eligible image in this logon share access.",
@@ -55,7 +55,8 @@ internal static class Program
                     form.Text = "GFocus · Active · Learning windows and saved endpoints (" + paths.Length + ")";
                     apps.DataSource = paths;
                 });
-                await Task.Run(() => Monitor(cache, signers, progress, cancel.Token));
+                using var events = new ForegroundEvents();
+                await Task.Run(() => Monitor(cache, signers, events, progress, cancel.Token));
             }
             catch (OperationCanceledException) when (cancel.IsCancellationRequested) { }
             catch (Exception ex)
@@ -69,7 +70,7 @@ internal static class Program
         Application.Run(form);
     }
 
-    private static async Task Monitor(ProcessAncestryCache cache, SignerTrustService signers,
+    private static async Task Monitor(ProcessAncestryCache cache, SignerTrustService signers, ForegroundEvents events,
         IProgress<string[]> progress, CancellationToken token)
     {
         using var singleton = new Mutex(false, @"Global\Gnyida.GFocus.Guard", out bool created);
@@ -79,7 +80,7 @@ internal static class Program
         if (!traffic.Active) throw new InvalidOperationException("Network tracing unavailable.");
         using var links = new BrowserLinks();
         var media = new GFocusDiscordMedia();
-        using var guard = new GFocusGuard(cache, signers, traffic, media);
+        using var guard = new GFocusGuard(cache, signers, traffic, media, () => events.Epoch);
         while (!token.IsCancellationRequested)
         {
             progress.Report(guard.Refresh(links.Take(), links.TakeMedia()));

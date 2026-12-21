@@ -1,4 +1,9 @@
 # Changelog
+## [4.2.4] - 2026-12-21
+### Changed
+- GFocus now waits for three continuous seconds of foreground visibility before learning an app's destinations. A brief window flash or an unfocused window no longer starts learning. Previously learned endpoints remain available for the process lifetime.
+- Added regression tests for rapid focus changes, identity changes, interrupted sampling and the full wait and learning cycle.
+
 ## [4.2.3] - 2026-12-21
 ### Added
 - GFocus in the tray shows established TCP connections, foreground activity and a browser filter.

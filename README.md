@@ -20,7 +20,7 @@ Gnyida is online-capable. The Service performs bounded HTTPS hash reputation che
 [NanoAV coverage is integrated into Gnyida](docs/NANOAV.md): scanning, reputation and socket-shell behavior use Gnyida's policy/audit pipeline. The old independent executable is retired during upgrade; original source and recovery data are preserved. Single decisive Tier1 behavior responds immediately; weak hints never become kill authority merely by accumulating a score.
 
 **Platform:** Windows 10/11 x64 - .NET Framework 4.8
-**Version:** 4.2.3 (single source of truth: `version.txt`)
+**Version:** 4.2.4 (single source of truth: `version.txt`)
 
 Open **GFocus** from the tray to see live TCP connections. The optional [experimental network guard](docs/GFocus.md) affects all sessions and may interrupt remote access. Start it only from a local console. Close it before upgrading.
 

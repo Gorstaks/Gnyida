@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Runtime.InteropServices;
 
 namespace Gnyida.Core;
@@ -9,8 +8,6 @@ internal static class GFocusVisibility
 {
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
-    private delegate bool Visitor(IntPtr window, IntPtr context);
-    [DllImport("user32.dll")] private static extern bool EnumWindows(Visitor visitor, IntPtr context);
     [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] private static extern IntPtr GetShellWindow();
@@ -18,7 +15,6 @@ internal static class GFocusVisibility
     [DllImport("user32.dll")] private static extern IntPtr WindowFromPoint(Point point);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(Point point, uint flags);
     [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint flags);
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out int pid);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
 
     internal static bool Exposed(IntPtr window)
@@ -38,15 +34,4 @@ internal static class GFocusVisibility
         return false;
     }
 
-    internal static HashSet<int> VisibleProcesses()
-    {
-        var visible = new HashSet<int>();
-        EnumWindows((window, _) =>
-        {
-            GetWindowThreadProcessId(window, out int pid);
-            if (pid > 0 && !visible.Contains(pid) && Exposed(window)) visible.Add(pid);
-            return true;
-        }, IntPtr.Zero);
-        return visible;
-    }
 }

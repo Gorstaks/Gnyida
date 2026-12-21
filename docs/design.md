@@ -1,4 +1,6 @@
-## GFocus (4.2.3)
+## GFocus (4.2.4)
+
+The guard counts foreground changes on the desktop message loop. It requires the same exposed window, PID, creation time, executable path and foreground-change counter for three continuous seconds before the initial learning window. Repeated focus samples do not renew learning.
 
 The Agent tray reads the existing native TCP table in the interactive session. A separately elevated C# guard owns a dynamic WFP sublayer and a dedicated network-only ETW session. It does not modify persistent firewall defaults, domain policy or the service response pipeline. Its temporary exceptions are soft permits and leave independent blocks in force. See [GFocus](GFocus.md) for the policy, limitations and test matrix.
 
