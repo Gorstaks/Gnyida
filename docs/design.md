@@ -1,4 +1,6 @@
-## GFocus (4.2.4)
+## GFocus (4.2.5)
+
+Media renewal uses Windows UI Automation hit testing in the foreground window. A recent click on a supported control can renew port 443 for an admitted app and qualifying direct helpers. No app-specific media allowlist is used.
 
 The guard counts foreground changes on the desktop message loop. It requires the same exposed window, PID, creation time, executable path and foreground-change counter for three continuous seconds before the initial learning window. Repeated focus samples do not renew learning.
 

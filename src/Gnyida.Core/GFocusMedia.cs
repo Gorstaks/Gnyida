@@ -1,12 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 
 namespace Gnyida.Core;
 
-/// <summary>Separate short-lived Discord playback permissions. Never extend the general learning timer.</summary>
-public sealed class GFocusDiscordMedia
+/// <summary>Short-lived playback permissions. Never extend the general learning timer.</summary>
+public sealed class GFocusMedia
 {
     private readonly Dictionary<(int Pid, long Born, string Image), TimeSpan> _clicks = new();
 
@@ -14,13 +13,18 @@ public sealed class GFocusDiscordMedia
     {
         if (image && width >= 100 && height >= 60) return true;
         if (!button || width <= 0 || height <= 0 || string.IsNullOrWhiteSpace(name)) return false;
-        return name!.Trim().ToLowerInvariant() is "play" or "play video" or "play media" or "play embedded video"
+        var label = name!.Trim().ToLowerInvariant();
+        return label.StartsWith("play video,", StringComparison.Ordinal)
+            || label.StartsWith("play video:", StringComparison.Ordinal)
+            || label is "play" or "play video" or "play media" or "play embedded video" or "play audio"
+            or "play movie" or "start playback" or "resume playback" or "open video" or "play clip"
             or "open image" or "view image" or "reproducir" or "wiedergabe" or "lecture" or "riproduci"
             or "reproduzir" or "reproducir vídeo" or "reproducir video" or "reproduciraj" or "reproduciraj video";
     }
 
-    internal void Click(int pid, long born, string path, TimeSpan now)
+    internal void Click(FocusLearning sessions, int pid, long born, string path, TimeSpan now)
     {
+        if (!sessions.Seen(pid, born, path)) return;
         foreach (var old in _clicks.Where(p => p.Value <= now).Select(p => p.Key).ToArray()) _clicks.Remove(old);
         _clicks[(pid, born, path)] = now + TimeSpan.FromSeconds(30);
     }
@@ -34,11 +38,4 @@ public sealed class GFocusDiscordMedia
         foreach (byte protocol in new byte[] { 6, 17 })
             yield return new FocusRule { Image = path, Sid = sid, V6 = v6, Protocol = protocol, Remote = 443 };
     }
-
-
-    internal static bool Matches(string path, string? signer) =>
-        string.Equals(Path.GetFileName(path), "Discord.exe", StringComparison.OrdinalIgnoreCase)
-        && (string.Equals(signer, "Discord Inc.", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(signer, "Discord Inc", StringComparison.OrdinalIgnoreCase));
-
 }

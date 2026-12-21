@@ -22,7 +22,7 @@ public sealed class GFocusGuard : IDisposable
     private readonly SignerTrustService _signers;
     private readonly FocusLearning _window = new();
     private readonly GFocusTraffic _traffic;
-    private readonly GFocusDiscordMedia _media;
+    private readonly GFocusMedia _media;
     private readonly Func<long> _foregroundEpoch;
     private readonly GFocusDwell _dwell = new();
     private (string Image, IPAddress Ip, ushort Port, byte Protocol)[] _pinned =
@@ -35,7 +35,7 @@ public sealed class GFocusGuard : IDisposable
     private HashSet<string> _playback = new(StringComparer.OrdinalIgnoreCase);
     private IPAddress[] _dns = Array.Empty<IPAddress>();
 
-    public GFocusGuard(ProcessAncestryCache ancestry, SignerTrustService signers, GFocusTraffic traffic, GFocusDiscordMedia media, Func<long> foregroundEpoch)
+    public GFocusGuard(ProcessAncestryCache ancestry, SignerTrustService signers, GFocusTraffic traffic, GFocusMedia media, Func<long> foregroundEpoch)
     {
         _media = media;
         _foregroundEpoch = foregroundEpoch;
@@ -128,22 +128,19 @@ public sealed class GFocusGuard : IDisposable
         }
         else _dwell.Reset();
 
-        var discord = apps.Values.Where(a => string.Equals(a.Name, "Discord", StringComparison.OrdinalIgnoreCase)
-            && _window.Seen(a.Pid, a.CreationTicks, a.ImagePath)).Select(a => a.ImagePath)
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .Where(path => GFocusDiscordMedia.Matches(path, _signers.GetSignerName(path))).ToArray();
         if (mediaPid == pid && exposed && apps.TryGetValue(pid, out var player)
-            && discord.Contains(player.ImagePath, StringComparer.OrdinalIgnoreCase))
-            _media.Click(pid, player.CreationTicks, player.ImagePath, now);
-        bool Playback(ProcessAncestryCache.Identity a, TimeSpan at) =>
+            && _window.Seen(pid, player.CreationTicks, player.ImagePath))
+            _media.Click(_window, pid, player.CreationTicks, player.ImagePath, now);
+        bool OwnPlayback(ProcessAncestryCache.Identity a, TimeSpan at) =>
             _media.Learning(a.Pid, a.CreationTicks, a.ImagePath, at)
-            && discord.Contains(a.ImagePath, StringComparer.OrdinalIgnoreCase);
+            && _window.Seen(a.Pid, a.CreationTicks, a.ImagePath);
         var parents = new Dictionary<int, ProcessAncestryCache.Identity>();
         foreach (var app in apps.Values)
         {
             if (!apps.TryGetValue(app.ParentPid, out var parent) || parent.CreationTicks >= app.CreationTicks) continue;
             if (!_window.Eligible(parent.Pid, parent.CreationTicks, parent.ImagePath, now)
-                && !_window.Eligible(parent.Pid, parent.CreationTicks, parent.ImagePath, now - TimeSpan.FromSeconds(3))) continue;
+                && !_window.Eligible(parent.Pid, parent.CreationTicks, parent.ImagePath, now - TimeSpan.FromSeconds(3))
+                && !OwnPlayback(parent, now) && !OwnPlayback(parent, now - TimeSpan.FromSeconds(3))) continue;
             if (string.Equals(parent.ImagePath, app.ImagePath, StringComparison.OrdinalIgnoreCase)
                 || VerifiedHelper(parent.ImagePath, app.ImagePath, _signers.GetSignerName(parent.ImagePath),
                     _signers.GetSignerName(app.ImagePath))) parents[app.Pid] = parent;
@@ -152,13 +149,14 @@ public sealed class GFocusGuard : IDisposable
             _window.Eligible(a.Pid, a.CreationTicks, a.ImagePath, at)
             || (parents.TryGetValue(a.Pid, out var p) && _window.Eligible(p.Pid, p.CreationTicks, p.ImagePath, at));
 
+        bool Playback(ProcessAncestryCache.Identity a, TimeSpan at) =>
+            OwnPlayback(a, at) || (parents.TryGetValue(a.Pid, out var p) && OwnPlayback(p, at));
+
         for (int i = 0; i < 8192 && _traffic.Pending.TryDequeue(out var e); i++)
         {
             if (!apps.TryGetValue(e.Pid, out var a) || e.At.Ticks < a.CreationTicks || e.At > utc) continue;
             var at = now - (utc - e.At);
-            if (Learning(a, at) || (e.Port == 443 && (Playback(a, at)
-                || (apps.TryGetValue(a.ParentPid, out var root) && a.CreationTicks > root.CreationTicks
-                    && string.Equals(a.ImagePath, root.ImagePath, StringComparison.OrdinalIgnoreCase) && Playback(root, at)))))
+            if (Learning(a, at) || (e.Port == 443 && Playback(a, at)))
                 _window.Remember(a.Pid, a.CreationTicks, a.ImagePath, e.Ip, e.Port, e.Protocol);
         }
         var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -175,7 +173,7 @@ public sealed class GFocusGuard : IDisposable
             || !_pinned.SequenceEqual(pinned) || !_playback.SetEquals(playback))
         {
             var rules = GFocusPolicy.Baseline(dns).ToList();
-            foreach (var path in playback) rules.AddRange(GFocusDiscordMedia.Playback(path, _sid));
+            foreach (var path in playback) rules.AddRange(GFocusMedia.Playback(path, _sid));
             foreach (var path in allowed)
             foreach (var v6 in new[] { false, true })
                 rules.Add(new FocusRule { V6 = v6, Image = path, Sid = _sid });

@@ -1,4 +1,8 @@
 # Changelog
+## [4.2.5] - 2026-12-21
+### Changed
+- GFocus recognizes visible media clicks across eligible foreground apps, including browsers. Supported image and playback controls can open a 30-second port 443 window for the app and qualifying helpers. The three-second initial foreground requirement still applies. Custom players without accessible controls may not be recognized.
+
 ## [4.2.4] - 2026-12-21
 ### Changed
 - GFocus now waits for three continuous seconds of foreground visibility before learning an app's destinations. A brief window flash or an unfocused window no longer starts learning. Previously learned endpoints remain available for the process lifetime.

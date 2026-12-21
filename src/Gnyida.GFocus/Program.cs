@@ -22,7 +22,7 @@ internal static class Program
         }
         if (MessageBox.Show("Restrict networking for ALL sessions until this window closes?\n\n" +
             "Three seconds in the foreground or recognized browser navigation allows new destinations for 30 seconds. " +
-            "Discord media clicks reopen port 443 for 30 seconds. Learned endpoints " +
+            "Visible media clicks reopen port 443 for 30 seconds. Learned endpoints " +
             "remain eligible until exit. DHCP and configured DNS are exceptions. VPNs and remote access may disconnect. Use a local console. " +
             "Other instances of an eligible image in this logon share access.",
             "GFocus · Experimental enforcement", MessageBoxButtons.YesNo, MessageBoxIcon.Warning,
@@ -79,7 +79,7 @@ internal static class Program
         await traffic.StartAsync(token).ConfigureAwait(false);
         if (!traffic.Active) throw new InvalidOperationException("Network tracing unavailable.");
         using var links = new BrowserLinks();
-        var media = new GFocusDiscordMedia();
+        var media = new GFocusMedia();
         using var guard = new GFocusGuard(cache, signers, traffic, media, () => events.Epoch);
         while (!token.IsCancellationRequested)
         {

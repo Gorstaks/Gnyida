@@ -21,7 +21,8 @@ internal sealed class BrowserLinks : IDisposable
     private readonly Gnyida.Core.GFocusNavigation _navigation = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private int _pid;
-    private int _mediaPid;
+    private (int Pid, IntPtr Window, TimeSpan When) _media;
+    private readonly object _gate = new();
 
     internal BrowserLinks()
     {
@@ -35,45 +36,44 @@ internal sealed class BrowserLinks : IDisposable
         AutomationElement? bar = null;
         bool pressed = false;
         int previousPid = 0;
+        bool browser = false;
+        TimeSpan nextSearch = TimeSpan.Zero;
         while (!token.IsCancellationRequested)
         {
-            bool discord = false;
             try
             {
                 var window = GetForegroundWindow();
                 GetWindowThreadProcessId(window, out int pid);
+                bool down = (GetAsyncKeyState(1) & 0x8000) != 0;
+                bool clicked = down && !pressed && window == previous && pid == previousPid;
+                pressed = down;
                 if (window != previous || previousPid != pid)
                 {
                     _navigation.Observe(IntPtr.Zero, null, false, _clock.Elapsed);
                     previous = window;
                     previousPid = pid;
-                    pressed = false;
                     bar = null;
+                    browser = false;
+                    if (pid > 0)
+                    {
+                        using var process = Process.GetProcessById(pid);
+                        browser = Gnyida.Core.GFocusSnapshot.IsBrowser(process.ProcessName);
+                    }
                 }
                 if (pid > 0 && window != IntPtr.Zero)
                 {
-                    using var process = Process.GetProcessById(pid);
-                    discord = process.ProcessName.Equals("Discord", StringComparison.OrdinalIgnoreCase);
-                    if (discord)
+                    var sampled = _clock.Elapsed;
+                    if (clicked && MediaUnderPointer(window) && GetForegroundWindow() == window && !token.IsCancellationRequested)
                     {
-                        bool down = (GetAsyncKeyState(1) & 0x8000) != 0;
-                        bool click = down && !pressed;
-                        pressed = down;
-                        if (click && MediaUnderPointer(window) && GetForegroundWindow() == window && !token.IsCancellationRequested)
-                        {
-                            Interlocked.Exchange(ref _mediaPid, pid);
-                            if (_wake.CurrentCount == 0) _wake.Release();
-                        }
+                        lock (_gate) _media = (pid, window, sampled);
+                        if (_wake.CurrentCount == 0) _wake.Release();
                     }
-                    else if (Gnyida.Core.GFocusSnapshot.IsBrowser(process.ProcessName))
+                    if (browser && (bar != null || _clock.Elapsed >= nextSearch))
                     {
+                        nextSearch = _clock.Elapsed + TimeSpan.FromSeconds(1);
                         bar ??= FindAddressBar(window);
                         if (bar != null)
                         {
-                            // Only test the primary mouse button. Never read typed text from a focused editor.
-                            bool down = (GetAsyncKeyState(1) & 0x8000) != 0;
-                            bool clicked = down && !pressed;
-                            pressed = down;
                             var state = bar.Current;
                             if (!state.IsOffscreen && !state.IsPassword && state.ProcessId == pid &&
                                 !state.BoundingRectangle.IsEmpty && state.BoundingRectangle.Width > 0 &&
@@ -96,7 +96,7 @@ internal sealed class BrowserLinks : IDisposable
                 Debug.WriteLine(ex.GetType().Name);
                 bar = null;
             }
-            await Task.Delay(discord ? 25 : bar == null ? 350 : 50, token).ConfigureAwait(false);
+            await Task.Delay(35, token).ConfigureAwait(false);
         }
     }
 
@@ -128,9 +128,10 @@ internal sealed class BrowserLinks : IDisposable
         for (int i = 0; i < 6 && element != null; i++)
         {
             var state = element.Current;
-            if (state.IsOffscreen || !state.IsEnabled || state.ControlType == ControlType.Document) return false;
+            if (state.IsOffscreen || !state.IsEnabled || state.ControlType == ControlType.Document ||
+                !state.BoundingRectangle.Contains(point.X, point.Y)) return false;
             bool button = state.ControlType == ControlType.Button;
-            if (Gnyida.Core.GFocusDiscordMedia.IsMediaControl(state.ControlType == ControlType.Image,
+            if (Gnyida.Core.GFocusMedia.IsMediaControl(state.ControlType == ControlType.Image,
                 button, button ? state.Name : null, state.BoundingRectangle.Width, state.BoundingRectangle.Height))
                 return true;
             element = TreeWalker.ControlViewWalker.GetParent(element);
@@ -138,7 +139,16 @@ internal sealed class BrowserLinks : IDisposable
         return false;
     }
 
-    internal int TakeMedia() => Interlocked.Exchange(ref _mediaPid, 0);
+    internal int TakeMedia()
+    {
+        lock (_gate)
+        {
+            var sample = _media;
+            _media = default;
+            return sample.Window == GetForegroundWindow() && _clock.Elapsed - sample.When < TimeSpan.FromSeconds(1)
+                ? sample.Pid : 0;
+        }
+    }
     internal int Take() => Interlocked.Exchange(ref _pid, 0);
     internal Task WaitAsync(CancellationToken token) => _wake.WaitAsync(750, token);
 

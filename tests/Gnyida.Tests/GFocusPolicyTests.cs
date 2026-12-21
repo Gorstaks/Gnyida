@@ -19,7 +19,7 @@ public class GFocusPolicyTests
         string path = process.MainModule!.FileName;
         string sid = GFocusGuard.LogonSid(id.Token);
         var addresses = new[] { IPAddress.Parse("192.0.2.1"), IPAddress.Parse("2001:db8::1") };
-        var rules = GFocusPolicy.Baseline(addresses).Concat(GFocusDiscordMedia.Playback(path, sid)).ToList();
+        var rules = GFocusPolicy.Baseline(addresses).Concat(GFocusMedia.Playback(path, sid)).ToList();
         foreach (bool ipv6 in new[] { false, true })
         {
             rules.Add(new FocusRule { V6 = ipv6, Image = path, Sid = sid });
@@ -30,20 +30,22 @@ public class GFocusPolicyTests
     }
 
     [Fact]
-    public void DiscordMediaIsBoundToSignedImageLogonPortAndDeadline()
+    public void MediaIsBoundToAppLogonPortAndDeadline()
     {
-        const string image = @"C:\Apps\Discord.exe";
-        Assert.True(GFocusDiscordMedia.Matches(image, "Discord Inc."));
-        Assert.False(GFocusDiscordMedia.Matches(image, null));
-        Assert.False(GFocusDiscordMedia.Matches(image, "Discord Inc. Test"));
-        Assert.False(GFocusDiscordMedia.Matches("Other.exe", "Discord Inc."));
-        var media = new GFocusDiscordMedia();
-        media.Click(10, 123, image, TimeSpan.FromSeconds(50));
+        const string image = @"C:\Apps\Player.exe";
+        var media = new GFocusMedia();
+        var sessions = new FocusLearning();
+        media.Click(sessions, 10, 123, image, TimeSpan.Zero);
+        Assert.False(media.Learning(10, 123, image, TimeSpan.FromSeconds(1)));
+        sessions.See(10, 123, image, TimeSpan.Zero);
+        media.Click(sessions, 10, 123, image, TimeSpan.FromSeconds(50));
+        Assert.False(sessions.Eligible(10, 123, image, TimeSpan.FromSeconds(55)));
+        Assert.False(media.Learning(11, 123, image, TimeSpan.FromSeconds(55)));
         Assert.False(media.Learning(10, 123, image, TimeSpan.FromSeconds(49)));
         Assert.True(media.Learning(10, 123, image, TimeSpan.FromSeconds(79)));
         Assert.False(media.Learning(10, 124, image, TimeSpan.FromSeconds(79)));
         Assert.False(media.Learning(10, 123, image, TimeSpan.FromSeconds(80)));
-        var rules = GFocusDiscordMedia.Playback(image, "logon").ToArray();
+        var rules = GFocusMedia.Playback(image, "logon").ToArray();
         Assert.Equal(4, rules.Length);
         Assert.All(rules, r =>
         {
@@ -58,11 +60,15 @@ public class GFocusPolicyTests
     [Fact]
     public void MediaControlsExcludeChatAndSmallIcons()
     {
-        Assert.True(GFocusDiscordMedia.IsMediaControl(true, false, null, 320, 180));
-        Assert.True(GFocusDiscordMedia.IsMediaControl(false, true, "Play Video", 40, 40));
-        Assert.False(GFocusDiscordMedia.IsMediaControl(false, false, "Play Video", 40, 40));
-        Assert.False(GFocusDiscordMedia.IsMediaControl(false, true, "Send", 40, 40));
-        Assert.False(GFocusDiscordMedia.IsMediaControl(true, false, null, 24, 24));
+        Assert.True(GFocusMedia.IsMediaControl(true, false, null, 320, 180));
+        Assert.True(GFocusMedia.IsMediaControl(false, true, "Play Video", 40, 40));
+        Assert.False(GFocusMedia.IsMediaControl(false, false, "Play Video", 40, 40));
+        Assert.False(GFocusMedia.IsMediaControl(false, true, "Send", 40, 40));
+        Assert.False(GFocusMedia.IsMediaControl(true, false, null, 24, 24));
+        Assert.True(GFocusMedia.IsMediaControl(false, true, "Play audio", 24, 24));
+        Assert.True(GFocusMedia.IsMediaControl(false, true, "Play video: sample", 48, 48));
+        Assert.False(GFocusMedia.IsMediaControl(false, true, "Play game", 48, 48));
+        Assert.False(GFocusMedia.IsMediaControl(false, true, "Play", 0, 0));
     }
 
     [Fact]
