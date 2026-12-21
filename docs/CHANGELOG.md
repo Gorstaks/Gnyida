@@ -1,4 +1,9 @@
 # Changelog
+## [4.2.7] - 2026-12-21
+### Fixed
+- The inbound baseline disabled the Windows Firewall rules GFocus creates for the allowlist (`Gnyida-GFocus-*`, for example DHCP), and the GFocus cleanup then recreated them on every pass. Allowlist rules now stay enabled.
+- Store app and some Windows component rules cannot be deleted from the local store; they are now disabled instead. The log reports only rules that were actually removed, ending the repeated "Deleted 24 rule(s)" message.
+- The dashboard window opened at two thirds of its size on scaled displays. The GFocus sensor loads UI Automation assemblies, which made the Agent DPI aware at run time. The Agent is now DPI aware from the start and sizes the window by display DPI, within the work area.
 ## [4.2.6] - 2026-12-21
 ### Changed
 - GFocus is now part of Gnyida, always on, with no tray item, opt-in or separate program. All inbound and outbound traffic is blocked for every session and account, including Windows services, except loopback, the allowlist and programs you keep in the foreground. The block is persistent: it applies at boot, while the service is stopped and after a crash.
