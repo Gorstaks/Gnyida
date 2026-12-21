@@ -1,16 +1,16 @@
 [Setup]
 AppName=Gnyida
-AppVersion=4.2.2
+AppVersion=4.2.3
 AppPublisher=Gorstak
 AppPublisherURL=https://gorstak.eu
 AppCopyright=Copyright (C) 2026 Gorstak
-VersionInfoVersion=4.2.2.0
+VersionInfoVersion=4.2.3.0
 VersionInfoCompany=Gorstak
 VersionInfoDescription=Gnyida Endpoint Detection and Response Setup
 VersionInfoCopyright=Copyright (C) 2026 Gorstak
 VersionInfoProductName=Gnyida EDR
-VersionInfoProductVersion=4.2.2.0
-VersionInfoOriginalFileName=GnyidaSetup-4.2.2.exe
+VersionInfoProductVersion=4.2.3.0
+VersionInfoOriginalFileName=GnyidaSetup-4.2.3.exe
 SourceDir=.
 DefaultDirName={autopf}\Gnyida
 DefaultGroupName=Gnyida
@@ -20,9 +20,10 @@ UninstallDisplayIcon={app}\Gnyida.ico
 Compression=lzma/max
 SolidCompression=no
 OutputDir=.
-OutputBaseFilename=GnyidaSetup-4.2.2
+OutputBaseFilename=GnyidaSetup-4.2.3
 PrivilegesRequired=admin
 SetupMutex=Global\GnyidaSetupMutex
+AppMutex=Global\Gnyida.GFocus.Guard
 UsePreviousAppDir=yes
 ; 3.7.1: the service runs as LocalSystem from {app}. The install directory is fixed to a protected
 ; Program Files location (no directory page); PrepareToInstall also rejects a previously chosen custom path.

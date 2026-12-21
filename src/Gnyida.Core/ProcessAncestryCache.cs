@@ -66,6 +66,8 @@ namespace Gnyida.Core
         /// fields belong to one process without the old double read. Falls back to the snapshot reader only when
         /// the image path cannot be read from the handle.
         /// </summary>
+        internal Identity? ReadCurrentIdentity(int pid) => _readIdentity(pid);
+
         private static Identity? ReadIdentity(int pid, ILogger<ProcessAncestryCache> logger)
         {
             if (pid <= 0) return null;

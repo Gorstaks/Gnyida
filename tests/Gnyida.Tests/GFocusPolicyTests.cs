@@ -1,0 +1,229 @@
+using System;
+using System.Linq;
+using System.Net;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+using Gnyida.Core;
+using Xunit;
+
+namespace Gnyida.Tests;
+
+public class GFocusPolicyTests
+{
+    [Fact]
+    public void NativePolicyPreflight()
+    {
+        if (Environment.GetEnvironmentVariable("GNYIDA_WFP_PREFLIGHT") != "1") return;
+        using var id = WindowsIdentity.GetCurrent();
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        string path = process.MainModule!.FileName;
+        string sid = GFocusGuard.LogonSid(id.Token);
+        var addresses = new[] { IPAddress.Parse("192.0.2.1"), IPAddress.Parse("2001:db8::1") };
+        var rules = GFocusPolicy.Baseline(addresses).Concat(GFocusDiscordMedia.Playback(path, sid)).ToList();
+        foreach (bool ipv6 in new[] { false, true })
+        {
+            rules.Add(new FocusRule { V6 = ipv6, Image = path, Sid = sid });
+            rules.Add(new FocusRule { V6 = ipv6, Image = path, Sid = sid, Protocol = 6, Remote = 443, Peer = addresses[ipv6 ? 1 : 0] });
+        }
+        using var filters = new GFocusFilters();
+        filters.ValidateUncommitted(rules);
+    }
+
+    [Fact]
+    public void DiscordMediaIsBoundToSignedImageLogonPortAndDeadline()
+    {
+        const string image = @"C:\Apps\Discord.exe";
+        Assert.True(GFocusDiscordMedia.Matches(image, "Discord Inc."));
+        Assert.False(GFocusDiscordMedia.Matches(image, null));
+        Assert.False(GFocusDiscordMedia.Matches(image, "Discord Inc. Test"));
+        Assert.False(GFocusDiscordMedia.Matches("Other.exe", "Discord Inc."));
+        var media = new GFocusDiscordMedia();
+        media.Click(10, 123, image, TimeSpan.FromSeconds(50));
+        Assert.False(media.Learning(10, 123, image, TimeSpan.FromSeconds(49)));
+        Assert.True(media.Learning(10, 123, image, TimeSpan.FromSeconds(79)));
+        Assert.False(media.Learning(10, 124, image, TimeSpan.FromSeconds(79)));
+        Assert.False(media.Learning(10, 123, image, TimeSpan.FromSeconds(80)));
+        var rules = GFocusDiscordMedia.Playback(image, "logon").ToArray();
+        Assert.Equal(4, rules.Length);
+        Assert.All(rules, r =>
+        {
+            Assert.False(r.Inbound);
+            Assert.Equal(443, r.Remote);
+            Assert.True(r.Protocol is 6 or 17);
+            Assert.Equal("logon", r.Sid);
+            Assert.Equal(image, r.Image);
+        });
+    }
+
+    [Fact]
+    public void MediaControlsExcludeChatAndSmallIcons()
+    {
+        Assert.True(GFocusDiscordMedia.IsMediaControl(true, false, null, 320, 180));
+        Assert.True(GFocusDiscordMedia.IsMediaControl(false, true, "Play Video", 40, 40));
+        Assert.False(GFocusDiscordMedia.IsMediaControl(false, false, "Play Video", 40, 40));
+        Assert.False(GFocusDiscordMedia.IsMediaControl(false, true, "Send", 40, 40));
+        Assert.False(GFocusDiscordMedia.IsMediaControl(true, false, null, 24, 24));
+    }
+
+    [Fact]
+    public void NavigationRequiresSameWindowRecentClickAndChangedWebAddress()
+    {
+        var navigation = new GFocusNavigation();
+        bool See(int id, string url, bool click, int ms) =>
+            navigation.Observe(new IntPtr(id), url, click, TimeSpan.FromMilliseconds(ms));
+        Assert.False(See(1, "example.org", false, 0));
+        Assert.False(See(1, "https://example.org/next", false, 10));
+        Assert.False(See(1, "example.org/next#footer", true, 20));
+        Assert.True(See(1, "example.org/followed", false, 500));
+        Assert.False(See(1, "example.org/redirect", false, 600));
+        Assert.False(See(1, "example.org/redirect", true, 700));
+        Assert.False(See(2, "example.org/other-tab", false, 750));
+        Assert.False(See(2, "example.org/other-tab", true, 800));
+        Assert.False(See(2, "example.org/late", false, 2900));
+        Assert.False(See(2, "file:///C:/test", true, 2950));
+        Assert.False(See(2, "chrome://settings", true, 3000));
+        Assert.False(See(0, "example.org", true, 3100));
+        Assert.False(See(2, "example.org", false, 3150));
+        Assert.True(See(2, "https://example.org/?q=new", true, 3170));
+    }
+
+    [Theory]
+    [InlineData(12, "203.0.113.17", 6)]
+    [InlineData(28, "2001:db8::5", 6)]
+    [InlineData(42, "192.0.2.34", 17)]
+    [InlineData(58, "2001:db8::8", 17)]
+    public void ReadsOutboundNetworkPayload(int eventId, string address, int protocol)
+    {
+        var bytes = IPAddress.Parse(address).GetAddressBytes();
+        int offset = 8 + bytes.Length * 2;
+        var buffer = Marshal.AllocHGlobal(offset + 2);
+        try
+        {
+            Marshal.WriteInt32(buffer, 42);
+            Marshal.Copy(bytes, 0, buffer + 8, bytes.Length);
+            Marshal.WriteByte(buffer, offset, 1);
+            Marshal.WriteByte(buffer, offset + 1, 187);
+            var e = new EtwRawEvent { EventId = (ushort)eventId, UserData = buffer, UserDataLength = (ushort)(offset + 2) };
+            Assert.True(GFocusTraffic.Decode(e, out var item));
+            Assert.Equal(42, item.Pid);
+            Assert.Equal(IPAddress.Parse(address), item.Ip);
+            Assert.Equal(443, item.Port);
+            Assert.Equal(protocol, item.Protocol);
+            e.UserDataLength--;
+            Assert.False(GFocusTraffic.Decode(e, out _));
+            e.UserDataLength++;
+            e.EventId = 43;
+            Assert.False(GFocusTraffic.Decode(e, out _));
+        }
+        finally { Marshal.FreeHGlobal(buffer); }
+    }
+
+    [Fact]
+    public void EndpointsSurviveDeadlineButNotExit()
+    {
+        var window = new FocusLearning();
+        window.See(21, 100, "app", TimeSpan.Zero);
+        var ip = IPAddress.Parse("192.0.2.7");
+        window.Remember(21, 100, "app", ip, 443, 6);
+        window.Remember(21, 100, "app", ip, 443, 6);
+        window.Remember(21, 100, "app", ip, 443, 17);
+        window.Remember(21, 100, "app", IPAddress.Any, 443, 6);
+        window.See(21, 100, "app", TimeSpan.FromMinutes(1));
+        Assert.False(window.Eligible(21, 100, "app", TimeSpan.FromMinutes(1)));
+        Assert.Equal(2, window.Pins.Count);
+        window.See(21, 100, "app", TimeSpan.FromSeconds(61), true);
+        Assert.True(window.Eligible(21, 100, "app", TimeSpan.FromSeconds(90)));
+        Assert.False(window.Eligible(21, 100, "app", TimeSpan.FromSeconds(91)));
+        window.Prune((_, born, _) => born == 101);
+        Assert.Empty(window.Pins);
+    }
+
+    [Fact]
+    public void FocusExpiresAndDoesNotTransferToReusedPid()
+    {
+        var window = new FocusLearning();
+        window.See(21, 100, "app", TimeSpan.Zero);
+        window.See(21, 100, "app", TimeSpan.FromSeconds(5));
+        Assert.False(window.Eligible(21, 100, "app", TimeSpan.FromSeconds(30)));
+        window.See(21, 100, "app", TimeSpan.FromSeconds(5), link: true);
+        Assert.True(window.Eligible(21, 100, "app", TimeSpan.FromSeconds(34.99)));
+        Assert.False(window.Eligible(21, 101, "app", TimeSpan.FromSeconds(6)));
+        Assert.False(window.Eligible(21, 100, "other", TimeSpan.FromSeconds(6)));
+        Assert.False(window.Eligible(21, 100, "app", TimeSpan.FromSeconds(35)));
+        window.Prune((_, _, _) => false);
+        Assert.False(window.Eligible(21, 100, "app", TimeSpan.Zero));
+    }
+
+    [Fact]
+    public void BaselineOnlyPermitsDhcpAndConfiguredDns()
+    {
+        var servers = new[] { IPAddress.Parse("192.0.2.1"), IPAddress.Parse("2001:db8::1") };
+        var rules = GFocusPolicy.Baseline(servers.Concat(servers).Append(IPAddress.Any)).ToArray();
+        Assert.Equal(12, rules.Length);
+        foreach (bool v6 in new[] { false, true })
+        {
+            foreach (bool inbound in new[] { false, true })
+            {
+                var layer = rules.Where(r => r.V6 == v6 && r.Inbound == inbound).ToArray();
+                Assert.Single(layer, r => r.Block);
+                var dhcp = Assert.Single(layer, r => !r.Block && r.Peer == null);
+                Assert.Equal(17, dhcp.Protocol);
+                Assert.Equal(v6 ? 546 : 68, dhcp.Local);
+                Assert.Equal(v6 ? 547 : 67, dhcp.Remote);
+                if (inbound) Assert.Equal(2, layer.Length);
+            }
+            foreach (int protocol in new[] { 6, 17 })
+                Assert.Single(rules, r => r.V6 == v6 && !r.Block && !r.Inbound && r.Protocol == protocol
+                    && r.Remote == 53 && servers[v6 ? 1 : 0].Equals(r.Peer));
+        }
+    }
+
+    [Fact]
+    public void HelperMustShareDirectoryAndVerifiedPublisher()
+    {
+        Assert.True(GFocusGuard.VerifiedHelper(@"C:\App\a.exe", @"C:\app\b.exe", "A", "A"));
+        Assert.False(GFocusGuard.VerifiedHelper(@"C:\App\a.exe", @"C:\tmp\b.exe", "A", "A"));
+        Assert.False(GFocusGuard.VerifiedHelper(@"C:\App\a.exe", @"C:\App\b.exe", null, null));
+        Assert.False(GFocusGuard.VerifiedHelper(@"C:\App\a.exe", @"C:\App\b.exe", "A", "B"));
+    }
+
+    [Fact]
+    public void CompilesWindowsFiltersWithoutInstallingThem()
+    {
+        using var id = WindowsIdentity.GetCurrent();
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        var image = new FocusRule { Image = process.MainModule!.FileName, Sid = GFocusGuard.LogonSid(id.Token) };
+        var rules = GFocusPolicy.Baseline(new[] { IPAddress.Loopback, IPAddress.IPv6Loopback }).Append(image);
+        foreach (var rule in rules)
+        {
+            GFocusFilters.WithFilter(rule, IntPtr.Zero, Guid.Empty, f =>
+            {
+                Assert.Equal(rule.Block ? 0x1001u : 0x1002u, f.Action);
+                Assert.Equal(rule.Block ? 0u : rule.Image == null ? 3u : 2u, f.Count);
+                if (rule.Image != null)
+                {
+                    var app = Marshal.PtrToStructure<GFocusFilters.Condition>(f.Conditions);
+                    Assert.Equal(12u, app.Value.Type);
+                    Assert.True(Marshal.ReadInt32(app.Value.Data) > 0);
+                    var user = Marshal.PtrToStructure<GFocusFilters.Condition>(f.Conditions + Marshal.SizeOf<GFocusFilters.Condition>());
+                    Assert.Equal(14u, user.Value.Type);
+                    Assert.True(Marshal.ReadInt32(user.Value.Data) > 0);
+                }
+                return 0;
+            });
+        }
+    }
+
+    [Fact]
+    public void WindowsLogonSidAndX64Layout()
+    {
+        if (IntPtr.Size != 8) return;
+        using var id = WindowsIdentity.GetCurrent();
+        Assert.StartsWith("S-1-5-5-", GFocusGuard.LogonSid(id.Token));
+        Assert.Equal(72, Marshal.SizeOf<GFocusFilters.Session>());
+        Assert.Equal(72, Marshal.SizeOf<GFocusFilters.Layer>());
+        Assert.Equal(40, Marshal.SizeOf<GFocusFilters.Condition>());
+        Assert.Equal(200, Marshal.SizeOf<GFocusFilters.Filter>());
+        Assert.Equal(128, Marshal.OffsetOf<GFocusFilters.Filter>("Action").ToInt32());
+    }
+}

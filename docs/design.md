@@ -1,3 +1,7 @@
+## GFocus (4.2.3)
+
+The Agent tray reads the existing native TCP table in the interactive session. A separately elevated C# guard owns a dynamic WFP sublayer and a dedicated network-only ETW session. It does not modify persistent firewall defaults, domain policy or the service response pipeline. Its temporary exceptions are soft permits and leave independent blocks in force. See [GFocus](GFocus.md) for the policy, limitations and test matrix.
+
 ## Script Kiddie Shield and firewall policy host (4.0.4)
 
 Script Kiddie Shield (`tools/Gnyida.ScriptKiddieShield`) is an optional companion with its own SYSTEM service and policy (Safer rules, Windows Script Host off, PowerShell AllSigned plus machine-wide Constrained Language Mode via `__PSLockdownPolicy`, Office macros off, a 40 ms runtime guard that suspends, checks and kills new processes). Gnyida does not alter or exempt itself from that policy. Setup installs it only when its task is selected, in blocking mode unless "log only" is chosen, and records a marker so uninstall removes only a Gnyida-installed shield. `ScriptKiddieShieldLogMonitor` turns `shield.log` lines into Tier2 / LogOnly events with process id 0 and fixed rule names after an owner/ACL/reparse check; log text is evidence only and never feeds family classification or response.

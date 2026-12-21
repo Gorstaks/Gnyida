@@ -62,7 +62,8 @@ namespace Gnyida.Core
         internal string DescribeDispatchDropProducers() => _dispatcher?.DescribeDropProducers() ?? "";
         public long EventsDropped => Interlocked.Read(ref _eventsDropped);
 
-        private const string SessionName = "GnyidaUnifiedTrace";
+        private readonly string SessionName = "GnyidaUnifiedTrace";
+        private readonly bool _focusOnly;
         private const long INVALID_PROCESSTRACE_HANDLE = -1; // INVALID_PROCESSTRACE_HANDLE on x64
 
         // ETW constants
@@ -252,6 +253,12 @@ namespace Gnyida.Core
         private GCHandle _callbackHandle;
         private GCHandle _sessionNameHandle;
 
+        internal UnifiedEtwSession(ILogger<UnifiedEtwSession> logger, bool focusOnly) : this(logger)
+        {
+            _focusOnly = focusOnly;
+            if (focusOnly) SessionName = "GnyidaGFocusNetwork";
+        }
+
         public UnifiedEtwSession(ILogger<UnifiedEtwSession> logger)
         {
             _logger = logger;
@@ -317,18 +324,20 @@ namespace Gnyida.Core
                 _providerStatus.Clear();
                 _providerFilterStatus.Clear();
                 // Enable all providers
-                EnableProvider(Providers.KernelProcess);
-                EnableProvider(Providers.KernelFile);
-                EnableProvider(Providers.KernelRegistry);
-                EnableProvider(Providers.DnsClient);
-                // Threat-Intelligence: request captured call stacks so the dispatcher can
-                // classify return frames against loaded modules (unbacked-frame detection).
-                EnableProvider(Providers.ThreatIntelligence, captureStack: true);
-                EnableProvider(Providers.PowerShell);
-                EnableProvider(Providers.Firewall);
-                EnableProvider(Providers.TaskScheduler);
+                if (!_focusOnly)
+                {
+                    EnableProvider(Providers.KernelProcess);
+                    EnableProvider(Providers.KernelFile);
+                    EnableProvider(Providers.KernelRegistry);
+                    EnableProvider(Providers.DnsClient);
+                    // Capture stacks to classify return frames against loaded modules.
+                    EnableProvider(Providers.ThreatIntelligence, captureStack: true);
+                    EnableProvider(Providers.PowerShell);
+                    EnableProvider(Providers.Firewall);
+                    EnableProvider(Providers.TaskScheduler);
+                    EnableProvider(Providers.WmiActivity);
+                }
                 EnableProvider(Providers.KernelNetwork);
-                EnableProvider(Providers.WmiActivity);
 
                 // Native callbacks only copy bounded payloads; rule evaluation cannot block ProcessTrace.
                 _dispatcher = new PartitionedEtwDispatcher(ex =>
@@ -374,7 +383,7 @@ namespace Gnyida.Core
         private void EnableProvider(Guid providerId, bool captureStack = false)
         {
             IntPtr parameters = IntPtr.Zero, descriptor = IntPtr.Zero, filter = IntPtr.Zero;
-            var ids = EtwCollectionPolicy.EventIds(providerId);
+            var ids = _focusOnly ? new ushort[] { 12, 28, 42, 58 } : EtwCollectionPolicy.EventIds(providerId);
             try
             {
                 var options = new ENABLE_TRACE_PARAMETERS
@@ -498,7 +507,8 @@ namespace Gnyida.Core
                 var providerId = eventRecord.EventHeader.ProviderId;
                 if (!_handlers.TryGetValue(providerId, out var handler))
                     return;
-                if (!EtwCollectionPolicy.Consumes(providerId, eventRecord.EventHeader.EventDescriptor.Id))
+                if (_focusOnly ? providerId != Providers.KernelNetwork || eventRecord.EventHeader.EventDescriptor.Id is not (12 or 28 or 42 or 58)
+                               : !EtwCollectionPolicy.Consumes(providerId, eventRecord.EventHeader.EventDescriptor.Id))
                 {
                     Interlocked.Increment(ref _eventsFiltered);
                     return;

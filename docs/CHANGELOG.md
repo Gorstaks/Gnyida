@@ -1,4 +1,13 @@
 # Changelog
+## [4.2.3] - 2026-12-21
+### Added
+- GFocus in the tray shows established TCP connections, foreground activity and a browser filter.
+- Optional experimental Windows Filtering Platform guard learns TCP and UDP endpoints for 30 seconds when an app first appears. Recognized browser navigation and Discord desktop media clicks can renew access. DHCP client traffic and outbound DNS to configured resolvers have separate exceptions.
+- Closing the guard removes its temporary filters. Existing firewall policy stays in place. Close the guard before upgrading.
+
+### Limitations
+- Enforcement affects all sessions and can disconnect VPNs, remote sessions and background services. Use a local test machine. Window visibility and navigation detection are approximate. DLLs and other instances of an allowed executable in the same logon can share access. This feature cannot guarantee containment of injected code or a SYSTEM compromise.
+
 ## [4.2.2] - 2026-12-21
 ### Fixed
 - The file watcher no longer contends for any program's files. 4.1.9 and 4.2.0 only skipped the Restart Manager holder lookup for Temp executables and Edge Update (WebView2) staging, so other installers and updaters could still hit sharing violations (Win32 error 32 / 0x80070020). Live create, change and rename events are now never attributed by Restart Manager, and the written file is never opened for a signature check (the `EnableProactiveFileInspection` fast path and the PID 0 signature retry are removed). Events stay unattributed; kernel file telemetry supplies its own PID, and executable content is still inspected when a process runs.

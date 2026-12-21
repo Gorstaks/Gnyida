@@ -372,6 +372,7 @@ namespace Gnyida.Agent
                     // The embedded WebBrowser control in AgentDashboardForm connects to
                     // this service, avoiding the broken http protocol handler problem.
                     services.AddHostedService<WebDashboardService>();
+                    services.AddSingleton<GFocusSnapshot>();
                     services.AddHostedService<TrayIconService>();
 
                     // User-session/privacy monitors share managed lifecycle and health reporting.

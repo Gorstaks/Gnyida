@@ -113,6 +113,9 @@ $AgentOut = Join-Path $PublishDir "agent"
 # AgentDashboardForm still degrades gracefully if the Edge WebView2 *Runtime* is absent.
 & $Dotnet publish $AgentProj -c Release -f net48-windows -r win-x64 --self-contained false -o $AgentOut
 if ($LASTEXITCODE -ne 0) { throw "Agent publish failed" }
+$FocusProject = Join-Path $PSScriptRoot "..\src\Gnyida.GFocus\Gnyida.GFocus.csproj"
+& $Dotnet publish $FocusProject -c Release -o (Join-Path $AgentOut "GFocus")
+if ($LASTEXITCODE -ne 0) { throw "GFocus publish failed" }
 
 # 3-WebView2. Verify the correct-bitness native loader reached the publish root.
 $WebView2Root = Join-Path $AgentOut "WebView2Loader.dll"
