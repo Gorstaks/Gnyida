@@ -41,7 +41,7 @@ namespace Gnyida.Core
             new Dependency("RpcSs", Automatic, true, "Remote Procedure Call, required by BFE"),
             new Dependency("RpcEptMapper", Automatic, true, "RPC endpoint mapper, required by BFE"),
             new Dependency("DcomLaunch", Automatic, true, "DCOM server process launcher, required by RPC"),
-            // Manual (trigger-started) by default on current Windows 11; it must still be running.
+            new Dependency("NlaSvc", Automatic, true, "Network Location Awareness, selects the firewall profile"),
             new Dependency("Dhcp", Automatic, true, "DHCP client, used by the dhcp allowlist entry"),
             new Dependency("Dnscache", Automatic, true, "DNS client, used by the dns allowlist entry"),
             // Filtering works without WMI, but Gnyida's firewall policy script (NetSecurity cmdlets) and its
