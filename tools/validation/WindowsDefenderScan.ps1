@@ -48,7 +48,16 @@ try {
     if (-not $status.AMServiceEnabled -or -not $status.AntivirusEnabled -or -not $status.RealTimeProtectionEnabled -or $status.AMRunningMode -ne 'Normal') {
         throw ('Defender unavailable: AMServiceEnabled={0}; AntivirusEnabled={1}; RealTimeProtectionEnabled={2}; AMRunningMode={3}. Unavailable is NOT a pass.' -f $status.AMServiceEnabled,$status.AntivirusEnabled,$status.RealTimeProtectionEnabled,$status.AMRunningMode)
     }
-    Invoke-DefenderRpc 'Update-MpSignature' { Update-MpSignature -ErrorAction Stop }
+    try {
+        Invoke-DefenderRpc 'Update-MpSignature' { Update-MpSignature -ErrorAction Stop }
+    } catch {
+        if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw }
+        Write-Warning "Default signature update failed. Trying Microsoft directly. $($_.Exception.Message)"
+        $updater = Join-Path $env:ProgramFiles 'Windows Defender/MpCmdRun.exe'
+        & $updater -SignatureUpdate -MMPC
+        $report['DirectUpdateExitCode'] = $LASTEXITCODE
+        if ($LASTEXITCODE -ne 0) { throw "Direct Defender signature update failed ($LASTEXITCODE)." }
+    }
     $status = Invoke-DefenderRpc 'Get-MpComputerStatus' { Get-MpComputerStatus -ErrorAction Stop }
     $report.Engine = $status.AMEngineVersion
     $report.Signature = $status.AntivirusSignatureVersion
