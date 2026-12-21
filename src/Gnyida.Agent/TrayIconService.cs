@@ -37,12 +37,8 @@ namespace Gnyida.Agent
         private (string RuleName, string ProcessName, double Confidence, string Evidence, int ProcessId)? _pendingDetection;
         private AgentDashboardForm? _settingsForm;
 
-        private readonly GFocusSnapshot _focus;
-        private GFocusForm? _focusForm;
-
-        public TrayIconService(QuarantineManager quarantine, GFocusSnapshot focus, JsonlEventLogger? eventLogger = null)
+        public TrayIconService(QuarantineManager quarantine, JsonlEventLogger? eventLogger = null)
         {
-            _focus = focus;
             _quarantine = quarantine ?? new QuarantineManager();
             _version = LoadVersion();
             var serviceLog = Path.Combine(ProgramDataRoot, "events.jsonl");
@@ -91,15 +87,6 @@ namespace Gnyida.Agent
                 Font = new System.Drawing.Font(System.Drawing.SystemFonts.MenuFont!, System.Drawing.FontStyle.Bold)
             };
             _contextMenu.Items.Add(openItem);
-            _contextMenu.Items.Add("GFocus", null, (_, _) =>
-            {
-                if (_focusForm == null || _focusForm.IsDisposed)
-                    _focusForm = new GFocusForm(_focus);
-                _focusForm.Show();
-                if (_focusForm.WindowState == FormWindowState.Minimized)
-                    _focusForm.WindowState = FormWindowState.Normal;
-                _focusForm.Activate();
-            });
             _contextMenu.Items.Add(new ToolStripSeparator());
             _contextMenu.Items.Add(UiText.T("Open Quarantine Folder"), null, OnOpenQuarantine);
             _contextMenu.Items.Add(UiText.T("Open Event Log"), null, OnOpenEventLog);
@@ -281,7 +268,6 @@ namespace Gnyida.Agent
             _settingsForm = null;
             _notifyIcon?.Dispose();
             _contextMenu?.Dispose();
-            _focusForm?.Dispose();
             _cts.Dispose();
             GC.SuppressFinalize(this);
         }

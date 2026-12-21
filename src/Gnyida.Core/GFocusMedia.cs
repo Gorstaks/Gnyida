@@ -29,6 +29,12 @@ public sealed class GFocusMedia
         _clicks[(pid, born, path)] = now + TimeSpan.FromSeconds(30);
     }
 
+    internal void Prune(Func<int, long, string, bool> alive, TimeSpan now)
+    {
+        foreach (var old in _clicks.Where(p => p.Value <= now || !alive(p.Key.Pid, p.Key.Born, p.Key.Image))
+            .Select(p => p.Key).ToArray()) _clicks.Remove(old);
+    }
+
     internal bool Learning(int pid, long born, string path, TimeSpan at) =>
         _clicks.TryGetValue((pid, born, path), out var end) && at < end && at >= end - TimeSpan.FromSeconds(30);
 

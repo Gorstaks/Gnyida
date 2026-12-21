@@ -20,9 +20,9 @@ Gnyida is online-capable. The Service performs bounded HTTPS hash reputation che
 [NanoAV coverage is integrated into Gnyida](docs/NANOAV.md): scanning, reputation and socket-shell behavior use Gnyida's policy/audit pipeline. The old independent executable is retired during upgrade; original source and recovery data are preserved. Single decisive Tier1 behavior responds immediately; weak hints never become kill authority merely by accumulating a score.
 
 **Platform:** Windows 10/11 x64 - .NET Framework 4.8
-**Version:** 4.2.5 (single source of truth: `version.txt`)
+**Version:** 4.2.6 (single source of truth: `version.txt`)
 
-Open **GFocus** from the tray to see live TCP connections. The optional [experimental network guard](docs/GFocus.md) affects all sessions and may interrupt remote access. Start it only from a local console. Close it before upgrading.
+[GFocus](docs/GFocus.md) is always on: all inbound and outbound traffic is blocked except loopback, the allowlist (by default `gnyida`, `dhcp` and `dns`) and programs you keep in the foreground. Edit the allowlist on the dashboard **Firewall** page. Windows Firewall rules from other sources are removed, and uninstall resets Windows Firewall to its defaults. Windows Update, remote desktop and VPNs stay blocked unless you allow them.
 
 3.4.5 integrates NanoAV coverage, fixes heuristic certificate removal, separates privacy observations from terminal behavior, and corrects inbound-only firewall policy. Approved DNS policy can reconcile automatically; IPsec/DNS/route configuration changes are monitored. See the [release scope](docs/RELEASE_3.4.5.md) and [red/blue review](docs/AUDIT_3.4.5.md).
 

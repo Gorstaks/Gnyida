@@ -190,6 +190,23 @@ function Invoke-GnyidaFirewallPolicy {
                 $profile | Set-NetFirewallProfile -DefaultInboundAction Block -Enabled True
             }
         }
+        if ($Request.RemoveForeignRules) {
+            # GFocus: the allowlist is the only source of exceptions. Delete every rule in the local
+            # Group Policy store except Gnyida's own blocks (PersistentStore is handled by the service
+            # over COM), and every IPsec connection security and main mode rule in both local stores.
+            if ($store -eq 'localhost') {
+                $foreign = @($inventory | Where-Object {
+                    -not (([string]$_.Name).StartsWith('Gnyida', [StringComparison]::Ordinal) -and [string]$_.Action -eq 'Block') })
+                if ($foreign.Count -gt 0) {
+                    $foreign | Remove-NetFirewallRule; $changed += $foreign.Count
+                    $inventory = @(Get-NetFirewallRule -PolicyStore $store)
+                }
+            }
+            $ipsec = @(Get-NetIPsecRule -PolicyStore $store)
+            if ($ipsec.Count -gt 0) { $ipsec | Remove-NetIPsecRule; $changed += $ipsec.Count }
+            $mainMode = @(Get-NetIPsecMainModeRule -PolicyStore $store)
+            if ($mainMode.Count -gt 0) { $mainMode | Remove-NetIPsecMainModeRule; $changed += $mainMode.Count }
+        }
         foreach ($rule in $inventory) {
             if ([string]$rule.Direction -ne 'Inbound' -or [string]$rule.Action -ne 'Allow') { continue }
             $enabled = [string]$rule.Enabled -eq 'True'

@@ -19,13 +19,14 @@ public class GFocusPolicyTests
         string path = process.MainModule!.FileName;
         string sid = GFocusGuard.LogonSid(id.Token);
         var addresses = new[] { IPAddress.Parse("192.0.2.1"), IPAddress.Parse("2001:db8::1") };
-        var rules = GFocusPolicy.Baseline(addresses).Concat(GFocusMedia.Playback(path, sid)).ToList();
+        var rules = GFocusPolicy.Persistent(new GFocusAllowed(true, true, true, new[] { path }), new[] { path }, addresses)
+            .Concat(GFocusMedia.Playback(path, sid)).ToList();
         foreach (bool ipv6 in new[] { false, true })
         {
             rules.Add(new FocusRule { V6 = ipv6, Image = path, Sid = sid });
             rules.Add(new FocusRule { V6 = ipv6, Image = path, Sid = sid, Protocol = 6, Remote = 443, Peer = addresses[ipv6 ? 1 : 0] });
         }
-        using var filters = new GFocusFilters();
+        using var filters = new GFocusFilters(privateSublayer: true);
         filters.ValidateUncommitted(rules);
     }
 
@@ -161,27 +162,86 @@ public class GFocusPolicyTests
     }
 
     [Fact]
-    public void BaselineOnlyPermitsDhcpAndConfiguredDns()
+    public void DefaultAllowlistIsGnyidaDhcpAndDns()
+    {
+        var allowed = GFocusAllowlist.Parse(GFocusAllowlist.Template.Split(new[] { "\r\n" }, StringSplitOptions.None));
+        Assert.True(allowed.Gnyida && allowed.Dhcp && allowed.Dns && !allowed.Ipv6);
+        Assert.Empty(allowed.Images);
+    }
+
+    [Fact]
+    public void PersistentBlocksEverythingButLoopbackAndAllowlist()
+    {
+        const string service = @"C:\Program Files\Gnyida\Gnyida.Service.exe";
+        const string agent = @"C:\Program Files\Gnyida\Gnyida.Agent.exe";
+        const string app = @"C:\Program Files\App\app.exe";
+        var servers = new[] { IPAddress.Parse("192.0.2.1"), IPAddress.Parse("2001:db8::1") };
+        var gnyida = new[] { service, agent };
+        var rules = GFocusPolicy.Persistent(new GFocusAllowed(true, true, true, new[] { app, service.ToUpperInvariant() }), gnyida, servers);
+        Assert.Equal(4 * 3 + 4 + 3 * 4, rules.Count);
+        Assert.All(rules, r => Assert.Null(r.Sid));
+        foreach (bool v6 in new[] { false, true })
+        foreach (bool inbound in new[] { false, true })
+        {
+            var layer = rules.Where(r => r.V6 == v6 && r.Inbound == inbound).ToArray();
+            var block = Assert.Single(layer, r => r.Block);
+            Assert.True(block.Image == null && block.Protocol == 0 && !block.Loopback && block.Peer == null);
+            Assert.Single(layer, r => !r.Block && r.Loopback && r.Image == null && r.Protocol == 0);
+            var dhcp = Assert.Single(layer, r => !r.Block && r.Protocol == 17 && r.Peer == null);
+            Assert.Equal(v6 ? 546 : 68, dhcp.Local);
+            Assert.Equal(v6 ? 547 : 67, dhcp.Remote);
+            Assert.Single(layer, r => r.Image == service);
+            Assert.Single(layer, r => r.Image == agent);
+            Assert.Single(layer, r => r.Image == app);
+        }
+
+        // Removing every allowlist entry leaves only block and loopback.
+        var none = GFocusPolicy.Persistent(GFocusAllowed.None, gnyida, servers);
+        Assert.Equal(8, none.Count);
+        Assert.All(none, r => Assert.True(r.Block || r.Loopback));
+    }
+
+    [Fact]
+    public void DnsPermitsOnlyConfiguredServersOutbound()
     {
         var servers = new[] { IPAddress.Parse("192.0.2.1"), IPAddress.Parse("2001:db8::1") };
-        var rules = GFocusPolicy.Baseline(servers.Concat(servers).Append(IPAddress.Any)).ToArray();
-        Assert.Equal(12, rules.Length);
+        var rules = GFocusPolicy.Dns(servers.Concat(servers).Append(IPAddress.Any)).ToArray();
+        Assert.Equal(4, rules.Length);
         foreach (bool v6 in new[] { false, true })
+        foreach (int protocol in new[] { 6, 17 })
+            Assert.Single(rules, r => r.V6 == v6 && !r.Block && !r.Inbound && r.Protocol == protocol
+                && r.Remote == 53 && servers[v6 ? 1 : 0].Equals(r.Peer));
+    }
+
+    [Fact]
+    public void AllowlistAcceptsKeywordsAndAbsoluteExecutablePaths()
+    {
+        var allowed = GFocusAllowlist.Parse(new[]
         {
-            foreach (bool inbound in new[] { false, true })
-            {
-                var layer = rules.Where(r => r.V6 == v6 && r.Inbound == inbound).ToArray();
-                Assert.Single(layer, r => r.Block);
-                var dhcp = Assert.Single(layer, r => !r.Block && r.Peer == null);
-                Assert.Equal(17, dhcp.Protocol);
-                Assert.Equal(v6 ? 546 : 68, dhcp.Local);
-                Assert.Equal(v6 ? 547 : 67, dhcp.Remote);
-                if (inbound) Assert.Equal(2, layer.Length);
-            }
-            foreach (int protocol in new[] { 6, 17 })
-                Assert.Single(rules, r => r.V6 == v6 && !r.Block && !r.Inbound && r.Protocol == protocol
-                    && r.Remote == 53 && servers[v6 ? 1 : 0].Equals(r.Peer));
-        }
+            "# comment", "", "  C:\\Program Files\\App\\app.exe  ", "\"D:\\Tools\\tool.EXE\"", "DNS",
+            "c:\\program files\\app\\APP.exe", "relative\\app.exe", "\\\\server\\share\\app.exe", "# gnyida",
+            "C:\\Program Files\\App\\..\\Other\\x.exe", "C:\\Program Files\\App\\script.ps1", "C:/forward/app.exe",
+        });
+        Assert.Equal(new[] { "C:\\Program Files\\App\\app.exe", "D:\\Tools\\tool.EXE" }, allowed.Images);
+        Assert.True(allowed.Dns);
+        Assert.False(allowed.Gnyida);
+        Assert.False(allowed.Dhcp);
+        var many = Enumerable.Range(0, 400).Select(i => $"C:\\Apps\\a{i}.exe").Append("dhcp");
+        var capped = GFocusAllowlist.Parse(many);
+        Assert.Equal(GFocusAllowlist.MaxEntries, capped.Images.Length);
+        Assert.True(capped.Dhcp);
+        // The largest allowlist still fits the persistent filter key space.
+        var biggest = GFocusPolicy.Persistent(new GFocusAllowed(true, true, true, capped.Images),
+            new[] { "C:\\G\\s.exe", "C:\\G\\a.exe" }, Enumerable.Range(1, 16).Select(i => IPAddress.Parse("192.0.2." + i)));
+        Assert.True(biggest.Count <= GFocusFilters.MaxPersistentFilters);
+    }
+    [Fact]
+    public void BrowserNamesAreRecognized()
+    {
+        Assert.True(GFocusNavigation.IsBrowser("Chrome"));
+        Assert.True(GFocusNavigation.IsBrowser("msedgewebview2"));
+        Assert.False(GFocusNavigation.IsBrowser("chrome-helper"));
+        Assert.False(GFocusNavigation.IsBrowser("backup"));
     }
 
     [Fact]
@@ -199,18 +259,30 @@ public class GFocusPolicyTests
         using var id = WindowsIdentity.GetCurrent();
         using var process = System.Diagnostics.Process.GetCurrentProcess();
         var image = new FocusRule { Image = process.MainModule!.FileName, Sid = GFocusGuard.LogonSid(id.Token) };
-        var rules = GFocusPolicy.Baseline(new[] { IPAddress.Loopback, IPAddress.IPv6Loopback }).Append(image);
+        var rules = GFocusPolicy.Persistent(new GFocusAllowed(true, true, true, Array.Empty<string>()), new[] { image.Image! },
+            new[] { IPAddress.Loopback, IPAddress.IPv6Loopback }).Append(image);
         foreach (var rule in rules)
         {
             GFocusFilters.WithFilter(rule, IntPtr.Zero, Guid.Empty, f =>
             {
                 Assert.Equal(rule.Block ? 0x1001u : 0x1002u, f.Action);
-                Assert.Equal(rule.Block ? 0u : rule.Image == null ? 3u : 2u, f.Count);
+                uint expected = rule.Block ? 0u : rule.Loopback ? 1u : rule.Image == null ? 3u : rule.Sid == null ? 1u : 2u;
+                Assert.Equal(expected, f.Count);
+                if (rule.Loopback)
+                {
+                    var flags = Marshal.PtrToStructure<GFocusFilters.Condition>(f.Conditions);
+                    Assert.Equal(6u, flags.Match);
+                    Assert.Equal(3u, flags.Value.Type);
+                    Assert.Equal(1, flags.Value.Data.ToInt32());
+                }
                 if (rule.Image != null)
                 {
                     var app = Marshal.PtrToStructure<GFocusFilters.Condition>(f.Conditions);
                     Assert.Equal(12u, app.Value.Type);
                     Assert.True(Marshal.ReadInt32(app.Value.Data) > 0);
+                }
+                if (rule.Image != null && rule.Sid != null)
+                {
                     var user = Marshal.PtrToStructure<GFocusFilters.Condition>(f.Conditions + Marshal.SizeOf<GFocusFilters.Condition>());
                     Assert.Equal(14u, user.Value.Type);
                     Assert.True(Marshal.ReadInt32(user.Value.Data) > 0);

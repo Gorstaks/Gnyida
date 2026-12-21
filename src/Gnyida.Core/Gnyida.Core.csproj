@@ -61,6 +61,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Gnyida.Tests" />
+    <!-- GFocus sensor: shares the dwell, visibility and process identity code the service re-checks. -->
+    <InternalsVisibleTo Include="Gnyida.Agent" />
   </ItemGroup>
 
   <ItemGroup>

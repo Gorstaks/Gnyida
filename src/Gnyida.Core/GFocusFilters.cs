@@ -6,7 +6,9 @@ using System.Security.AccessControl;
 
 namespace Gnyida.Core;
 
-// x64 fwpmtypes.h. Dynamic, private sublayer. Soft permits leave other providers' blocks intact.
+// x64 fwpmtypes.h. One persistent, private sublayer. The baseline (block all except loopback and the
+// allowlist) is persistent so it survives reboot, service stop and crash. Learned permits are
+// dynamic and vanish with the service session, which leaves the baseline in force (fail closed).
 internal sealed class GFocusFilters : IDisposable
 {
     [StructLayout(LayoutKind.Sequential)] internal struct Blob { public uint Size; public IntPtr Data; }
@@ -34,17 +36,41 @@ internal sealed class GFocusFilters : IDisposable
     [DllImport(Lib)] private static extern uint FwpmEngineOpen0(IntPtr server, uint auth, IntPtr identity, ref Session session, out IntPtr engine);
     [DllImport(Lib)] private static extern uint FwpmEngineClose0(IntPtr engine);
     [DllImport(Lib)] private static extern uint FwpmSubLayerAdd0(IntPtr engine, ref Layer layer, IntPtr sd);
+    [DllImport(Lib)] private static extern uint FwpmSubLayerDeleteByKey0(IntPtr engine, ref Guid key);
     [DllImport(Lib)] private static extern uint FwpmTransactionBegin0(IntPtr engine, uint flags);
     [DllImport(Lib)] private static extern uint FwpmTransactionCommit0(IntPtr engine);
     [DllImport(Lib)] private static extern uint FwpmTransactionAbort0(IntPtr engine);
     [DllImport(Lib)] private static extern uint FwpmFilterAdd0(IntPtr engine, ref Filter filter, IntPtr sd, out ulong id);
     [DllImport(Lib)] private static extern uint FwpmFilterDeleteById0(IntPtr engine, ulong id);
+    [DllImport(Lib)] private static extern uint FwpmFilterDeleteByKey0(IntPtr engine, ref Guid key);
+    [DllImport(Lib)] private static extern uint FwpmFilterGetByKey0(IntPtr engine, ref Guid key, out IntPtr filter);
+    [DllImport(Lib)] private static extern uint FwpmSubLayerGetByKey0(IntPtr engine, ref Guid key, out IntPtr subLayer);
     [DllImport(Lib, CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern uint FwpmGetAppIdFromFileName0(string file, out IntPtr blob);
     [DllImport(Lib)] private static extern void FwpmFreeMemory0(ref IntPtr memory);
 
+    // FWPM_FILTER_FLAG_CLEAR_ACTION_RIGHT on a block makes it final: no lower sublayer can override it,
+    // including Windows Firewall IPsec "override block rules" and other providers' hard permits.
+    private const uint SessionDynamic = 1, SubLayerPersistent = 1, FilterPersistent = 1, FilterClearActionRight = 8;
+    // Highest sublayer weight, so the GFocus decision is evaluated before every other provider.
+    private const ushort SubLayerWeight = 0xFFFF;
+    private const uint FilterNotFound = 0x80320003, SubLayerNotFound = 0x80320007, AlreadyExists = 0x80320009;
+    internal const int MaxPersistentFilters = 2048;
+
+    /// <summary>Fixed so the service, setup and uninstall always address the same objects.</summary>
+    internal static readonly Guid SubLayerKey = new("6b1d2f4e-8a37-4c95-b0e2-3f7a9c5d1e00");
+
+    private static Guid PersistentFilterKey(int index)
+    {
+        var bytes = SubLayerKey.ToByteArray();
+        int value = index + 1;
+        bytes[14] = (byte)(value >> 8);
+        bytes[15] = (byte)value;
+        return new Guid(bytes);
+    }
+
     private IntPtr _engine, _name;
-    private readonly Guid _sub = Guid.NewGuid();
+    private readonly Guid _sub;
     private List<ulong> _ids = new();
 
     private static void Check(uint code)
@@ -52,18 +78,127 @@ internal sealed class GFocusFilters : IDisposable
         if (code != 0) throw new InvalidOperationException($"GFocus WFP error 0x{code:X8}");
     }
 
-    internal GFocusFilters()
+    private static IntPtr Open(uint flags, IntPtr name)
     {
         if (IntPtr.Size != 8) throw new PlatformNotSupportedException("GFocus requires x64.");
+        var session = new Session { Name = name, Flags = flags, Timeout = 3000 };
+        Check(FwpmEngineOpen0(IntPtr.Zero, 10, IntPtr.Zero, ref session, out var engine));
+        return engine;
+    }
+
+    /// <summary>Dynamic session for learned permits. <paramref name="privateSublayer"/> is only for validation.</summary>
+    internal GFocusFilters(bool privateSublayer = false)
+    {
         _name = Marshal.StringToHGlobalUni("Gnyida GFocus");
         try
         {
-            var session = new Session { Name = _name, Flags = 1, Timeout = 3000 };
-            Check(FwpmEngineOpen0(IntPtr.Zero, 10, IntPtr.Zero, ref session, out _engine));
-            var sub = new Layer { Name = _name, Key = _sub, Weight = 0x8000 };
-            Check(FwpmSubLayerAdd0(_engine, ref sub, IntPtr.Zero));
+            _engine = Open(SessionDynamic, _name);
+            _sub = SubLayerKey;
+            if (privateSublayer)
+            {
+                _sub = Guid.NewGuid();
+                var sub = new Layer { Name = _name, Key = _sub, Weight = SubLayerWeight };
+                Check(FwpmSubLayerAdd0(_engine, ref sub, IntPtr.Zero));
+            }
         }
         catch { Dispose(); throw; }
+    }
+
+    /// <summary>Atomically (re)writes the persistent sublayer and baseline filters.</summary>
+    internal static void InstallPersistent(IReadOnlyList<FocusRule> rules)
+    {
+        if (rules.Count > MaxPersistentFilters) throw new ArgumentException("Too many persistent GFocus filters.");
+        var name = Marshal.StringToHGlobalUni("Gnyida GFocus");
+        var engine = IntPtr.Zero;
+        try
+        {
+            engine = Open(0, name);
+            Check(FwpmTransactionBegin0(engine, 0));
+            try
+            {
+                var sub = new Layer { Name = name, Key = SubLayerKey, Flags = SubLayerPersistent, Weight = SubLayerWeight };
+                uint added = FwpmSubLayerAdd0(engine, ref sub, IntPtr.Zero);
+                if (added != AlreadyExists) Check(added);
+                DeletePersistentFilters(engine);
+                for (int i = 0; i < rules.Count; i++)
+                {
+                    WithFilter(rules[i], name, SubLayerKey, filter =>
+                    {
+                        Check(FwpmFilterAdd0(engine, ref filter, IntPtr.Zero, out ulong id));
+                        return id;
+                    }, PersistentFilterKey(i), FilterPersistent);
+                }
+                Check(FwpmTransactionCommit0(engine));
+            }
+            catch { FwpmTransactionAbort0(engine); throw; }
+        }
+        finally
+        {
+            if (engine != IntPtr.Zero) FwpmEngineClose0(engine);
+            Marshal.FreeHGlobal(name);
+        }
+    }
+
+    /// <summary>True when the sublayer and the first <paramref name="count"/> persistent filters still exist.</summary>
+    internal static bool PersistentIntact(int count)
+    {
+        var name = Marshal.StringToHGlobalUni("Gnyida GFocus");
+        var engine = IntPtr.Zero;
+        try
+        {
+            engine = Open(0, name);
+            var sub = SubLayerKey;
+            if (FwpmSubLayerGetByKey0(engine, ref sub, out var layer) != 0) return false;
+            FwpmFreeMemory0(ref layer);
+            for (int i = 0; i < count; i++)
+            {
+                var key = PersistentFilterKey(i);
+                if (FwpmFilterGetByKey0(engine, ref key, out var filter) != 0) return false;
+                FwpmFreeMemory0(ref filter);
+            }
+            return true;
+        }
+        finally
+        {
+            if (engine != IntPtr.Zero) FwpmEngineClose0(engine);
+            Marshal.FreeHGlobal(name);
+        }
+    }
+
+    /// <summary>Uninstall only. Removes the persistent baseline and sublayer; the service must be stopped.</summary>
+    internal static void RemovePersistent()
+    {
+        var name = Marshal.StringToHGlobalUni("Gnyida GFocus");
+        var engine = IntPtr.Zero;
+        try
+        {
+            engine = Open(0, name);
+            Check(FwpmTransactionBegin0(engine, 0));
+            try
+            {
+                DeletePersistentFilters(engine);
+                var key = SubLayerKey;
+                uint deleted = FwpmSubLayerDeleteByKey0(engine, ref key);
+                if (deleted != SubLayerNotFound) Check(deleted);
+                Check(FwpmTransactionCommit0(engine));
+            }
+            catch { FwpmTransactionAbort0(engine); throw; }
+        }
+        finally
+        {
+            if (engine != IntPtr.Zero) FwpmEngineClose0(engine);
+            Marshal.FreeHGlobal(name);
+        }
+    }
+
+    private static void DeletePersistentFilters(IntPtr engine)
+    {
+        for (int i = 0; i < MaxPersistentFilters; i++)
+        {
+            var key = PersistentFilterKey(i);
+            uint deleted = FwpmFilterDeleteByKey0(engine, ref key);
+            if (deleted != FilterNotFound) Check(deleted);
+        }
     }
 
     internal void Replace(IEnumerable<FocusRule> rules)
@@ -97,7 +232,8 @@ internal sealed class GFocusFilters : IDisposable
     });
 
     // Keep the native buffers alive only for the synchronous consumer.
-    internal static ulong WithFilter(FocusRule rule, IntPtr name, Guid sub, Func<Filter, ulong> consume)
+    internal static ulong WithFilter(FocusRule rule, IntPtr name, Guid sub, Func<Filter, ulong> consume,
+        Guid key = default, uint flags = 0)
     {
         var allocations = new List<IntPtr>();
         IntPtr Allocate(int length)
@@ -116,8 +252,11 @@ internal sealed class GFocusFilters : IDisposable
         try
         {
             var fields = new List<Condition>();
-            void Equal(string guid, uint type, IntPtr data) => fields.Add(new Condition
-                { Field = new Guid(guid), Value = new Value { Type = type, Data = data } });
+            void Add(string guid, uint match, uint type, IntPtr data) => fields.Add(new Condition
+                { Field = new Guid(guid), Match = match, Value = new Value { Type = type, Data = data } });
+            void Equal(string guid, uint type, IntPtr data) => Add(guid, 0, type, data);
+            // FWPM_CONDITION_FLAGS, FWP_MATCH_FLAGS_ALL_SET, FWP_CONDITION_FLAG_IS_LOOPBACK
+            if (rule.Loopback) Add("632ce23b-5167-435c-86d7-e903684aa80c", 6, 3, (IntPtr)1);
             if (rule.Local != 0) Equal("0c1ba1af-5765-453f-af22-a8f791ac775b", 2, (IntPtr)rule.Local);
             if (rule.Protocol != 0) Equal("3971ef2b-623e-4f9a-8cb1-6e79b806b9a7", 1, (IntPtr)rule.Protocol);
             if (rule.Peer != null)
@@ -132,6 +271,9 @@ internal sealed class GFocusFilters : IDisposable
             {
                 Check(FwpmGetAppIdFromFileName0(rule.Image, out app));
                 Equal("d78e1e87-8644-4ea5-9437-d809ecefc971", 12, app);
+            }
+            if (rule.Sid != null)
+            {
                 var sd = new RawSecurityDescriptor("O:SYG:SYD:(A;;0x1;;;" + rule.Sid + ")");
                 var bytes = new byte[sd.BinaryLength];
                 sd.GetBinaryForm(bytes, 0);
@@ -144,6 +286,7 @@ internal sealed class GFocusFilters : IDisposable
             for (int i = 0; i < fields.Count; i++) Marshal.StructureToPtr(fields[i], buffer + i * size, false);
             var filter = new Filter
             {
+                Key = key, Flags = flags | (rule.Block ? FilterClearActionRight : 0),
                 Name = name, Sub = sub, Count = (uint)fields.Count, Conditions = buffer,
                 Layer = new Guid(rule.Inbound
                     ? (rule.V6 ? "a3b42c97-9f04-4672-b87e-cee9c483257f" : "e1cd9fe7-f4b5-4273-96c0-592e487b8650")
@@ -164,7 +307,7 @@ internal sealed class GFocusFilters : IDisposable
     {
         if (_engine != IntPtr.Zero) FwpmEngineClose0(_engine);
         _engine = IntPtr.Zero;
-        Marshal.FreeHGlobal(_name);
+        if (_name != IntPtr.Zero) Marshal.FreeHGlobal(_name);
         _name = IntPtr.Zero;
     }
 }

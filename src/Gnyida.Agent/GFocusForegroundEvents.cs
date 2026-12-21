@@ -4,10 +4,11 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Threading;
 
-namespace Gnyida.GFocus;
+namespace Gnyida.Agent;
 
-// Registered and removed on the WinForms thread. No injection, title collection or input recording.
-internal sealed class ForegroundEvents : IDisposable
+// Counts foreground changes. Create and dispose on a thread that pumps messages.
+// No injection, title collection or input recording.
+internal sealed class GFocusForegroundEvents : IDisposable
 {
     private delegate void Callback(IntPtr hook, uint type, IntPtr hwnd, int obj, int child, uint thread, uint time);
     [DllImport("user32.dll", SetLastError = true)]
@@ -20,7 +21,7 @@ internal sealed class ForegroundEvents : IDisposable
     private long _epoch;
     internal long Epoch => Interlocked.Read(ref _epoch);
 
-    internal ForegroundEvents()
+    internal GFocusForegroundEvents()
     {
         const uint Foreground = 3;
         _callback = (_, _, _, _, _, _, _) => Interlocked.Increment(ref _epoch);

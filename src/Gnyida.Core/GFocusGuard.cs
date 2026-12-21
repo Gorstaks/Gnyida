@@ -4,55 +4,72 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
-using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 
 namespace Gnyida.Core;
 
+public enum GFocusReportKind { Admit, Link, Media }
 
-/// <summary>Owned by the interactive opt-in guard. No service IPC or stored exemptions.</summary>
-public sealed class GFocusGuard : IDisposable
+/// <summary>Body of the signed <c>gfocus</c> IPC request sent by the Agent sensor.</summary>
+public sealed class GFocusReportBody
 {
-    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out int pid);
+    public GFocusReportKind Kind { get; set; }
+    public int Pid { get; set; }
+    public long Born { get; set; }
+    public string Image { get; set; } = "";
+}
+
+/// <summary>A sensor report bound to the interactive session of the verified Agent that sent it.</summary>
+internal readonly struct GFocusReport
+{
+    internal GFocusReport(GFocusReportKind kind, int session, int pid, long born, string image)
+    {
+        Kind = kind; Session = session; Pid = pid; Born = born; Image = image;
+    }
+    internal GFocusReportKind Kind { get; }
+    internal int Session { get; }
+    internal int Pid { get; }
+    internal long Born { get; }
+    internal string Image { get; }
+}
+
+/// <summary>
+/// Service-side GFocus policy for every interactive session. Foreground, navigation and media facts
+/// come from the Agent in that session; the guard re-reads each claimed process before acting on it.
+/// Session 0 processes are never admitted. Learned permits are bound to image path and logon SID.
+/// </summary>
+internal sealed class GFocusGuard
+{
     [DllImport("kernel32.dll")] private static extern bool ProcessIdToSessionId(int pid, out int session);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+    [DllImport("kernel32.dll", SetLastError = true)] private static extern bool CloseHandle(IntPtr handle);
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool GetTokenInformation(IntPtr token, int kind, IntPtr data, int length, out int needed);
 
     private readonly ProcessAncestryCache _ancestry;
     private readonly SignerTrustService _signers;
     private readonly FocusLearning _window = new();
     private readonly GFocusTraffic _traffic;
     private readonly GFocusMedia _media;
-    private readonly Func<long> _foregroundEpoch;
-    private readonly GFocusDwell _dwell = new();
-    private (string Image, IPAddress Ip, ushort Port, byte Protocol)[] _pinned =
-        Array.Empty<(string, IPAddress, ushort, byte)>();
-    private readonly Stopwatch _clock = Stopwatch.StartNew();
-    private readonly int _session, _self;
-    private readonly string _sid;
     private readonly GFocusFilters _filters;
-    private HashSet<string>? _previous;
-    private HashSet<string> _playback = new(StringComparer.OrdinalIgnoreCase);
-    private IPAddress[] _dns = Array.Empty<IPAddress>();
+    private readonly Dictionary<(int Pid, long Born), string?> _sids = new();
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private (string Image, string Sid, IPAddress Ip, ushort Port, byte Protocol)[] _pinned =
+        Array.Empty<(string, string, IPAddress, ushort, byte)>();
+    private HashSet<(string Image, string Sid)>? _previous;
+    private HashSet<(string Image, string Sid)> _playback = new();
 
-    public GFocusGuard(ProcessAncestryCache ancestry, SignerTrustService signers, GFocusTraffic traffic, GFocusMedia media, Func<long> foregroundEpoch)
+    internal GFocusGuard(ProcessAncestryCache ancestry, SignerTrustService signers, GFocusTraffic traffic,
+        GFocusMedia media, GFocusFilters filters)
     {
-        _media = media;
-        _foregroundEpoch = foregroundEpoch;
-        _traffic = traffic;
         _ancestry = ancestry;
         _signers = signers;
-        using var self = Process.GetCurrentProcess();
-        _session = self.SessionId;
-        _self = self.Id;
-        using var user = WindowsIdentity.GetCurrent();
-        _sid = LogonSid(user.Token);
-        if (_session == 0) throw new InvalidOperationException("Interactive session required.");
-        _filters = new GFocusFilters();
+        _traffic = traffic;
+        _media = media;
+        _filters = filters;
     }
-
-    [DllImport("advapi32.dll", SetLastError = true)]
-    private static extern bool GetTokenInformation(IntPtr token, int kind, IntPtr data, int length, out int needed);
 
     internal static string LogonSid(IntPtr token)
     {
@@ -72,72 +89,114 @@ public sealed class GFocusGuard : IDisposable
         finally { Marshal.FreeHGlobal(buffer); }
     }
 
+    private string? ProcessLogonSid(int pid, long born)
+    {
+        if (_sids.TryGetValue((pid, born), out var cached)) return cached;
+        string? sid = null;
+        var process = NativeResolver.OpenProcess(0x1000, false, pid);
+        if (process != IntPtr.Zero)
+        {
+            try
+            {
+                if (OpenProcessToken(process, 0x0008, out var token))
+                {
+                    try { sid = LogonSid(token); }
+                    catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+                    {
+                        Debug.WriteLine("GFocus logon SID: " + ex.Message);
+                    }
+                    finally { CloseHandle(token); }
+                }
+            }
+            finally { CloseHandle(process); }
+        }
+        return _sids[(pid, born)] = sid;
+    }
+
     internal static bool VerifiedHelper(string parent, string child, string? publisher, string? childPublisher) =>
         !string.IsNullOrWhiteSpace(publisher) && string.Equals(publisher, childPublisher, StringComparison.Ordinal)
         && string.Equals(Path.GetDirectoryName(parent), Path.GetDirectoryName(child), StringComparison.OrdinalIgnoreCase);
 
-    private ProcessAncestryCache.Identity? Local(int pid)
+    private (ProcessAncestryCache.Identity App, int Session, string Sid)? Interactive(int pid)
     {
-        if (pid <= 0 || pid == _self || !ProcessIdToSessionId(pid, out int session) || session != _session) return null;
+        if (pid <= 4 || !ProcessIdToSessionId(pid, out int session) || session == 0) return null;
         var app = _ancestry.ReadCurrentIdentity(pid);
         if (app == null || app.CreationTicks <= 0 || string.IsNullOrEmpty(app.ImagePath)
             || app.ImagePath.Length < 3 || app.ImagePath[1] != ':' || app.ImagePath[2] != '\\') return null;
-        return app;
+        var sid = ProcessLogonSid(pid, app.CreationTicks);
+        return sid == null ? null : (app, session, sid);
     }
 
-    public string[] Refresh(int clickedBrowser, int mediaPid)
+    /// <summary>Never throws. On any failure learned permits are dropped; the persistent allowlist remains.</summary>
+    internal string[] Refresh(IReadOnlyList<GFocusReport> reports)
     {
-        try { return RefreshCore(clickedBrowser, mediaPid); }
+        try { return RefreshCore(reports); }
         catch (Exception ex)
         {
-            // Never leave an old all-destinations window installed on a failed refresh.
-            _dwell.Reset();
-            _filters.Replace(GFocusPolicy.Baseline(_dns));
+            try { _filters.Replace(Array.Empty<FocusRule>()); }
+            catch (Exception inner)
+            {
+                // The persistent baseline still blocks; only learned permits are lost.
+                Debug.WriteLine("GFocus fallback: " + inner.Message);
+            }
             _previous = null;
-            return new[] { "Only DHCP and configured DNS eligible · " + ex.Message };
+            return new[] { "Only loopback and the allowlist eligible · " + ex.Message };
         }
     }
 
-    private string[] RefreshCore(int clickedBrowser, int mediaPid)
+    private string[] RefreshCore(IReadOnlyList<GFocusReport> reports)
     {
         if (!_traffic.Active) throw new InvalidOperationException("Network tracing unavailable");
-        long epoch = _foregroundEpoch();
-        var foreground = GetForegroundWindow();
-        GetWindowThreadProcessId(foreground, out int pid);
-        bool visible = GFocusVisibility.Exposed(foreground);
-        var apps = new Dictionary<int, ProcessAncestryCache.Identity>();
+        var apps = new Dictionary<int, (ProcessAncestryCache.Identity App, int Session, string Sid)>();
         foreach (var process in Process.GetProcesses())
         {
             using (process)
             {
-                var app = Local(process.Id);
-                if (app != null) apps[app.Pid] = app;
+                var entry = Interactive(process.Id);
+                if (entry != null) apps[process.Id] = entry.Value;
             }
         }
         var now = _clock.Elapsed;
         var utc = DateTime.UtcNow;
-        _window.Prune((id, born, path) => apps.TryGetValue(id, out var a) && a.CreationTicks == born && a.ImagePath == path);
-        bool exposed = visible && GetForegroundWindow() == foreground && epoch == _foregroundEpoch();
-        if (exposed && apps.TryGetValue(pid, out var current))
-        {
-            bool ready = _dwell.Ready(foreground, pid, current.CreationTicks, current.ImagePath, epoch, true, now);
-            bool known = _window.Seen(pid, current.CreationTicks, current.ImagePath);
-            if (ready || known)
-                _window.See(pid, current.CreationTicks, current.ImagePath, now,
-                    known && clickedBrowser == pid && GFocusSnapshot.IsBrowser(current.Name));
-        }
-        else _dwell.Reset();
+        bool Alive(int id, long born, string path) =>
+            apps.TryGetValue(id, out var a) && a.App.CreationTicks == born && a.App.ImagePath == path;
+        _window.Prune(Alive);
+        _media.Prune(Alive, now - TimeSpan.FromSeconds(3));
+        foreach (var key in _sids.Keys.Where(k => !apps.TryGetValue(k.Pid, out var a) || a.App.CreationTicks != k.Born).ToArray())
+            _sids.Remove(key);
 
-        if (mediaPid == pid && exposed && apps.TryGetValue(pid, out var player)
-            && _window.Seen(pid, player.CreationTicks, player.ImagePath))
-            _media.Click(_window, pid, player.CreationTicks, player.ImagePath, now);
+        foreach (var report in reports)
+        {
+            // The claimed process must still be the same process, in the reporting Agent's session.
+            if (!apps.TryGetValue(report.Pid, out var target) || target.Session != report.Session
+                || target.App.CreationTicks != report.Born
+                || !string.Equals(target.App.ImagePath, report.Image, StringComparison.Ordinal)) continue;
+            var app = target.App;
+            bool known = _window.Seen(app.Pid, app.CreationTicks, app.ImagePath);
+            switch (report.Kind)
+            {
+                case GFocusReportKind.Admit:
+                    _window.See(app.Pid, app.CreationTicks, app.ImagePath, now);
+                    break;
+                case GFocusReportKind.Link when known && GFocusNavigation.IsBrowser(app.Name):
+                    _window.See(app.Pid, app.CreationTicks, app.ImagePath, now, link: true);
+                    break;
+                case GFocusReportKind.Media when known:
+                    _media.Click(_window, app.Pid, app.CreationTicks, app.ImagePath, now);
+                    break;
+            }
+        }
+
         bool OwnPlayback(ProcessAncestryCache.Identity a, TimeSpan at) =>
             _media.Learning(a.Pid, a.CreationTicks, a.ImagePath, at)
             && _window.Seen(a.Pid, a.CreationTicks, a.ImagePath);
         var parents = new Dictionary<int, ProcessAncestryCache.Identity>();
-        foreach (var app in apps.Values)
+        foreach (var entry in apps.Values)
         {
-            if (!apps.TryGetValue(app.ParentPid, out var parent) || parent.CreationTicks >= app.CreationTicks) continue;
+            var app = entry.App;
+            if (!apps.TryGetValue(app.ParentPid, out var p) || p.App.CreationTicks >= app.CreationTicks
+                || p.Session != entry.Session || p.Sid != entry.Sid) continue;
+            var parent = p.App;
             if (!_window.Eligible(parent.Pid, parent.CreationTicks, parent.ImagePath, now)
                 && !_window.Eligible(parent.Pid, parent.CreationTicks, parent.ImagePath, now - TimeSpan.FromSeconds(3))
                 && !OwnPlayback(parent, now) && !OwnPlayback(parent, now - TimeSpan.FromSeconds(3))) continue;
@@ -148,47 +207,43 @@ public sealed class GFocusGuard : IDisposable
         bool Learning(ProcessAncestryCache.Identity a, TimeSpan at) =>
             _window.Eligible(a.Pid, a.CreationTicks, a.ImagePath, at)
             || (parents.TryGetValue(a.Pid, out var p) && _window.Eligible(p.Pid, p.CreationTicks, p.ImagePath, at));
-
         bool Playback(ProcessAncestryCache.Identity a, TimeSpan at) =>
             OwnPlayback(a, at) || (parents.TryGetValue(a.Pid, out var p) && OwnPlayback(p, at));
 
         for (int i = 0; i < 8192 && _traffic.Pending.TryDequeue(out var e); i++)
         {
-            if (!apps.TryGetValue(e.Pid, out var a) || e.At.Ticks < a.CreationTicks || e.At > utc) continue;
+            if (!apps.TryGetValue(e.Pid, out var entry) || e.At.Ticks < entry.App.CreationTicks || e.At > utc) continue;
+            var a = entry.App;
             var at = now - (utc - e.At);
             if (Learning(a, at) || (e.Port == 443 && Playback(a, at)))
                 _window.Remember(a.Pid, a.CreationTicks, a.ImagePath, e.Ip, e.Port, e.Protocol);
         }
-        var allowed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         var decisionTime = _clock.Elapsed;
-        foreach (var a in apps.Values)
-            if (Learning(a, decisionTime)) allowed.Add(a.ImagePath);
-        var dns = NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up)
-            .SelectMany(n => n.GetIPProperties().DnsAddresses.Cast<IPAddress>()).Distinct().ToArray();
-        var playback = new HashSet<string>(apps.Values.Where(a => Playback(a, decisionTime))
-            .Select(a => a.ImagePath), StringComparer.OrdinalIgnoreCase);
-        var pinned = _window.Pins.Select(k => (k.Image, k.Ip, k.Port, k.Protocol))
-            .Where(k => !allowed.Contains(k.Image)).Distinct().ToArray();
-        if (_previous == null || !_previous.SetEquals(allowed) || !_dns.SequenceEqual(dns)
+        var allowed = new HashSet<(string Image, string Sid)>(apps.Values
+            .Where(e => Learning(e.App, decisionTime)).Select(e => (e.App.ImagePath, e.Sid)));
+        var playback = new HashSet<(string Image, string Sid)>(apps.Values
+            .Where(e => Playback(e.App, decisionTime)).Select(e => (e.App.ImagePath, e.Sid)));
+        var pinned = _window.Pins
+            .Select(k => apps.TryGetValue(k.Pid, out var e) ? (k.Image, e.Sid, k.Ip, k.Port, k.Protocol) : default)
+            .Where(k => k.Image != null && !allowed.Contains((k.Image, k.Sid))).Distinct().ToArray();
+        if (_previous == null || !_previous.SetEquals(allowed)
             || !_pinned.SequenceEqual(pinned) || !_playback.SetEquals(playback))
         {
-            var rules = GFocusPolicy.Baseline(dns).ToList();
-            foreach (var path in playback) rules.AddRange(GFocusMedia.Playback(path, _sid));
-            foreach (var path in allowed)
+            var rules = new List<FocusRule>();
+            foreach (var (image, sid) in playback) rules.AddRange(GFocusMedia.Playback(image, sid));
+            foreach (var (image, sid) in allowed)
             foreach (var v6 in new[] { false, true })
-                rules.Add(new FocusRule { V6 = v6, Image = path, Sid = _sid });
+                rules.Add(new FocusRule { V6 = v6, Image = image, Sid = sid });
             foreach (var pin in pinned)
                 rules.Add(new FocusRule { V6 = pin.Ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6,
-                    Image = pin.Image, Sid = _sid, Protocol = pin.Protocol, Peer = pin.Ip, Remote = pin.Port });
+                    Image = pin.Image, Sid = pin.Sid, Protocol = pin.Protocol, Peer = pin.Ip, Remote = pin.Port });
             _filters.Replace(rules);
             _previous = allowed;
             _playback = playback;
-            _dns = dns;
             _pinned = pinned;
         }
-        return allowed.Select(s => "Learning · " + s).Concat(playback.Select(s => "Media · 443 · " + s)).Concat(pinned.Select(p =>
-            $"{p.Image} · {(p.Protocol == 6 ? "TCP" : "UDP")} {p.Ip} port {p.Port}")).ToArray();
+        return allowed.Select(s => "Learning · " + s.Image).Concat(playback.Select(s => "Media · 443 · " + s.Image))
+            .Concat(pinned.Select(p => $"{p.Image} · {(p.Protocol == 6 ? "TCP" : "UDP")} {p.Ip} port {p.Port}")).ToArray();
     }
-
-    public void Dispose() => _filters.Dispose();
 }

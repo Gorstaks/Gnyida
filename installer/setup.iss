@@ -23,7 +23,6 @@ OutputDir=.
 OutputBaseFilename=GnyidaSetup-4.2.5
 PrivilegesRequired=admin
 SetupMutex=Global\GnyidaSetupMutex
-AppMutex=Global\Gnyida.GFocus.Guard
 UsePreviousAppDir=yes
 ; 3.7.1: the service runs as LocalSystem from {app}. The install directory is fixed to a protected
 ; Program Files location (no directory page); PrepareToInstall also rejects a previously chosen custom path.
@@ -63,6 +62,8 @@ Type: filesandordirs; Name: "{app}\GVPN"
 Type: files; Name: "{group}\GVPN.lnk"
 ; 4.0.6 shipped only the certificate as DistrustedCertificate.reg; 4.0.7 ships the full Restrictions.reg again.
 Type: files; Name: "{app}\DistrustedCertificate.reg"
+; 4.2.3-4.2.5 shipped GFocus as a separate opt-in program. It is now built into the service and Agent.
+Type: filesandordirs; Name: "{app}\GFocus"
 
 
 [Tasks]
@@ -804,6 +805,8 @@ begin
   Rules[10] := 'Gnyida-Block-Remote-RPC-Ephemeral';
   for i := 0 to GetArrayLength(Rules) - 1 do
     Exec(Netsh, 'advfirewall firewall delete rule name="' + Rules[i] + '"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  // GFocus deleted Windows Firewall's own rules: restore Windows' default firewall policy and rules.
+  Exec(Netsh, 'advfirewall reset', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 
   // 6. Remove the agent autorun value and the SafeBoot keys.
   RegDeleteValue(HKLM, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Run', 'GnyidaAgent');
@@ -959,7 +962,11 @@ begin
     end;
 
     if not CleanupOk then
+    begin
       UninstallFallbackCleanup();
+      // The GFocus default-deny filters are persistent WFP objects that only the managed cleanup removes.
+      MsgBox('Gnyida could not remove its GFocus network block, so this PC may stay offline. Reinstall Gnyida and uninstall it again to remove the block.', mbError, MB_OK);
+    end;
 
     KillGnyidaProcesses();
     // Only acts when a GVPN bundled by an older release is still under {app}\GVPN; a separate

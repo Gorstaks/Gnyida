@@ -1,4 +1,16 @@
 # Changelog
+## [4.2.6] - 2026-12-21
+### Changed
+- GFocus is now part of Gnyida, always on, with no tray item, opt-in or separate program. All inbound and outbound traffic is blocked for every session and account, including Windows services, except loopback, the allowlist and programs you keep in the foreground. The block is persistent: it applies at boot, while the service is stopped and after a crash.
+- The allowlist (`%ProgramData%\Gnyida\gfocus-allow.txt`) is the only source of exceptions. Default entries are `gnyida`, `dhcp` and `dns`; `ipv6` and full program paths can be added. Edit it on the new dashboard **Firewall** page; saving needs administrator approval and only the service can write the file.
+- The Agent reports foreground, navigation and media clicks to the service in the background. The service accepts reports only from the installed Agent, re-checks every process and never admits session 0. Learning state is capped and kept in memory.
+- Windows Firewall rules are deleted in and out, except Gnyida's own blocks and the inbound rules the allowlist needs. Local Group Policy firewall rules and IPsec rules are deleted too. The GFocus block uses the highest WFP sublayer weight and cannot be overridden by other sublayers.
+- Gnyida restores BFE, Windows Defender Firewall, its driver, RPC, Network Location Awareness, DHCP client, DNS client and WMI if they are disabled or stopped, and reinstalls GFocus filters that are deleted.
+- Uninstall removes the GFocus filters and resets Windows Firewall to the Windows defaults.
+### Removed
+- `Gnyida.GFocus.exe`, the tray GFocus window and its setup mutex. Setup deletes `{app}\GFocus` from earlier versions.
+### Limitations
+- Windows Update, Defender updates, time sync, remote desktop, VPNs and IPv6 (without `ipv6`) are blocked unless allowed. Domain Group Policy and MDM rules cannot be deleted; the GFocus block overrides them. A product with its own highest-weight WFP sublayer is not prevented. Not yet validated on a test machine; see the verification list in [GFocus](GFocus.md).
 ## [4.2.5] - 2026-12-21
 ### Changed
 - GFocus recognizes visible media clicks across eligible foreground apps, including browsers. Supported image and playback controls can open a 30-second port 443 window for the app and qualifying helpers. The three-second initial foreground requirement still applies. Custom players without accessible controls may not be recognized.

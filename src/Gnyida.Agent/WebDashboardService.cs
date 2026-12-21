@@ -338,6 +338,15 @@ namespace Gnyida.Agent
                     if (!ValidateCsrf(request, response)) return;
                     await HandleDnsApproval(request, response, path.EndsWith("/restore", StringComparison.Ordinal), path.EndsWith("/recover", StringComparison.Ordinal)).ConfigureAwait(false);
                     break;
+                case "/api/gfocus":
+                    if (method != "GET") { response.StatusCode = 405; response.Close(); return; }
+                    await HandleGFocusStatus(response).ConfigureAwait(false);
+                    break;
+                case "/api/gfocus/save":
+                    if (method != "POST") { response.StatusCode = 405; response.Close(); return; }
+                    if (!ValidateCsrf(request, response)) return;
+                    await HandleGFocusSave(request, response).ConfigureAwait(false);
+                    break;
                 case "/api/cert/distrust":
                     if (method != "POST") { response.StatusCode = 405; response.Close(); return; }
                     if (!ValidateCsrf(request, response)) return;
@@ -445,6 +454,65 @@ namespace Gnyida.Agent
             }
             using var document = JsonDocument.Parse(result);
             await WriteJson(response, document.RootElement.Clone()).ConfigureAwait(false);
+        }
+
+        private async Task HandleGFocusStatus(HttpListenerResponse response)
+        {
+            var result = await ServiceAgentIpcClient.RequestAsync("gfocus_status").ConfigureAwait(false);
+            if (result == null)
+            {
+                response.StatusCode = 502;
+                await WriteJson(response, new { ok = false, error = "Service unavailable." }).ConfigureAwait(false);
+                return;
+            }
+            using var document = JsonDocument.Parse(result);
+            await WriteJson(response, document.RootElement.Clone()).ConfigureAwait(false);
+        }
+
+        // The allowlist is the only exception to GFocus default deny. Saving needs Windows administrator
+        // approval; the elevated helper forwards the text to the service, which writes the SYSTEM-only file.
+        private const int MaxAllowlistChars = 20000;
+        private async Task HandleGFocusSave(HttpListenerRequest request, HttpListenerResponse response)
+        {
+            if (request.ContentLength64 <= 0 || request.ContentLength64 > MaxAllowlistChars * 4)
+            {
+                response.StatusCode = 400;
+                await WriteJson(response, new { ok = false, error = "The allowlist is too large." }).ConfigureAwait(false);
+                return;
+            }
+            if (!await _dnsApprovalGate.WaitAsync(0).ConfigureAwait(false))
+            {
+                response.StatusCode = 409;
+                await WriteJson(response, new { ok = false, error = "An administrator approval is already in progress." }).ConfigureAwait(false);
+                return;
+            }
+            try
+            {
+                var json = await ReadBoundedBodyAsync(request, MaxAllowlistChars * 2).ConfigureAwait(false) ?? throw new ArgumentException("The allowlist is too large.");
+                using var document = JsonDocument.Parse(json);
+                string text = document.RootElement.TryGetProperty("text", out var t) ? t.GetString() ?? "" : "";
+                if (text.Length > MaxAllowlistChars) throw new ArgumentException("The allowlist is too large.");
+                string encoded = Convert.ToBase64String(Encoding.UTF8.GetBytes(text));
+                string executable = Path.Combine(AppContext.BaseDirectory, "Gnyida.Service.exe");
+                using var helper = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = executable, Arguments = "--gfocus-allowlist " + encoded,
+                    UseShellExecute = true, Verb = "runas"
+                }) ?? throw new InvalidOperationException("Administrator approval helper could not start.");
+                bool exited = await Task.Run(() => helper.WaitForExit(30000)).ConfigureAwait(false);
+                await WriteJson(response, new { ok = exited && helper.ExitCode == 0,
+                    error = exited && helper.ExitCode == 0 ? "" : "The allowlist was not saved. Administrator approval was refused or the service did not accept it." }).ConfigureAwait(false);
+            }
+            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+            {
+                await WriteJson(response, new { ok = false, error = "Administrator approval was cancelled. Nothing was saved." }).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "[WebDashboard] GFocus allowlist save failed");
+                await WriteJson(response, new { ok = false, error = "operation_failed" }).ConfigureAwait(false);
+            }
+            finally { _dnsApprovalGate.Release(); }
         }
 
         private async Task HandleDnsApproval(HttpListenerRequest request, HttpListenerResponse response, bool restore, bool recover)

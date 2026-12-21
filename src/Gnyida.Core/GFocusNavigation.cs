@@ -7,6 +7,10 @@ namespace Gnyida.Core;
 /// <summary>Short-lived fingerprints for the current foreground window. Never persist URLs.</summary>
 public sealed class GFocusNavigation
 {
+    public static bool IsBrowser(string name) =>
+        name.ToLowerInvariant() is "chrome" or "firefox" or "msedge" or "brave" or "opera"
+            or "vivaldi" or "librewolf" or "waterfox" or "chromium" or "gbrowser" or "msedgewebview2";
+
     private IntPtr _window;
     private string? _previous;
     private TimeSpan? _gesture;

@@ -5,10 +5,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Automation;
 
-namespace Gnyida.GFocus;
+namespace Gnyida.Agent;
 
 // Automation can block on another application. Keep it off the filter refresh thread.
-internal sealed class BrowserLinks : IDisposable
+internal sealed class GFocusBrowserLinks : IDisposable
 {
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out int pid);
@@ -24,7 +24,7 @@ internal sealed class BrowserLinks : IDisposable
     private (int Pid, IntPtr Window, TimeSpan When) _media;
     private readonly object _gate = new();
 
-    internal BrowserLinks()
+    internal GFocusBrowserLinks()
     {
         var token = _stop.Token;
         _ = Task.Run(() => ObserveAsync(token), token);
@@ -57,7 +57,7 @@ internal sealed class BrowserLinks : IDisposable
                     if (pid > 0)
                     {
                         using var process = Process.GetProcessById(pid);
-                        browser = Gnyida.Core.GFocusSnapshot.IsBrowser(process.ProcessName);
+                        browser = Gnyida.Core.GFocusNavigation.IsBrowser(process.ProcessName);
                     }
                 }
                 if (pid > 0 && window != IntPtr.Zero)
