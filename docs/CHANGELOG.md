@@ -1,4 +1,14 @@
 # Changelog
+## [4.2.2] - 2026-12-21
+### Fixed
+- The file watcher no longer contends for any program's files. 4.1.9 and 4.2.0 only skipped the Restart Manager holder lookup for Temp executables and Edge Update (WebView2) staging, so other installers and updaters could still hit sharing violations (Win32 error 32 / 0x80070020). Live create, change and rename events are now never attributed by Restart Manager, and the written file is never opened for a signature check (the `EnableProactiveFileInspection` fast path and the PID 0 signature retry are removed). Events stay unattributed; kernel file telemetry supplies its own PID, and executable content is still inspected when a process runs.
+- Unchanged: a reparse point created in a monitored path still resolves its creator, and the ransomware monitor still attributes a sample once the rename tally shows a damage pattern.
+- Uninstall left a working shield and Gnyida data behind. It now:
+  - removes every firewall rule named `Gnyida*` (PortBlock, CastGuard, FCM push, Offline, RPC) from the local store and local Group Policy. The rollback journal only restored rules Gnyida had changed, not the ones it added;
+  - resets ACLs (owner Administrators, explicit ACEs removed) on `{app}`, `%ProgramData%\Gnyida`, `%ProgramData%\GnyidaExploitShield` and `%LocalAppData%\Gnyida`, then deletes them. Before, the hardened folders returned "Access is denied" even to an administrator;
+  - stops any remaining `ScriptKiddieShield.exe` process before reverting the policy, and fails if the `Safer\CodeIdentifiers` key is still present afterwards. A shield that had not stopped re-applied the policy every 30 seconds;
+  - runs the shield removal a second time after the Gnyida service is gone;
+  - offers to uninstall Sentinel when its hosted Script Kiddie Shield is present, because that copy re-applies the same Safer policy. The default (and silent uninstall) keeps Sentinel, since it also runs NanoAV and PasswordRotator.
 ## [4.2.1] - 2026-12-21
 ### Fixed
 - Uninstall now removes the Script Kiddie Shield policy that `Restrictions.reg` imports on every install, whether or not the shield setup task was selected. Before, only a shield turned on by setup (marker file) was removed, so the Safer policy stayed behind. This also removes a standalone Script Kiddie Shield install on the same machine. Uninstall still stops if the shield removal fails.

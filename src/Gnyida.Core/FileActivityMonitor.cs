@@ -17,15 +17,7 @@ namespace Gnyida.Core
         private readonly ILogger<FileActivityMonitor> _logger;
         private readonly SignerTrustService _signerTrust;
         private readonly List<FileSystemWatcher> _watchers = new();
-        // Ends the short attribution/sharing-violation retry waits when the monitor is disposed.
         private readonly CancellationTokenSource _shutdown = new();
-
-        /// <summary>Cancellable replacement for Thread.Sleep. True when shutdown was requested.</summary>
-        private bool WaitOrShutdown(int milliseconds)
-        {
-            try { return _shutdown.Token.WaitHandle.WaitOne(milliseconds); }
-            catch (ObjectDisposedException) { return true; }
-        }
 
         [StructLayout(LayoutKind.Sequential)]
         private struct RM_UNIQUE_PROCESS
@@ -375,34 +367,12 @@ namespace Gnyida.Core
                 return;
             }
 
-            // Optimize: if it is a write of a valid Microsoft-signed file to a protected OS directory,
-            // allow it immediately without doing a process lookup. This avoids sharing locks/violations
-            // (e.g. during DirectX or redistributable installations).
-            if (_config.EnableProactiveFileInspection &&
-                (e.ChangeType == WatcherChangeTypes.Created || e.ChangeType == WatcherChangeTypes.Changed) &&
-                IsProtectedOsDirectory(pathLower) &&
-                !pathLower.Contains(@"\drivers\etc\"))
-            {
-                try
-                {
-                    if (File.Exists(e.FullPath))
-                    {
-                        if (_signerTrust.IsSignedFile(e.FullPath))
-                        {
-                            SubmitEvent(e.FullPath, e.ChangeType.ToString().ToUpperInvariant(), null, 0, "System (Trusted File)");
-                            return;
-                        }
-                    }
-                }
-                catch (Exception ex) { _logger.LogDebug(ex, "[FileActivityMonitor] OnFileEvent failed"); }
-            }
-
-            // Running Restart Manager on every user-profile file hard-faults
-            // cache pages into this process. Only do it for modules/scripts/OS writes.
-            bool needWriter = DllUnloadEngine.IsSideloadTargetFileName(e.FullPath)
-                || IsProtectedOsDirectory(pathLower)
-                || relevantFileType;
-            var processInfo = needWriter ? ResolveEventHolder(e.FullPath) : (pid: 0, name: "unknown");
+            // The live watcher never opens, verifies or queries the holder of a file another program is
+            // writing. Signature checks and Restart Manager lookups at this moment raced installers and
+            // updaters (sharing violation 0x80070020 / Win32 error 32), WebView2 being only one of them.
+            // Events stay unattributed here; kernel file telemetry supplies its own PID, and executable
+            // content is inspected when a process actually runs.
+            var processInfo = (pid: 0, name: "unknown");
 
             // System-wide DLL sideload plant: known system DLL names written outside System32
             if ((e.ChangeType == WatcherChangeTypes.Created || e.ChangeType == WatcherChangeTypes.Changed) &&
@@ -495,7 +465,9 @@ namespace Gnyida.Core
                 return;
             }
 
-            var processInfo = ResolveEventHolder(e.FullPath);
+            // No per-event holder lookup (see OnFileEvent). The ransomware monitor attributes a
+            // sample only after the rename tally shows a damage pattern.
+            var processInfo = (pid: 0, name: "unknown");
 
             // Feed mass-rename counter for ransomware behavioral detection
             _ransomwareIoMonitor?.RecordRename(processInfo.pid, processInfo.name, e.OldFullPath, e.FullPath);
@@ -527,32 +499,12 @@ namespace Gnyida.Core
             }
         }
 
-        // RmGetList can trigger antivirus reads while an updater is moving a download
-        // into place. Even a shared read conflicts with the next exclusive open.
-        // Leave the watcher event unattributed in this case. Kernel file telemetry
-        // supplies its own PID. Never treat a path or an unknown writer as trusted.
-        internal static bool UseEventHolderLookup(string path)
-        {
-            string lower = path.Replace('/', '\\').ToLowerInvariant();
-            if (!lower.EndsWith(".exe", StringComparison.Ordinal) ||
-                IsProtectedOsDirectory(lower) || DllUnloadEngine.IsSideloadTargetFileName(path))
-                return true;
-            if (lower.Contains(@"\appdata\local\temp\")) return false;
-
-            // Edge Update moves the package out of Temp and immediately guards it
-            // with an exclusive open. Match only a direct child of Install\{GUID}.
-            const string staging = @"\appdata\local\microsoft\edgeupdate\install\";
-            int index = lower.LastIndexOf(staging, StringComparison.Ordinal);
-            if (index < 0) return true;
-            int start = index + staging.Length;
-            int end = lower.LastIndexOf('\\');
-            return end - start != 38 ||
-                !Guid.TryParseExact(lower.Substring(start, 38), "B", out _) ||
-                !lower.Substring(end + 1).StartsWith("microsoftedge_", StringComparison.Ordinal);
-        }
-
-        private (int pid, string name) ResolveEventHolder(string path) =>
-            UseEventHolderLookup(path) ? GetProcessUsingFile(path) : (0, "unknown");
+        // RmGetList can trigger antivirus reads while an updater is moving a download into
+        // place, and even a shared read conflicts with the writer's next exclusive open. The
+        // live watcher therefore never looks up a holder, for any path or program (4.2.0 and
+        // 4.1.9 exempted only WebView2/Edge Update staging and Temp executables). Never treat
+        // a path or an unknown writer as trusted.
+        internal static bool UseEventHolderLookup(string path) => false;
 
         private (int pid, string name) GetProcessUsingFile(string filePath)
         {
@@ -746,40 +698,9 @@ namespace Gnyida.Core
 
             // If PID is 0 (unresolved process because the handle was closed quickly),
             // only trust it if the file itself is signed by a trusted publisher.
-            if (pid == 0)
-            {
-                // Without proactive inspection the file is not opened to prove a signature, so an
-                // unresolved writer stays untrusted (fail closed; callers only log for System32 writes).
-                if (!_config.EnableProactiveFileInspection) return false;
-                for (int i = 0; i < 3; i++)
-                {
-                    try
-                    {
-                        if (File.Exists(filePath))
-                        {
-                            // Catalog-signed system files in System32 won't return signer CN via GetSignerName,
-                            // but WinVerifyTrust confirms they chain to a trusted Microsoft root.
-                            if (IsProtectedOsDirectory(filePath.ToLowerInvariant()) &&
-                                SecurityValidation.VerifyAuthenticodeSignature(filePath))
-                            {
-                                return true;
-                            }
-
-                            if (_signerTrust.IsSignedFile(filePath))
-                            {
-                                return true;
-                            }
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        BestEffort.Debug(ex, "FileActivityMonitor.IsTrustedSystemWriter(pid0)");
-                    }
-                    // Bounded attribution retry: the shutdown token ends the wait early.
-                    if (WaitOrShutdown(50)) break;
-                }
-                return false;
-            }
+            // An unresolved writer (PID 0) stays untrusted, and the written file is never opened to
+            // prove a signature: the writer may still hold it (fail closed; callers only log).
+            if (pid == 0) return false;
 
             // Own PID = Gnyida itself writing (e.g., quarantine lock files)
             if (pid == System.Net48Environment.ProcessId) return true;

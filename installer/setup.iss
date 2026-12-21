@@ -1,16 +1,16 @@
 [Setup]
 AppName=Gnyida
-AppVersion=4.2.1
+AppVersion=4.2.2
 AppPublisher=Gorstak
 AppPublisherURL=https://gorstak.eu
 AppCopyright=Copyright (C) 2026 Gorstak
-VersionInfoVersion=4.2.1.0
+VersionInfoVersion=4.2.2.0
 VersionInfoCompany=Gorstak
 VersionInfoDescription=Gnyida Endpoint Detection and Response Setup
 VersionInfoCopyright=Copyright (C) 2026 Gorstak
 VersionInfoProductName=Gnyida EDR
-VersionInfoProductVersion=4.2.1.0
-VersionInfoOriginalFileName=GnyidaSetup-4.2.1.exe
+VersionInfoProductVersion=4.2.2.0
+VersionInfoOriginalFileName=GnyidaSetup-4.2.2.exe
 SourceDir=.
 DefaultDirName={autopf}\Gnyida
 DefaultGroupName=Gnyida
@@ -20,7 +20,7 @@ UninstallDisplayIcon={app}\Gnyida.ico
 Compression=lzma/max
 SolidCompression=no
 OutputDir=.
-OutputBaseFilename=GnyidaSetup-4.2.1
+OutputBaseFilename=GnyidaSetup-4.2.2
 PrivilegesRequired=admin
 SetupMutex=Global\GnyidaSetupMutex
 UsePreviousAppDir=yes
@@ -85,9 +85,13 @@ Filename: "{sys}\cmd.exe"; Parameters: "/c del /f /q ""{app}\*.old"" 2>nul & exi
 Root: HKLM; Subkey: "SOFTWARE\Gnyida"; ValueType: string; ValueName: "UiLanguage"; ValueData: "{code:GetUiLanguage}"; Flags: uninsdeletevalue uninsdeletekeyifempty
 
 [UninstallDelete]
+; The data folders are hardened like {app}; UnlockForRemoval resets their ACLs in usUninstall first.
 Type: filesandordirs; Name: "{app}"
 Type: filesandordirs; Name: "{commonpf32}\Gnyida"
 Type: filesandordirs; Name: "{commonpf64}\ScriptKiddieShield"
+Type: filesandordirs; Name: "{commonappdata}\Gnyida"
+Type: filesandordirs; Name: "{commonappdata}\GnyidaExploitShield"
+Type: filesandordirs; Name: "{localappdata}\Gnyida"
 
 [Code]
 // Gnyida's own message by name (localization\<language>\installer.isl). %n becomes a line break and %1 the argument.
@@ -822,6 +826,73 @@ begin
   if Exec(Schtasks, '/Query /TN "GnyidaAutoRotateStartup"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then Result := True;
 end;
 
+// Removes every firewall rule Gnyida created, in the local store and in local Group Policy (the
+// policy host mirrors rules there): PortBlock, CastGuard, FCM push, Offline self-isolation, RPC and
+// any later "Gnyida*" rule. The rollback journal only restores rules Gnyida changed, not ones it added.
+procedure RemoveGnyidaFirewallRules();
+var
+  ResultCode: Integer;
+  PowerShellPath, Cmd: String;
+begin
+  PowerShellPath := SysNative('WindowsPowerShell\v1.0\powershell.exe');
+  Cmd :=
+    '$ErrorActionPreference=''SilentlyContinue'';' +
+    'foreach($s in ''PersistentStore'',''localhost''){' +
+    'Get-NetFirewallRule -PolicyStore $s | Where-Object { $_.DisplayName -like ''Gnyida*'' -or $_.Name -like ''Gnyida*'' } | Remove-NetFirewallRule }';
+  if Exec(PowerShellPath, '-NoLogo -NoProfile -NonInteractive -Command "' + Cmd + '"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    Log('Gnyida: firewall rules named Gnyida* removed (exit ' + IntToStr(ResultCode) + ').')
+  else
+    Log('Gnyida: firewall rule removal could not be launched.');
+end;
+
+// The service hardens its folders (Users deny-write, restricted owner), so even an administrator got
+// "Access is denied" and [UninstallDelete] left them behind. Take ownership for Administrators, drop the
+// explicit ACEs and grant Administrators full control. icacls /setowner is locale-independent (takeown /D Y
+// is not). Runs after every Gnyida process has exited, so nothing re-locks the folders.
+procedure UnlockForRemoval(const Dir: String);
+var
+  ResultCode: Integer;
+  Icacls: String;
+begin
+  if not DirExists(Dir) then
+    Exit;
+  Icacls := SysNative('icacls.exe');
+  Exec(Icacls, '"' + Dir + '" /setowner *S-1-5-32-544 /T /C /Q', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(Icacls, '"' + Dir + '" /reset /T /C /Q', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(Icacls, '"' + Dir + '" /grant *S-1-5-32-544:(OI)(CI)F /T /C /Q', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Log('Gnyida: ACLs reset for removal on ' + Dir);
+end;
+
+// Sentinel (separate product) can host its own Script Kiddie Shield, which re-applies the same Safer policy
+// every 30 seconds, so Gnyida's removal would not last. Sentinel also runs other modules (NanoAV,
+// PasswordRotator), so it is removed only when the user agrees. Silent uninstall keeps it.
+procedure OfferSentinelRemoval();
+var
+  ResultCode: Integer;
+  SentinelExe: String;
+begin
+  if not RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\SentinelScriptKiddieShield') then
+    Exit;
+  SentinelExe := ExpandConstant('{commonpf64}\Sentinel\Sentinel.exe');
+  if not FileExists(SentinelExe) then
+  begin
+    Log('Gnyida: Sentinel shield service found but ' + SentinelExe + ' is missing.');
+    Exit;
+  end;
+  if SuppressibleMsgBox('Sentinel is installed and runs its own Script Kiddie Shield, which puts the script-blocking (Safer) policy back after Gnyida removes it.' + #13#10#13#10 +
+     'Uninstall Sentinel too? This also removes its other modules (NanoAV, PasswordRotator).',
+     mbConfirmation, MB_YESNO, IDNO) = IDYES then
+  begin
+    ResultCode := -1;
+    if Exec(SentinelExe, 'uninstall --quiet', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
+      Log('Gnyida: Sentinel uninstalled.')
+    else
+      MsgBox('Sentinel could not be uninstalled (exit ' + IntToStr(ResultCode) + '). Run "Sentinel.exe uninstall" afterwards, or the Safer policy will come back.', mbError, MB_OK);
+  end
+  else
+    Log('Gnyida: Sentinel kept; its shield may re-apply the Safer policy.');
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   ResultCode: Integer;
@@ -830,6 +901,7 @@ var
 begin
   if CurUninstallStep = usUninstall then
   begin
+    OfferSentinelRemoval();
     if FileExists(ExpandConstant('{app}\ExploitShield\Gnyida.ExploitShield.exe')) then
     begin
       ResultCode := -1;
@@ -899,5 +971,19 @@ begin
 
     // Remove agent autorun key
     RegDeleteValue(HKLM, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Run', 'GnyidaAgent');
+
+    RemoveGnyidaFirewallRules();
+
+    // Second shield pass now that the Gnyida service is gone: its hardening writes values under the Safer
+    // key (GSecurity.inf AuthenticodeEnabled), so a key removed while the service still ran could come back.
+    if FileExists(ScriptKiddieShieldExe()) then
+      if RunScriptKiddieShield('uninstall') <> 0 then
+        Log('Gnyida: second Script Kiddie Shield removal pass failed.');
+
+    UnlockForRemoval(ExpandConstant('{app}'));
+    UnlockForRemoval(ExpandConstant('{commonpf32}\Gnyida'));
+    UnlockForRemoval(ExpandConstant('{commonappdata}\Gnyida'));
+    UnlockForRemoval(ExpandConstant('{commonappdata}\GnyidaExploitShield'));
+    UnlockForRemoval(ExpandConstant('{localappdata}\Gnyida'));
   end;
 end;

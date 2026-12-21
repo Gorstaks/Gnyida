@@ -1,6 +1,8 @@
 using System;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
+using Microsoft.Win32;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -141,7 +143,18 @@ namespace ScriptKiddieShield
             }
             finally { Native.CloseServiceHandle(scm); }
 
+            // A shield process that did not stop in time (or a leftover copy) re-applies the policy every
+            // 30 seconds, which left the Safer key and a running shield after uninstall.
+            StopOtherShieldProcesses();
+
             Policy.Remove();
+            if (SaferPolicyPresent())
+            {
+                Thread.Sleep(1000);
+                Policy.Remove();
+                if (SaferPolicyPresent())
+                    throw new InvalidOperationException("The Safer policy key is still present after removal: HKLM\\" + Policy.Safer);
+            }
             Logger.Write("Uninstalled; policy removed");
 
             string self = Assembly.GetExecutingAssembly().Location;
@@ -152,6 +165,29 @@ namespace ScriptKiddieShield
                     Directory.Delete(Policy.InstallDir, true);
             }
             catch { }
+        }
+
+        private static void StopOtherShieldProcesses()
+        {
+            int self = Process.GetCurrentProcess().Id;
+            foreach (Process p in Process.GetProcessesByName("ScriptKiddieShield"))
+            {
+                try
+                {
+                    if (p.Id == self) continue;
+                    p.Kill();
+                    p.WaitForExit(5000);
+                    Logger.Write("Uninstall: stopped shield process " + p.Id);
+                }
+                catch (Exception ex) { Logger.Write("Uninstall: could not stop shield process " + p.Id + ": " + ex.Message); }
+                finally { p.Dispose(); }
+            }
+        }
+
+        private static bool SaferPolicyPresent()
+        {
+            using (RegistryKey k = Registry.LocalMachine.OpenSubKey(Policy.Safer))
+                return k != null;
         }
 
         public static bool IsInstalled()

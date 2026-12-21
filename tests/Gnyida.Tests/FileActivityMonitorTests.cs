@@ -8,22 +8,21 @@ namespace Gnyida.Tests
 {
     public class FileActivityMonitorTests : IDisposable
     {
+        // No program gets a holder lookup on a live file event, not only WebView2/Edge Update.
         [Theory]
-        [InlineData(@"C:\Users\A\AppData\Local\Temp\{abc}-MicrosoftEdge_X64_159.0.exe", false)]
-        [InlineData(@"C:\Users\A\APPDATA\LOCAL\TEMP\sub\setup.EXE", false)]
-        [InlineData(@"C:\Users\A\AppData\Local\Temp\version.dll", true)]
-        [InlineData(@"C:\Users\A\AppData\Local\Temp\setup.exe.ps1", true)]
-        [InlineData(@"C:\Users\A\AppData\Local\Temp2\setup.exe", true)]
-        [InlineData(@"C:\Windows\System32\setup.exe", true)]
-        [InlineData(@"C:\Users\A\AppData\Local\Microsoft\EdgeUpdate\Install\{4E2D34B4-E4E0-49EA-8FC1-E7C159D8EE7D}\MicrosoftEdge_X64_159.0.exe", false)]
-        [InlineData(@"C:\Users\A\AppData\Local\Microsoft\EdgeUpdate\Install\{4E2D34B4-E4E0-49EA-8FC1-E7C159D8EE7D}\other.exe", true)]
-        [InlineData(@"C:\Users\A\AppData\Local\Microsoft\EdgeUpdate\Install\{4E2D34B4-E4E0-49EA-8FC1-E7C159D8EE7D}\MicrosoftEdge_X64.dll", true)]
-        [InlineData(@"C:\Users\A\AppData\Local\Microsoft\EdgeUpdate\Install\invalid\MicrosoftEdge_X64.exe", true)]
-        [InlineData(@"C:\Users\A\AppData\Local\Microsoft\EdgeUpdate\Install\{4E2D34B4-E4E0-49EA-8FC1-E7C159D8EE7D}\sub\MicrosoftEdge_X64.exe", true)]
-        public void InstallerEventsRemainRelevantWithoutContendingForTheFile(string path, bool lookup)
+        [InlineData(@"C:\Users\A\AppData\Local\Temp\{abc}-MicrosoftEdge_X64_159.0.exe")]
+        [InlineData(@"C:\Users\A\APPDATA\LOCAL\TEMP\sub\setup.EXE")]
+        [InlineData(@"C:\Users\A\AppData\Local\Temp\version.dll")]
+        [InlineData(@"C:\Users\A\AppData\Local\Temp\setup.exe.ps1")]
+        [InlineData(@"C:\Users\A\AppData\Local\Temp2\setup.exe")]
+        [InlineData(@"C:\Users\A\Downloads\GitSetup.exe")]
+        [InlineData(@"C:\Windows\System32\setup.exe")]
+        [InlineData(@"C:\Users\A\AppData\Local\Microsoft\EdgeUpdate\Install\{4E2D34B4-E4E0-49EA-8FC1-E7C159D8EE7D}\MicrosoftEdge_X64_159.0.exe")]
+        [InlineData(@"C:\Users\A\AppData\Local\Microsoft\EdgeUpdate\Install\{4E2D34B4-E4E0-49EA-8FC1-E7C159D8EE7D}\other.exe")]
+        public void InstallerEventsRemainRelevantWithoutContendingForTheFile(string path)
         {
             Assert.True(SecurityFileScope.IsFileEventRelevantByExtension(path));
-            Assert.Equal(lookup, FileActivityMonitor.UseEventHolderLookup(path));
+            Assert.False(FileActivityMonitor.UseEventHolderLookup(path));
         }
 
         private readonly string _tempPath;
