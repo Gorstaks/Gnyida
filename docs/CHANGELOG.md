@@ -1,4 +1,14 @@
 # Changelog
+## [4.3.4] - 2026-12-23
+### Fixed - in-memory DLL unload restored
+- In-memory module unload was the original primary DLL response (0.2.0 `CreateRemoteThread`+`FreeLibrary`, 0.9.6 `QueueUserAPC`+`FreeLibrary`, 2.3.3 execute-strip fallback) and is required by `docs/constraints.md` ("Module identity unload is permanent", "Do not disable DLL unload capability"). The unload code was removed in an unrecorded release before 3.9.3; since then `DllUnloadEngine` only killed the host process tree and quarantined the file, and foreign-path modules were only logged. This restores it.
+- New `NativeProcessMemory.TryUnloadModuleAsync`: queues `FreeLibrary` as an APC on up to 64 threads of the target, polls the image mapping for 200 ms, re-queues once (covers the ETW ImageLoad race where the image is mapped before the loader links it), then strips EXECUTE from the module's image pages (`VirtualProtectEx` -> `PAGE_READONLY`) if `FreeLibrary` could not be verified. Outcomes are verified, never assumed: `Unloaded`, `Neutered`, `Failed`, `NotAttempted`. Never touches PID <= 4, Gnyida itself, unresolved-path processes or games.
+- Hostile modules (writable drop, sideload plant, servicing-name impersonation) are unloaded first. The host process tree is terminated only when an unload cannot be verified. Disk quarantine runs as before. A full success without a kill reports `DLL Injection: Foreign Module Unloaded`.
+- Foreign-path modules with no trusted publisher (`foreign-path` verdict, previously Tier2 review only) are now unloaded from memory the moment the ImageLoad event arrives. The host is not killed and the file is not quarantined on this verdict. If the unload fails, the Tier2 review event is emitted as before.
+- `EtwEventDispatcher` passes the ImageLoad base and size to `DllUnloadEngine.NotifyMappedModuleAsync`, so the unload targets the mapping even before the loader lists the module.
+- Unload outcomes are recorded in the containment summary, execution receipt (`ModuleUnload`) and metadata (`UnloadOutcomes`).
+- Known limits: code in `DllMain` has already run when ImageLoad arrives (userland cannot see a load earlier). Cross-bitness targets get the execute-strip only. Reflective / manually mapped payloads are not image mappings and are handled by `MemoryAnomalyScanner`, not this path.
+- Tests: `ModuleUnloadRestoreTests`.
 ## [4.3.3] - 2026-12-22
 ### Changed
 - Setup imports the script lockdown (Safer rules, AllSigned, Constrained Language Mode, Windows Script Host off, Office macros, script viewer) only when the Script Kiddie Shield task is selected. Earlier versions imported it on every install. On a PC where an earlier version already imported it, the lockdown stays until Gnyida is uninstalled.

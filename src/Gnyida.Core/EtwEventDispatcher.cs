@@ -196,7 +196,7 @@ namespace Gnyida.Core
             string name = "";
             try { name = _ancestryCache.GetProcessInfo(pid).name; } catch (Exception ex) { /* ImageLoad is enough */ _logger.LogDebug(ex, "[EtwEventDispatcher] HandleImageLoad failed"); }
 
-            _ = _dllUnloadEngine.NotifyMappedModuleAsync(pid, name, path);
+            _ = _dllUnloadEngine.NotifyMappedModuleAsync(pid, name, path, imageBase, imageSize);
         }
 
         private EtwProcessStartStageTimings? HandleProcessStart(EtwRawEvent evt)
