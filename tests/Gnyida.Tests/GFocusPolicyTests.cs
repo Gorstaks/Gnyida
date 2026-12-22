@@ -272,12 +272,12 @@ public class GFocusPolicyTests
     }
 
     [Fact]
-    public void HelperMustShareDirectoryAndVerifiedPublisher()
+    public void ForegroundSkipsDwellOnlyForExposedValidWindows()
     {
-        Assert.True(GFocusGuard.VerifiedHelper(@"C:\App\a.exe", @"C:\app\b.exe", "A", "A"));
-        Assert.False(GFocusGuard.VerifiedHelper(@"C:\App\a.exe", @"C:\tmp\b.exe", "A", "A"));
-        Assert.False(GFocusGuard.VerifiedHelper(@"C:\App\a.exe", @"C:\App\b.exe", null, null));
-        Assert.False(GFocusGuard.VerifiedHelper(@"C:\App\a.exe", @"C:\App\b.exe", "A", "B"));
+        var dwell = new GFocusDwell();
+        Assert.False(dwell.Ready((IntPtr)1, 10, 1, "app", 0, false, TimeSpan.Zero, foreground: true));
+        Assert.False(dwell.Ready((IntPtr)1, 10, 1, "app", 0, true, TimeSpan.Zero));
+        Assert.True(dwell.Ready((IntPtr)1, 10, 1, "app", 0, true, TimeSpan.Zero, foreground: true));
     }
 
     [Fact]

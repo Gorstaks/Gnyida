@@ -23,7 +23,6 @@ public sealed class GFocusService : BackgroundService
     private const int MaxQueuedReports = 256;
     private const int MaxDnsServers = 16;
     private readonly ProcessAncestryCache _ancestry;
-    private readonly SignerTrustService _signers;
     private readonly ILogger<GFocusService> _logger;
     private readonly ILogger<UnifiedEtwSession> _etwLogger;
     private readonly GFocusAllowlist _allowlist = new();
@@ -33,11 +32,10 @@ public sealed class GFocusService : BackgroundService
     private int _installedCount;
     private string[] _status = Array.Empty<string>();
 
-    public GFocusService(ProcessAncestryCache ancestry, SignerTrustService signers,
+    public GFocusService(ProcessAncestryCache ancestry,
         ILogger<GFocusService> logger, ILogger<UnifiedEtwSession> etwLogger)
     {
         _ancestry = ancestry;
-        _signers = signers;
         _logger = logger;
         _etwLogger = etwLogger;
     }
@@ -133,7 +131,7 @@ public sealed class GFocusService : BackgroundService
             if (!traffic.Active)
                 _logger.LogError("[GFocus] Network tracing unavailable; only the allowlist has network access");
             using var filters = new GFocusFilters();
-            var guard = new GFocusGuard(_ancestry, _signers, traffic, new GFocusMedia(), filters);
+            var guard = new GFocusGuard(_ancestry, traffic, new GFocusMedia(), filters);
             bool degraded = false, syncFailed = false;
             var nextSync = DateTime.UtcNow.AddSeconds(2);
             while (!token.IsCancellationRequested)

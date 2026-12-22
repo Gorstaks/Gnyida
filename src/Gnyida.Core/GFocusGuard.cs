@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.IO;
 using System.Linq;
 using System.Net;
 using System.Runtime.InteropServices;
@@ -49,7 +48,6 @@ internal sealed class GFocusGuard
     private static extern bool GetTokenInformation(IntPtr token, int kind, IntPtr data, int length, out int needed);
 
     private readonly ProcessAncestryCache _ancestry;
-    private readonly SignerTrustService _signers;
     private readonly FocusLearning _window = new();
     private readonly GFocusTraffic _traffic;
     private readonly GFocusMedia _media;
@@ -61,11 +59,10 @@ internal sealed class GFocusGuard
     private HashSet<(string Image, string Sid)>? _previous;
     private HashSet<(string Image, string Sid)> _playback = new();
 
-    internal GFocusGuard(ProcessAncestryCache ancestry, SignerTrustService signers, GFocusTraffic traffic,
+    internal GFocusGuard(ProcessAncestryCache ancestry, GFocusTraffic traffic,
         GFocusMedia media, GFocusFilters filters)
     {
         _ancestry = ancestry;
-        _signers = signers;
         _traffic = traffic;
         _media = media;
         _filters = filters;
@@ -114,40 +111,23 @@ internal sealed class GFocusGuard
         return sid;
     }
 
-    internal static bool VerifiedHelper(string parent, string child, string? publisher, string? childPublisher) =>
-        !string.IsNullOrWhiteSpace(publisher) && string.Equals(publisher, childPublisher, StringComparison.Ordinal)
-        && string.Equals(Path.GetDirectoryName(parent), Path.GetDirectoryName(child), StringComparison.OrdinalIgnoreCase);
-
-    // Work in birth order so a network utility can inherit through a browser broker.
-    // Every edge must be live, strictly older on the parent side and in the same logon.
-    internal static Dictionary<int, ProcessAncestryCache.Identity> Owners(
+    // Evaluate each ancestor at the event time. An expired or media-only intermediate
+    // window must not mask a foreground ancestor. Strict birth order excludes cycles.
+    internal static bool Inherits(
         IReadOnlyDictionary<int, (ProcessAncestryCache.Identity App, int Session, string Sid)> apps,
-        Func<ProcessAncestryCache.Identity, bool> active,
-        Func<string, string?> signer, Func<string, bool> microsoftSigned)
+        int pid, TimeSpan at, Func<ProcessAncestryCache.Identity, TimeSpan, bool> eligible)
     {
-        var owners = new Dictionary<int, ProcessAncestryCache.Identity>();
-        foreach (var entry in apps.Values.OrderBy(e => e.App.CreationTicks))
+        if (!apps.TryGetValue(pid, out var current) || current.Session <= 0 ||
+            string.IsNullOrEmpty(current.Sid)) return false;
+        while (apps.TryGetValue(current.App.ParentPid, out var parent))
         {
-            var app = entry.App;
-            if (!apps.TryGetValue(app.ParentPid, out var p) || p.App.CreationTicks >= app.CreationTicks
-                || p.Session != entry.Session || p.Sid != entry.Sid) continue;
-            var parent = p.App;
-            bool direct = active(parent);
-            if (!direct && !owners.ContainsKey(parent.Pid)) continue;
-            bool same = string.Equals(parent.ImagePath, app.ImagePath, StringComparison.OrdinalIgnoreCase);
-            if (!same)
-            {
-                if (!direct) continue;
-                if (string.Equals(Path.GetFileName(app.ImagePath), "msedgewebview2.exe", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!microsoftSigned(app.ImagePath)) continue;
-                }
-                else if (!VerifiedHelper(parent.ImagePath, app.ImagePath, signer(parent.ImagePath), signer(app.ImagePath)))
-                    continue;
-            }
-            owners[app.Pid] = direct ? parent : owners[parent.Pid];
+            if (parent.Session != current.Session || parent.Sid != current.Sid ||
+                parent.App.CreationTicks <= 0 || parent.App.CreationTicks >= current.App.CreationTicks)
+                return false;
+            if (eligible(parent.App, at)) return true;
+            current = parent;
         }
-        return owners;
+        return false;
     }
 
     private (ProcessAncestryCache.Identity App, int Session, string Sid)? Interactive(int pid)
@@ -221,16 +201,13 @@ internal sealed class GFocusGuard
         bool OwnPlayback(ProcessAncestryCache.Identity a, TimeSpan at) =>
             _media.Learning(a.Pid, a.CreationTicks, a.ImagePath, at)
             && _window.Seen(a.Pid, a.CreationTicks, a.ImagePath);
-        var parents = Owners(apps, parent =>
-            _window.Eligible(parent.Pid, parent.CreationTicks, parent.ImagePath, now)
-            || _window.Eligible(parent.Pid, parent.CreationTicks, parent.ImagePath, now - TimeSpan.FromSeconds(3))
-            || OwnPlayback(parent, now) || OwnPlayback(parent, now - TimeSpan.FromSeconds(3)),
-            _signers.GetSignerName, _signers.IsMicrosoftSigned);
+        bool OwnLearning(ProcessAncestryCache.Identity a, TimeSpan at) =>
+            _window.Eligible(a.Pid, a.CreationTicks, a.ImagePath, at);
+        Func<ProcessAncestryCache.Identity, TimeSpan, bool> learningOwner = OwnLearning, mediaOwner = OwnPlayback;
         bool Learning(ProcessAncestryCache.Identity a, TimeSpan at) =>
-            _window.Eligible(a.Pid, a.CreationTicks, a.ImagePath, at)
-            || (parents.TryGetValue(a.Pid, out var p) && _window.Eligible(p.Pid, p.CreationTicks, p.ImagePath, at));
+            OwnLearning(a, at) || Inherits(apps, a.Pid, at, learningOwner);
         bool Playback(ProcessAncestryCache.Identity a, TimeSpan at) =>
-            OwnPlayback(a, at) || (parents.TryGetValue(a.Pid, out var p) && OwnPlayback(p, at));
+            OwnPlayback(a, at) || Inherits(apps, a.Pid, at, mediaOwner);
 
         for (int i = 0; i < 8192 && _traffic.Pending.TryDequeue(out var e); i++)
         {

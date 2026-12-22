@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+using System;
+using System.Collections.Generic;
 using Gnyida.Core;
 using Xunit;
 using Identity = Gnyida.Core.ProcessAncestryCache.Identity;
@@ -7,10 +8,6 @@ namespace Gnyida.Tests;
 
 public class GFocusOwnerTests
 {
-    private const string Web = @"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\1\msedgewebview2.exe";
-    private const string Chat = @"C:\Program Files\WindowsApps\OpenAI.Codex\app\ChatGPT.exe";
-    private const string Browser = @"C:\Program Files\Ceprkac\Ceprkac.exe";
-
     private static Dictionary<int, (Identity App, int Session, string Sid)> Tree(string host, string helper) =>
         new()
         {
@@ -20,24 +17,26 @@ public class GFocusOwnerTests
         };
 
     [Theory]
-    [InlineData(Browser, Web)]
-    [InlineData(Chat, Chat)]
-    public void VisibleHostCoversBrokerAndNetworkUtility(string host, string helper)
+    [InlineData(@"C:\Apps\ChatGPT.exe", @"C:\Local\codex.exe")]
+    [InlineData(@"C:\App\unknown.exe", @"D:\Other\unsigned.exe")]
+    [InlineData(@"C:\App\browser.exe", @"C:\App\browser.exe")]
+    public void AllLiveDescendantsInheritAtTheRequestedTime(string host, string helper)
     {
         var apps = Tree(host, helper);
-        var owners = GFocusGuard.Owners(apps, a => a.Pid == 10, _ => null, path => path == Web);
-        Assert.Same(apps[10].App, owners[20]);
-        Assert.Same(apps[10].App, owners[30]);
-        Assert.Empty(GFocusGuard.Owners(apps, _ => false, _ => null, _ => true));
+        apps[30].App.ImagePath = @"D:\Tools\network.exe";
+        bool Active(Identity a, TimeSpan at) => a.Pid == 10 && at < TimeSpan.FromSeconds(30);
+        Assert.True(GFocusGuard.Inherits(apps, 20, TimeSpan.Zero, Active));
+        Assert.True(GFocusGuard.Inherits(apps, 30, TimeSpan.Zero, Active));
+        Assert.False(GFocusGuard.Inherits(apps, 30, TimeSpan.FromSeconds(30), Active));
+        Assert.False(GFocusGuard.Inherits(apps, 10, TimeSpan.Zero, Active));
     }
 
     [Fact]
-    public void RejectsUntrustedOrBrokenWebViewChain()
+    public void RejectsBrokenCrossSessionAndReusedParentChains()
     {
-        var apps = Tree(Browser, Web);
-        Assert.Empty(GFocusGuard.Owners(apps, a => a.Pid == 10, _ => null, _ => false));
+        var apps = Tree("host", "helper");
         var broker = apps[20].App;
-        bool Allowed() => GFocusGuard.Owners(apps, a => a.Pid == 10, _ => null, _ => true).ContainsKey(30);
+        bool Allowed() => GFocusGuard.Inherits(apps, 30, TimeSpan.Zero, (a, _) => a.Pid == 10);
         apps[20] = (broker, 2, "A");
         Assert.False(Allowed());
         apps[20] = (broker, 1, "B");

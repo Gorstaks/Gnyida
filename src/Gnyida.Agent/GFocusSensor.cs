@@ -13,7 +13,7 @@ namespace Gnyida.Agent;
 
 /// <summary>
 /// GFocus sensor for this desktop session. No window or tray item. Reports three facts to the service:
-/// a window stayed exposed on screen for three seconds (admit), a click followed by browser
+/// a window gained focus or stayed exposed on screen for three seconds (admit), a click followed by browser
 /// navigation (link), and a click on a media control (media). The service re-reads every claimed
 /// process and owns all network filters, so a missing or stopped sensor only means nothing is admitted.
 /// </summary>
@@ -110,7 +110,7 @@ internal sealed class GFocusSensor : BackgroundService
                         var now = clock.Elapsed;
                         if (!samples.TryGetValue(hwnd, out var dwell)) dwell = new GFocusDwell();
                         next[hwnd] = dwell;
-                        if (!dwell.Ready(hwnd, owner, identity.CreationTicks, identity.ImagePath, 0, true, now)) continue;
+                        if (!dwell.Ready(hwnd, owner, identity.CreationTicks, identity.ImagePath, 0, true, now, foreground: hwnd == GetForegroundWindow())) continue;
                         var key = (owner, identity.CreationTicks, identity.ImagePath);
                         if (active.ContainsKey(key)) continue;
                         if (sent.TryGetValue(key, out var last) && now - last < Resend)

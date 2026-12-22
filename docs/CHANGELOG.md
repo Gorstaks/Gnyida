@@ -1,4 +1,8 @@
 # Changelog
+## [4.3.1] - 2026-12-22
+### Changed
+- GFocus grants outbound access on the first exposed foreground sample. Other visible apps still qualify after three seconds.
+- All live descendants in the same session and logon inherit access, including unsigned helpers in other folders. A launcher can therefore grant access to its entire live process tree.
 ## [4.3.0] - 2026-12-22
 ### Fixed
 - GFocus tracks visible app content inside Windows Application Frame Host so the app receives network access after three seconds.

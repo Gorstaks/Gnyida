@@ -10,7 +10,7 @@ internal sealed class GFocusDwell
 
     internal void Reset() => _identity = null;
 
-    internal bool Ready(IntPtr window, int pid, long born, string path, long epoch, bool exposed, TimeSpan now)
+    internal bool Ready(IntPtr window, int pid, long born, string path, long epoch, bool exposed, TimeSpan now, bool foreground = false)
     {
         if (!exposed || window == IntPtr.Zero || pid <= 0 || born <= 0 || string.IsNullOrWhiteSpace(path))
         {
@@ -24,6 +24,6 @@ internal sealed class GFocusDwell
             _since = now;
         }
         _last = now;
-        return now - _since >= TimeSpan.FromSeconds(3);
+        return foreground || now - _since >= TimeSpan.FromSeconds(3);
     }
 }
