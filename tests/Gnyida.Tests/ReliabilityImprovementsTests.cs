@@ -247,7 +247,9 @@ namespace Gnyida.Tests
                 HealthCheckInterval = TimeSpan.FromMilliseconds(10), RestartCooldown = TimeSpan.Zero
             }, new IHostedService[] { monitor }, NullLogger.Instance);
             await group.StartAsync(CancellationToken.None);
-            var deadline = DateTime.UtcNow.AddSeconds(4);
+            // Generous deadline: the release job runs the suite under heavy thread-pool load, where the
+            // group's 10 ms health check was observed to need more than 4 s. The loop exits on success.
+            var deadline = DateTime.UtcNow.AddSeconds(20);
             while ((monitor.Starts != 1 || group.RunningCount != 0) && DateTime.UtcNow < deadline)
                 await Task.Delay(10);
             Assert.Equal(1, monitor.Starts);
