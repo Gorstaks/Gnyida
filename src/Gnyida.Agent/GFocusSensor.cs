@@ -100,6 +100,13 @@ internal sealed class GFocusSensor : BackgroundService
                         if (owner <= 0 || owner == ownPid) continue;
                         var identity = _ancestry.ReadCurrentIdentity(owner);
                         if (identity == null) continue;
+                        if (GFocusVisibility.IsSystemFrame(identity.ImagePath))
+                        {
+                            if (!GFocusVisibility.Exposed(hwnd, owner, out int content) || content == ownPid) continue;
+                            owner = content;
+                            identity = _ancestry.ReadCurrentIdentity(owner);
+                            if (identity == null || GFocusVisibility.IsSystemFrame(identity.ImagePath)) continue;
+                        }
                         var now = clock.Elapsed;
                         if (!samples.TryGetValue(hwnd, out var dwell)) dwell = new GFocusDwell();
                         next[hwnd] = dwell;

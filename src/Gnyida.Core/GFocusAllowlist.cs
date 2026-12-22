@@ -9,14 +9,15 @@ namespace Gnyida.Core;
 internal sealed class GFocusAllowed
 {
     internal static readonly GFocusAllowed None = new(false, false, false, Array.Empty<string>());
-    internal GFocusAllowed(bool gnyida, bool dhcp, bool dns, string[] images, bool ipv6 = false)
+    internal GFocusAllowed(bool gnyida, bool dhcp, bool dns, string[] images, bool ipv6 = false, bool ncsi = false)
     {
-        Gnyida = gnyida; Dhcp = dhcp; Dns = dns; Images = images; Ipv6 = ipv6;
+        Gnyida = gnyida; Dhcp = dhcp; Dns = dns; Images = images; Ipv6 = ipv6; Ncsi = ncsi;
     }
     /// <summary>ICMPv6 neighbor discovery and router advertisements; IPv6 does not work without them.</summary>
     internal bool Ipv6 { get; }
     internal bool Gnyida { get; }
     internal bool Dhcp { get; }
+    internal bool Ncsi { get; }
     internal bool Dns { get; }
     internal string[] Images { get; }
 }
@@ -37,6 +38,7 @@ public sealed class GFocusAllowlist
         "#   gnyida  Gnyida's own service and agent\r\n" +
         "#   dhcp    automatic IP address from the router\r\n" +
         "#   dns     name lookups to the DNS servers of active adapters\r\n" +
+        "#   ncsi    Windows internet connectivity check (outbound HTTP)\r\n" +
         "#   ipv6    IPv6 neighbor discovery (ICMPv6); IPv6 does not work without it\r\n" +
         "#   a full path to a program, for example C:\\Program Files\\Mozilla Firefox\\firefox.exe\r\n" +
         "# Only list programs in folders that standard users cannot write to. A program in a\r\n" +
@@ -44,7 +46,7 @@ public sealed class GFocusAllowlist
         "# Changes apply a few seconds after saving.\r\n" +
         "gnyida\r\n" +
         "dhcp\r\n" +
-        "dns\r\n";
+        "dns\r\nncsi\r\n";
 
     private readonly string _path;
     private DateTime _stamp = DateTime.MinValue;
@@ -146,7 +148,7 @@ public sealed class GFocusAllowlist
     /// <summary>Keywords plus absolute local .exe paths; drops comments, blanks, duplicates and anything else.</summary>
     internal static GFocusAllowed Parse(IEnumerable<string> lines)
     {
-        bool gnyida = false, dhcp = false, dns = false, ipv6 = false;
+        bool gnyida = false, dhcp = false, dns = false, ipv6 = false, ncsi = false;
         var images = new List<string>();
         foreach (var raw in lines)
         {
@@ -157,6 +159,7 @@ public sealed class GFocusAllowlist
                 case "gnyida": gnyida = true; continue;
                 case "dhcp": dhcp = true; continue;
                 case "dns": dns = true; continue;
+                case "ncsi": ncsi = true; continue;
                 case "ipv6": ipv6 = true; continue;
             }
             if (images.Count >= MaxEntries) continue;
@@ -168,6 +171,6 @@ public sealed class GFocusAllowlist
             if (!string.Equals(full, line, StringComparison.OrdinalIgnoreCase)) continue; // no ".." tricks
             if (!images.Contains(full, StringComparer.OrdinalIgnoreCase)) images.Add(full);
         }
-        return new GFocusAllowed(gnyida, dhcp, dns, images.ToArray(), ipv6);
+        return new GFocusAllowed(gnyida, dhcp, dns, images.ToArray(), ipv6, ncsi);
     }
 }

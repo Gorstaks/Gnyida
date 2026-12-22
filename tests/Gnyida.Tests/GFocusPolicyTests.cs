@@ -11,6 +11,14 @@ namespace Gnyida.Tests;
 public class GFocusPolicyTests
 {
     [Fact]
+    public void HostedWindowDetectionRequiresTheSystemFramePath()
+    {
+        Assert.True(GFocusVisibility.IsSystemFrame(System.IO.Path.Combine(Environment.SystemDirectory, "ApplicationFrameHost.exe")));
+        Assert.False(GFocusVisibility.IsSystemFrame(@"C:\Temp\ApplicationFrameHost.exe"));
+        Assert.False(GFocusVisibility.IsSystemFrame(@"C:\Apps\ChatGPT.exe"));
+    }
+
+    [Fact]
     public void NativePolicyPreflight()
     {
         if (Environment.GetEnvironmentVariable("GNYIDA_WFP_PREFLIGHT") != "1") return;
@@ -161,11 +169,31 @@ public class GFocusPolicyTests
     }
 
     [Fact]
-    public void DefaultAllowlistIsGnyidaDhcpAndDns()
+    public void DefaultAllowlistIncludesWindowsConnectivityChecks()
     {
         var allowed = GFocusAllowlist.Parse(GFocusAllowlist.Template.Split(new[] { "\r\n" }, StringSplitOptions.None));
-        Assert.True(allowed.Gnyida && allowed.Dhcp && allowed.Dns && !allowed.Ipv6);
+        Assert.True(allowed.Gnyida && allowed.Dhcp && allowed.Dns && allowed.Ncsi && !allowed.Ipv6);
         Assert.Empty(allowed.Images);
+    }
+
+    [Fact]
+    public void ConnectivityChecksRequireServiceIdentityAndOutboundHttp()
+    {
+        var allowed = GFocusAllowlist.Parse(new[] { "NCSI", "ncsi" });
+        var rules = GFocusPolicy.Persistent(allowed, Array.Empty<string>(), Array.Empty<IPAddress>())
+            .Where(r => !r.Block && !r.Loopback).ToArray();
+        Assert.Equal(4, rules.Length);
+        Assert.Equal(4, rules.Select(r => (r.Sid, r.V6)).Distinct().Count());
+        Assert.All(rules, r =>
+        {
+            Assert.False(r.Inbound);
+            Assert.Equal(6, r.Protocol);
+            Assert.Equal(80, r.Remote);
+            Assert.Equal(System.IO.Path.Combine(Environment.SystemDirectory, "svchost.exe"), r.Image);
+            Assert.StartsWith("S-1-5-80-", r.Sid);
+        });
+        Assert.False(GFocusAllowlist.Parse(new[] { "dns", "# ncsi" }).Ncsi);
+        Assert.False(GFocusAllowed.None.Ncsi);
     }
 
     [Fact]

@@ -14,7 +14,7 @@ namespace Gnyida.Core;
 
 /// <summary>
 /// GFocus default-deny networking, always on. Inbound and outbound are blocked except loopback and the
-/// allowlist file (by default: gnyida, dhcp, dns); those are persistent WFP filters that stay in force at
+/// allowlist file (by default: gnyida, dhcp, dns, ncsi); those are persistent WFP filters that stay in force at
 /// boot, while the service is stopped and after a crash. On top, dynamic permits are learned from the
 /// Agent's visibility reports and vanish with the service.
 /// </summary>
@@ -91,13 +91,13 @@ public sealed class GFocusService : BackgroundService
         var images = allowed.Images.Where(File.Exists).ToArray();
         var dns = allowed.Dns ? CurrentDns() : Array.Empty<IPAddress>();
         var gnyida = allowed.Gnyida ? GnyidaImages(AppDomain.CurrentDomain.BaseDirectory) : Array.Empty<string>();
-        string signature = string.Join("|", new[] { allowed.Dhcp ? "dhcp" : "", allowed.Ipv6 ? "ipv6" : "" }
+        string signature = string.Join("|", new[] { allowed.Dhcp ? "dhcp" : "", allowed.Ipv6 ? "ipv6" : "", allowed.Ncsi ? "ncsi" : "" }
             .Concat(gnyida).Concat(images).Concat(dns.Select(d => d.ToString())));
         // Someone deleting a GFocus filter or the sublayer (BFE tampering) forces a full reinstall.
         if (signature == _installed && GFocusFilters.PersistentIntact(_installedCount)) return;
         if (signature == _installed)
             _logger.LogWarning("[GFocus] Persistent filters were removed or changed outside Gnyida; reinstalling");
-        var effective = new GFocusAllowed(allowed.Gnyida, allowed.Dhcp, allowed.Dns, images, allowed.Ipv6);
+        var effective = new GFocusAllowed(allowed.Gnyida, allowed.Dhcp, allowed.Dns, images, allowed.Ipv6, allowed.Ncsi);
         var rules = GFocusPolicy.Persistent(effective, gnyida, dns);
         GFocusFilters.InstallPersistent(rules);
         _installed = signature;

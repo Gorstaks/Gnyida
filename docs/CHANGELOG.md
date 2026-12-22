@@ -1,4 +1,8 @@
 # Changelog
+## [4.3.0] - 2026-12-22
+### Fixed
+- GFocus tracks visible app content inside Windows Application Frame Host so the app receives network access after three seconds.
+- New GFocus allowlists include ncsi for Windows internet connectivity checks. Existing users can add ncsi on its own line in Firewall settings if apps report being offline.
 ## [4.2.9] - 2026-12-22
 ### Fixed
 - GFocus follows Microsoft-signed WebView2 children of visible apps such as Ceprkac through to their network processes. Same-image helpers such as ChatGPT network processes can also inherit through multiple generations.

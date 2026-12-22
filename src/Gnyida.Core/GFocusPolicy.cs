@@ -41,6 +41,19 @@ internal static class GFocusPolicy
                 });
         }
         if (allowed.Dns) rules.AddRange(Dns(dnsServers));
+        if (allowed.Ncsi)
+        {
+            // NCSI runs outside the visible user's session. Require both the system
+            // image and a service SID in the ALE token, never svchost alone.
+            var host = System.IO.Path.Combine(Environment.SystemDirectory, "svchost.exe");
+            foreach (var sid in new[]
+            {
+                "S-1-5-80-3141615172-2057878085-1754447212-2405740020-3916490453", // NlaSvc
+                "S-1-5-80-3635958274-2059881490-2225992882-984577281-633327304"   // netprofm
+            })
+            foreach (bool v6 in new[] { false, true })
+                rules.Add(new FocusRule { Image = host, Sid = sid, V6 = v6, Protocol = 6, Remote = 80 });
+        }
         if (allowed.Ipv6)
             foreach (bool inbound in new[] { false, true })
             foreach (ushort type in new ushort[] { 133, 134, 135, 136, 137 })

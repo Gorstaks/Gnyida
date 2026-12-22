@@ -15,10 +15,11 @@ The allowlist is `%ProgramData%\Gnyida\gfocus-allow.txt`. Edit it on the dashboa
 | `gnyida` | `Gnyida.Service.exe` and `Gnyida.Agent.exe` in the install folder, inbound and outbound |
 | `dhcp` | DHCP client UDP 68↔67 and 546↔547 |
 | `dns` | outbound TCP and UDP port 53 to the DNS servers of active adapters (up to 16) |
+| `ncsi` | outbound TCP port 80 for the system svchost.exe with the NlaSvc or netprofm service SID, so Windows can check internet connectivity. This covers any HTTP destination for matching tokens, including shared service hosts |
 | `ipv6` | ICMPv6 router and neighbor discovery and redirect (types 133-137). IPv6 does not work without it |
 | `C:\full\path\app.exe` | that program, inbound and outbound, for every user |
 
-The default file has `gnyida`, `dhcp` and `dns`. Removing `gnyida` blocks Gnyida itself. A program path is matched by full path, so a same-named copy elsewhere is not allowed. Only list programs in folders standard users cannot write to; a program in a user-writable folder can be replaced. Up to 256 programs. Changes apply within a few seconds. Programs that do not exist yet are skipped until they do.
+New files include `gnyida`, `dhcp`, `dns` and `ncsi`. Existing files keep their settings. If apps report that Windows is offline, add `ncsi` on its own line and keep `dns` enabled. Removing `gnyida` blocks Gnyida itself. A program path is matched by full path, so a same-named copy elsewhere is not allowed. Only list programs in folders standard users cannot write to. A program in a user-writable folder can be replaced. Up to 256 programs. Changes apply within a few seconds. Programs that do not exist yet are skipped until they do.
 
 The service writes the allowlist as persistent Windows Filtering Platform (WFP) filters in a private sublayer with the highest weight. They stay in force at boot, while the service is stopped and after a crash. The block filters clear the action right, so no lower sublayer can override them, including Windows Firewall IPsec "override block rules" and hard permits from other products. A product that installs its own sublayer at the same highest weight is not prevented. If the filters or the sublayer are deleted, the service reinstalls them within about 2 seconds.
 
@@ -26,7 +27,7 @@ The service writes the allowlist as persistent Windows Filtering Platform (WFP) 
 
 The Agent in each desktop session reports, without a window or tray item:
 
-- a window that stays exposed on any monitor for three seconds (25 sample points, no screenshots, no titles). Each window has its own timer. A hidden, covered or minimized window, a process identity change or a sampling gap over two seconds resets the wait;
+- a window that stays exposed on any monitor for three seconds (49 sample points, no screenshots, no titles). For windows hosted by the system ApplicationFrameHost.exe, a sample must hit the app's own content. Each window has its own timer. A hidden, covered or minimized window, a process identity change or a sampling gap over two seconds resets the wait.
 - a primary mouse press followed within two seconds by a changed HTTP(S) address in the same foreground browser window. Only recognized toolbar address bars count; URLs are hashed and never saved;
 - a click on a large image or a recognized playback button (Windows UI Automation).
 
