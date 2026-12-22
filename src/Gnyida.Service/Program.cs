@@ -699,7 +699,8 @@ namespace Gnyida.Service
                             ("MotwBypassMonitor",            s => s.GetRequiredService<MotwBypassMonitor>()),
                             ("ContainerIsolationTamperMonitor", s => s.GetRequiredService<ContainerIsolationTamperMonitor>()),
                             ("WpadProxyMonitor",             s => s.GetRequiredService<WpadProxyMonitor>()),
-                            ("SensitiveFileAccessMonitor",   s => s.GetRequiredService<SensitiveFileAccessMonitor>())
+                            ("SensitiveFileAccessMonitor",   s => s.GetRequiredService<SensitiveFileAccessMonitor>()),
+                            ("CrossFilesystemExecutionMonitor", s => s.GetRequiredService<CrossFilesystemExecutionMonitor>())
                         );
                         return new MonitorGroup(
                             new MonitorGroupConfig
@@ -757,6 +758,7 @@ namespace Gnyida.Service
                     services.AddSingleton<MotwBypassMonitor>();
                     services.AddSingleton<ContainerIsolationTamperMonitor>();
                     services.AddSingleton<WpadProxyMonitor>();
+                    services.AddSingleton<CrossFilesystemExecutionMonitor>();
                     services.AddSingleton<SensitiveFileAccessMonitor>();
 
                     //  Group 3: Credential Protection 

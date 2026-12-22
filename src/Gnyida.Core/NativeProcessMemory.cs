@@ -388,12 +388,20 @@ namespace Gnyida.Core
         }
 
         /// <summary>kernel32 is mapped at the same address in every process of the same bitness for the
-        /// current boot, so the local FreeLibrary address is valid in the target.</summary>
+        /// current boot, so the local FreeLibrary address is valid in the target.
+        /// GetProcAddress is used for this one fixed name only; NativeResolver stays plain [DllImport]
+        /// (v2.3.8 AV policy, NativeResolverCompletenessTests).</summary>
         private static IntPtr ResolveLocalFreeLibrary()
         {
-            IntPtr k32 = NativeResolver.GetModuleHandleW("kernel32.dll");
-            return k32 == IntPtr.Zero ? IntPtr.Zero : NativeResolver.GetProcAddress(k32, "FreeLibrary");
+            IntPtr k32 = GetModuleHandleW("kernel32.dll");
+            return k32 == IntPtr.Zero ? IntPtr.Zero : GetProcAddress(k32, "FreeLibrary");
         }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr GetModuleHandleW(string lpModuleName);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Ansi, ExactSpelling = true, SetLastError = true)]
+        private static extern IntPtr GetProcAddress(IntPtr hModule, string procName);
 
         private static int QueueFreeLibraryApcs(int pid, IntPtr freeLibrary, IntPtr moduleBase)
         {

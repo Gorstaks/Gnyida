@@ -49,7 +49,7 @@ Approved DNS profile reconciliation may run automatically from a protected verif
 | Silent observe | `SilentObserve=true`: notify/report confirmed chains and immediate authorized kill-grade Tier1 detections. Detection logging always continues. Reporting confidence/capacity gates and failure records remain explicit; Tier2 stays LogOnly. |
 | Observe-first for user activity (v1.8.3) | Weak single-signal heuristics (shell+port, Downloads network, SeImpersonate alone, cloud-sync tools) MUST be LogOnly. IPSec default MUST be attack-only ports - not SSH/RDP/SMB. Full lockdown only via `RestrictivePortHardening`. |
 | Observe-first: no touch until proven malicious | Behavioral detection stays fully armed. "Touch" includes opening a file: no file is opened, hashed, signature-checked or quarantined because it was created, changed or exists on disk. Automatic arrival and unattended volume content scans are disabled even if an old `EnableProactiveFileInspection` value is true. Use file-event metadata (path, size, timestamps, Restart Manager holder). Read content only for a process image that runs or an explicit user-started scan. File reputation and static findings are Tier2/LogOnly; only behavioral evidence can authorize a Tier1 response. Games: skip process-memory handles only (Denuvo) - fail-closed when path unresolved. |
-| Process-memory defenses stay armed | Do not disable Hell's Gate, injection, ETW-patch, or DLL unload **capability**. Workaround for Denuvo: skip handle opens via `IsGameOrAntiCheatPath` / `IsGameOrAntiCheatProcess` only - **fail closed** when image path is unresolved (no `PROCESS_VM_READ` on unknown PIDs). `OpenRemoteHandle` must refuse `VM_READ` unless `CanInspect` passes. Name/path skips are **not** trust grants. Workaround for AV PE-import heuristics: `NativeProcessMemory` dynamic resolve - never gut the feature. Do not "fix" Denuvo by turning off system-wide module identity. |
+| Process-memory defenses stay armed | Do not disable Hell's Gate, injection, ETW-patch, or DLL unload **capability**. Games are scanned like any other process since 3.8.4 (`NativeProcessMemory.SkipGameProcesses = false`, compiled in); only process mutation (module unload) still skips game workloads via `IsGameWorkload`. Denuvo workaround, if ever needed: set that compiled flag, never a name/path trust grant - **fail closed** when image path is unresolved (no `PROCESS_VM_READ` on unknown PIDs). `OpenRemoteHandle` must refuse `VM_READ` unless `CanInspect` passes. Name/path skips are **not** trust grants. Workaround for AV PE-import heuristics: `NativeProcessMemory` dynamic resolve - never gut the feature. Do not "fix" Denuvo by turning off system-wide module identity. |
 | All file reads use `FileShare.Delete` | All file I/O opens with `FileShare.ReadWrite | FileShare.Delete` - Gnyida never blocks user file deletion, even during active scanning or hashing. Exceptions: intentional DLL lock files from response actions, and event/audit writers that use `FileShare.Read | FileShare.Delete` to enforce single-writer ownership. |
 | Monitors registered in groups | All background monitors must be registered via `MonitorGroup` with appropriate priority, start delay, and restart policy - no flat `AddHostedService` for monitors. |
 | Monitor source files match groups | Each monitor class lives in the group file it belongs to under `Monitors/` (CriticalMonitors.cs, CoreDetectionMonitors.cs, etc.). No monolith files - new monitors go into their group file. |
@@ -82,7 +82,7 @@ Approved DNS profile reconciliation may run automatically from a protected verif
 | Game reputation skip is not a trust grant (v2.2.0) | `ShouldSkipReputationForGamePath` refuses user-profile / Temp / Downloads / Desktop trees. Memory-inspect skip (`IsGameOrAntiCheatPath`) is separate and is not a reputation skip. |
 | Kiosk LGPO must not weaken the host (v2.2.0) | `GSecurity.inf` must not set password length 0, complexity off, all audit off, or force FIPS off. |
 | Behavioral signals only for kill authority | President's Law rules must detect what processes DO (API calls, file operations, network behavior), not what they ARE (name, path, hash). |
-| Online hash reputation (3.4.5) | Fixed bounded HTTPS SHA256 lookups in Service only; no file upload/reporting or runtime trust grant. Missing/failed evidence stays Unknown. |
+| Online hash reputation (3.4.5, 4.3.4) | Service only, SHA256 only, keyless fixed endpoints: Team Cymru Malware Hash Registry over the Windows DNS client (known-malware verdict, at-rest file containment only, AV detection >= 10%) and CIRCL hashlookup over bounded HTTPS (known-file context, never trust). No file upload/reporting, no runtime trust grant, no process kill from a hash. Missing/failed evidence stays Unknown. |
 
 ---
 
@@ -115,7 +115,9 @@ Approved DNS profile reconciliation may run automatically from a protected verif
 
 ---
 
-## Deception Constraints (v1.7.0)
+## Deception Constraints (v1.7.0) - RETIRED
+
+> `DeceptionEngine` was removed in 0.5.3 (Defender false positives and cloud submissions); `DecoyPipeMonitor` was retired in 3.7.4. No deception code exists. These rows are kept as history and apply only if deception is ever reintroduced. Passive tripwires (`HoneypotDllMonitor`, `CanaryFileMonitor`) are not deception and are covered by the rows above.
 
 | Constraint | Rationale |
 |-----------|-----------|
