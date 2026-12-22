@@ -17,6 +17,8 @@ internal static class GFocusVisibility
     [DllImport("user32.dll")] private static extern IntPtr GetAncestor(IntPtr window, uint flags);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr window, int attribute, out int value, int size);
 
+    private static readonly int[] Samples = { 50, 10, 90, 30, 70, 2, 98 };
+
     internal static bool Exposed(IntPtr window)
     {
         if (window == IntPtr.Zero || window == GetShellWindow() || !IsWindowVisible(window) || IsIconic(window)
@@ -24,10 +26,11 @@ internal static class GFocusVisibility
             || !GetWindowRect(window, out var r)) return false;
         int width = r.Right - r.Left, height = r.Bottom - r.Top;
         if (width <= 0 || height <= 0) return false;
-        for (int x = 1; x <= 9; x += 2)
-        for (int y = 1; y <= 9; y += 2)
+        // Also sample near the edges when another window covers the central grid.
+        foreach (int x in Samples)
+        foreach (int y in Samples)
         {
-            var point = new Point { X = r.Left + width * x / 10, Y = r.Top + height * y / 10 };
+            var point = new Point { X = r.Left + width * x / 100, Y = r.Top + height * y / 100 };
             if (MonitorFromPoint(point, 0) != IntPtr.Zero && GetAncestor(WindowFromPoint(point), 2) == window)
                 return true;
         }

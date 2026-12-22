@@ -1,4 +1,8 @@
 # Changelog
+## [4.2.9] - 2026-12-22
+### Fixed
+- GFocus follows Microsoft-signed WebView2 children of visible apps such as Ceprkac through to their network processes. Same-image helpers such as ChatGPT network processes can also inherit through multiple generations.
+- GFocus samples near window edges, retries failed logon lookups and recognizes Ceprkac browser navigation.
 ## [4.2.8] - 2026-12-22
 ### Changed
 - GFocus tracks exposed windows independently across monitors. After three seconds of visibility, each qualifying app can reach new destinations while visible and for up to 30 seconds after its last report. This includes unfocused windows.

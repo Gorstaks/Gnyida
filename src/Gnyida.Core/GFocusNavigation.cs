@@ -9,7 +9,7 @@ public sealed class GFocusNavigation
 {
     public static bool IsBrowser(string name) =>
         name.ToLowerInvariant() is "chrome" or "firefox" or "msedge" or "brave" or "opera"
-            or "vivaldi" or "librewolf" or "waterfox" or "chromium" or "gbrowser" or "msedgewebview2";
+            or "vivaldi" or "librewolf" or "waterfox" or "chromium" or "gbrowser" or "ceprkac" or "msedgewebview2";
 
     private IntPtr _window;
     private string? _previous;

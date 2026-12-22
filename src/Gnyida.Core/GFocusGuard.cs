@@ -110,12 +110,45 @@ internal sealed class GFocusGuard
             }
             finally { CloseHandle(process); }
         }
-        return _sids[(pid, born)] = sid;
+        if (sid != null) _sids[(pid, born)] = sid;
+        return sid;
     }
 
     internal static bool VerifiedHelper(string parent, string child, string? publisher, string? childPublisher) =>
         !string.IsNullOrWhiteSpace(publisher) && string.Equals(publisher, childPublisher, StringComparison.Ordinal)
         && string.Equals(Path.GetDirectoryName(parent), Path.GetDirectoryName(child), StringComparison.OrdinalIgnoreCase);
+
+    // Work in birth order so a network utility can inherit through a browser broker.
+    // Every edge must be live, strictly older on the parent side and in the same logon.
+    internal static Dictionary<int, ProcessAncestryCache.Identity> Owners(
+        IReadOnlyDictionary<int, (ProcessAncestryCache.Identity App, int Session, string Sid)> apps,
+        Func<ProcessAncestryCache.Identity, bool> active,
+        Func<string, string?> signer, Func<string, bool> microsoftSigned)
+    {
+        var owners = new Dictionary<int, ProcessAncestryCache.Identity>();
+        foreach (var entry in apps.Values.OrderBy(e => e.App.CreationTicks))
+        {
+            var app = entry.App;
+            if (!apps.TryGetValue(app.ParentPid, out var p) || p.App.CreationTicks >= app.CreationTicks
+                || p.Session != entry.Session || p.Sid != entry.Sid) continue;
+            var parent = p.App;
+            bool direct = active(parent);
+            if (!direct && !owners.ContainsKey(parent.Pid)) continue;
+            bool same = string.Equals(parent.ImagePath, app.ImagePath, StringComparison.OrdinalIgnoreCase);
+            if (!same)
+            {
+                if (!direct) continue;
+                if (string.Equals(Path.GetFileName(app.ImagePath), "msedgewebview2.exe", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!microsoftSigned(app.ImagePath)) continue;
+                }
+                else if (!VerifiedHelper(parent.ImagePath, app.ImagePath, signer(parent.ImagePath), signer(app.ImagePath)))
+                    continue;
+            }
+            owners[app.Pid] = direct ? parent : owners[parent.Pid];
+        }
+        return owners;
+    }
 
     private (ProcessAncestryCache.Identity App, int Session, string Sid)? Interactive(int pid)
     {
@@ -188,20 +221,11 @@ internal sealed class GFocusGuard
         bool OwnPlayback(ProcessAncestryCache.Identity a, TimeSpan at) =>
             _media.Learning(a.Pid, a.CreationTicks, a.ImagePath, at)
             && _window.Seen(a.Pid, a.CreationTicks, a.ImagePath);
-        var parents = new Dictionary<int, ProcessAncestryCache.Identity>();
-        foreach (var entry in apps.Values)
-        {
-            var app = entry.App;
-            if (!apps.TryGetValue(app.ParentPid, out var p) || p.App.CreationTicks >= app.CreationTicks
-                || p.Session != entry.Session || p.Sid != entry.Sid) continue;
-            var parent = p.App;
-            if (!_window.Eligible(parent.Pid, parent.CreationTicks, parent.ImagePath, now)
-                && !_window.Eligible(parent.Pid, parent.CreationTicks, parent.ImagePath, now - TimeSpan.FromSeconds(3))
-                && !OwnPlayback(parent, now) && !OwnPlayback(parent, now - TimeSpan.FromSeconds(3))) continue;
-            if (string.Equals(parent.ImagePath, app.ImagePath, StringComparison.OrdinalIgnoreCase)
-                || VerifiedHelper(parent.ImagePath, app.ImagePath, _signers.GetSignerName(parent.ImagePath),
-                    _signers.GetSignerName(app.ImagePath))) parents[app.Pid] = parent;
-        }
+        var parents = Owners(apps, parent =>
+            _window.Eligible(parent.Pid, parent.CreationTicks, parent.ImagePath, now)
+            || _window.Eligible(parent.Pid, parent.CreationTicks, parent.ImagePath, now - TimeSpan.FromSeconds(3))
+            || OwnPlayback(parent, now) || OwnPlayback(parent, now - TimeSpan.FromSeconds(3)),
+            _signers.GetSignerName, _signers.IsMicrosoftSigned);
         bool Learning(ProcessAncestryCache.Identity a, TimeSpan at) =>
             _window.Eligible(a.Pid, a.CreationTicks, a.ImagePath, at)
             || (parents.TryGetValue(a.Pid, out var p) && _window.Eligible(p.Pid, p.CreationTicks, p.ImagePath, at));
