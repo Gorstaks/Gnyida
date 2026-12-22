@@ -1,4 +1,7 @@
 # Changelog
+## [4.3.3] - 2026-12-22
+### Changed
+- Setup imports the script lockdown (Safer rules, AllSigned, Constrained Language Mode, Windows Script Host off, Office macros, script viewer) only when the Script Kiddie Shield task is selected. Earlier versions imported it on every install. On a PC where an earlier version already imported it, the lockdown stays until Gnyida is uninstalled.
 ## [4.3.2] - 2026-12-22
 ### Changed
 - New GFocus allowlists include the GitHub CLI at `C:\Program Files\GitHub CLI\gh.exe`, so `gh` can reach GitHub. Existing users can add that path on its own line in Firewall settings.
