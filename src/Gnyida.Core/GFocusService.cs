@@ -16,7 +16,7 @@ namespace Gnyida.Core;
 /// GFocus default-deny networking, always on. Inbound and outbound are blocked except loopback and the
 /// allowlist file (by default: gnyida, dhcp, dns); those are persistent WFP filters that stay in force at
 /// boot, while the service is stopped and after a crash. On top, dynamic permits are learned from the
-/// Agent's foreground reports and vanish with the service.
+/// Agent's visibility reports and vanish with the service.
 /// </summary>
 public sealed class GFocusService : BackgroundService
 {

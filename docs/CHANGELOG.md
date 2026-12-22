@@ -1,4 +1,9 @@
 # Changelog
+## [4.2.8] - 2026-12-22
+### Changed
+- GFocus tracks exposed windows independently across monitors. After three seconds of visibility, each qualifying app can reach new destinations while visible and for up to 30 seconds after its last report. This includes unfocused windows.
+### Fixed
+- If managed uninstall cleanup fails, the installer now retries removal of persistent GFocus network filters independently. The same recovery script can be run as administrator after an older uninstall left a PC offline.
 ## [4.2.7] - 2026-12-21
 ### Fixed
 - The inbound baseline disabled the Windows Firewall rules GFocus creates for the allowlist (`Gnyida-GFocus-*`, for example DHCP), and the GFocus cleanup then recreated them on every pass. Allowlist rules now stay enabled.

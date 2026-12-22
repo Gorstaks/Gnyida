@@ -23,7 +23,7 @@ internal sealed class GFocusAllowed
 
 /// <summary>
 /// The only GFocus exceptions. Everything not listed is blocked in and out (except loopback and
-/// what GFocus learns from the foreground window). One entry per line, '#' starts a comment:
+/// what GFocus learns from visible windows). One entry per line, '#' starts a comment:
 /// <c>gnyida</c>, <c>dhcp</c>, <c>dns</c>, or a full path to an .exe. The file lives in the protected
 /// %ProgramData%\Gnyida directory, so only administrators can change it. A file with an untrusted
 /// owner or ACL is ignored (fail closed). Reread only when its timestamp changes.

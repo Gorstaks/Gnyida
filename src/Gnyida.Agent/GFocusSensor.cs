@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
@@ -12,7 +13,7 @@ namespace Gnyida.Agent;
 
 /// <summary>
 /// GFocus sensor for this desktop session. No window or tray item. Reports three facts to the service:
-/// a window stayed visible in the foreground for three seconds (admit), a click followed by browser
+/// a window stayed exposed on screen for three seconds (admit), a click followed by browser
 /// navigation (link), and a click on a media control (media). The service re-reads every claimed
 /// process and owns all network filters, so a missing or stopped sensor only means nothing is admitted.
 /// </summary>
@@ -26,6 +27,9 @@ internal sealed class GFocusSensor : BackgroundService
     [DllImport("user32.dll")] private static extern IntPtr DispatchMessage(ref Msg msg);
     [DllImport("user32.dll", SetLastError = true)] private static extern bool PostThreadMessage(uint thread, uint msg, IntPtr w, IntPtr l);
     [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+
+    private delegate bool WindowCallback(IntPtr hwnd, IntPtr state);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(WindowCallback callback, IntPtr state);
 
     private const int MaxInFlight = 4;
     private static readonly TimeSpan Resend = TimeSpan.FromSeconds(10);
@@ -77,33 +81,46 @@ internal sealed class GFocusSensor : BackgroundService
         try
         {
             using var links = new GFocusBrowserLinks();
-            var dwell = new GFocusDwell();
             var clock = Stopwatch.StartNew();
-            (int Pid, long Born, string Image)? admitted = null;
-            var admittedAt = TimeSpan.Zero;
+            var samples = new Dictionary<IntPtr, GFocusDwell>();
+            var sent = new Dictionary<(int, long, string), TimeSpan>();
             while (!token.IsCancellationRequested)
             {
                 try
                 {
+                    var windows = new List<IntPtr>();
+                    if (!EnumWindows((hwnd, _) => { windows.Add(hwnd); return true; }, IntPtr.Zero))
+                        throw new InvalidOperationException("Window enumeration failed");
+                    var next = new Dictionary<IntPtr, GFocusDwell>();
+                    var active = new Dictionary<(int, long, string), TimeSpan>();
+                    foreach (var hwnd in windows)
+                    {
+                        if (!GFocusVisibility.Exposed(hwnd)) continue;
+                        GetWindowThreadProcessId(hwnd, out int owner);
+                        if (owner <= 0 || owner == ownPid) continue;
+                        var identity = _ancestry.ReadCurrentIdentity(owner);
+                        if (identity == null) continue;
+                        var now = clock.Elapsed;
+                        if (!samples.TryGetValue(hwnd, out var dwell)) dwell = new GFocusDwell();
+                        next[hwnd] = dwell;
+                        if (!dwell.Ready(hwnd, owner, identity.CreationTicks, identity.ImagePath, 0, true, now)) continue;
+                        var key = (owner, identity.CreationTicks, identity.ImagePath);
+                        if (active.ContainsKey(key)) continue;
+                        if (sent.TryGetValue(key, out var last) && now - last < Resend)
+                            active[key] = last;
+                        else if (Send(GFocusReportKind.Admit, owner, identity.CreationTicks, identity.ImagePath))
+                            active[key] = now;
+                    }
+                    samples = next;
+                    sent = active;
+
+                    // Clicks still require a stable foreground window.
                     long epoch = hook.Events.Epoch;
                     var window = GetForegroundWindow();
                     GetWindowThreadProcessId(window, out int pid);
                     var app = pid > 0 && pid != ownPid ? _ancestry.ReadCurrentIdentity(pid) : null;
                     bool exposed = app != null && GFocusVisibility.Exposed(window)
                         && GetForegroundWindow() == window && epoch == hook.Events.Epoch;
-                    var now = clock.Elapsed;
-                    if (exposed && dwell.Ready(window, pid, app!.CreationTicks, app.ImagePath, epoch, true, now))
-                    {
-                        var key = (pid, app.CreationTicks, app.ImagePath);
-                        if (admitted != key || now - admittedAt >= Resend)
-                        {
-                            Send(GFocusReportKind.Admit, pid, app.CreationTicks, app.ImagePath);
-                            admitted = key;
-                            admittedAt = now;
-                        }
-                    }
-                    else if (!exposed) dwell.Reset();
-
                     int link = links.Take();
                     if (exposed && link == pid) Send(GFocusReportKind.Link, pid, app!.CreationTicks, app.ImagePath);
                     int media = links.TakeMedia();
@@ -111,8 +128,8 @@ internal sealed class GFocusSensor : BackgroundService
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    dwell.Reset();
-                    _logger.LogDebug(ex, "[GFocus] Foreground sample failed");
+                    samples.Clear();
+                    _logger.LogDebug(ex, "[GFocus] Visibility sample failed");
                 }
                 await links.WaitAsync(token).ConfigureAwait(false);
             }
@@ -127,12 +144,12 @@ internal sealed class GFocusSensor : BackgroundService
     }
 
     // Fire and forget with a small cap, so a slow service never stalls the three-second dwell sampling.
-    private void Send(GFocusReportKind kind, int pid, long born, string image)
+    private bool Send(GFocusReportKind kind, int pid, long born, string image)
     {
         if (Interlocked.Increment(ref _inFlight) > MaxInFlight)
         {
             Interlocked.Decrement(ref _inFlight);
-            return;
+            return false;
         }
         var body = JsonSerializer.Serialize(new GFocusReportBody { Kind = kind, Pid = pid, Born = born, Image = image });
         _ = Task.Run(async () =>
@@ -144,5 +161,6 @@ internal sealed class GFocusSensor : BackgroundService
             }
             finally { Interlocked.Decrement(ref _inFlight); }
         });
+        return true;
     }
 }

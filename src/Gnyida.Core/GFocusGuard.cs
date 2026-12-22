@@ -176,10 +176,8 @@ internal sealed class GFocusGuard
             switch (report.Kind)
             {
                 case GFocusReportKind.Admit:
-                    _window.See(app.Pid, app.CreationTicks, app.ImagePath, now);
-                    break;
                 case GFocusReportKind.Link when known && GFocusNavigation.IsBrowser(app.Name):
-                    _window.See(app.Pid, app.CreationTicks, app.ImagePath, now, link: true);
+                    _window.See(app.Pid, app.CreationTicks, app.ImagePath, now);
                     break;
                 case GFocusReportKind.Media when known:
                     _media.Click(_window, app.Pid, app.CreationTicks, app.ImagePath, now);

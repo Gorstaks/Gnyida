@@ -4,7 +4,7 @@ GFocus is Gnyida's firewall. It is always on and has no tray item or opt-in. Eve
 
 - loopback traffic that never leaves the PC (the dashboard runs on localhost);
 - the allowlist;
-- what a program learns while you keep it in the foreground (see below).
+- what a program learns while you keep it visible (see below).
 
 ## Allowlist
 
@@ -22,19 +22,19 @@ The default file has `gnyida`, `dhcp` and `dns`. Removing `gnyida` blocks Gnyida
 
 The service writes the allowlist as persistent Windows Filtering Platform (WFP) filters in a private sublayer with the highest weight. They stay in force at boot, while the service is stopped and after a crash. The block filters clear the action right, so no lower sublayer can override them, including Windows Firewall IPsec "override block rules" and hard permits from other products. A product that installs its own sublayer at the same highest weight is not prevented. If the filters or the sublayer are deleted, the service reinstalls them within about 2 seconds.
 
-## Foreground learning
+## Visible window learning
 
 The Agent in each desktop session reports, without a window or tray item:
 
-- a window that stays visible and in the foreground for three seconds (25 sample points, no screenshots, no titles). A different window, a hidden or minimized window, a process identity change or a sampling gap over two seconds resets the wait;
+- a window that stays exposed on any monitor for three seconds (25 sample points, no screenshots, no titles). Each window has its own timer. A hidden, covered or minimized window, a process identity change or a sampling gap over two seconds resets the wait;
 - a primary mouse press followed within two seconds by a changed HTTP(S) address in the same foreground browser window. Only recognized toolbar address bars count; URLs are hashed and never saved;
 - a click on a large image or a recognized playback button (Windows UI Automation).
 
 Reports go over the signed service pipe. The service accepts them only from the installed `Gnyida.Agent.exe` and only about processes in that Agent's session. It re-reads each process (PID, creation time, image path) before acting. Session 0 processes are never admitted.
 
-An admitted program may connect anywhere for 30 seconds. Endpoints it reaches (IP, port, protocol, seen by a kernel network ETW session) stay allowed for that image and logon until the process exits. A browser navigation click reopens the 30 seconds; a media click opens 30 seconds on port 443 only. A direct child in the same folder with the same verified publisher shares the window. At most 2,048 learned endpoints are kept, all in memory, dropped when the process exits. These permits are dynamic: they vanish when the service stops, which leaves the allowlist in force.
+An admitted program may connect anywhere for 30 seconds after each report. The Agent renews admission about every ten seconds while the window stays exposed, even without keyboard focus. Endpoints it reaches (IP, port, protocol, seen by a kernel network ETW session) stay allowed for that image and logon until the process exits. A browser navigation click reopens the 30 seconds; a media click opens 30 seconds on port 443 only. A direct child in the same folder with the same verified publisher shares the window. At most 2,048 learned endpoints are kept, all in memory, dropped when the process exits. These permits are dynamic: they vanish when the service stops, which leaves the allowlist in force.
 
-Limits: a program that holds focus for three seconds qualifies even if you did not mean to allow it. Keyboard navigation, unsupported browsers and custom players may be missed. A tab switch or scripted address change can look like navigation. New CDN addresses after the window closes are blocked. Other instances of the same image in the same logon share learned endpoints. Injected code, an administrator or traffic over allowed DNS can defeat the isolation.
+Limits: any program that exposes a sampled point for three seconds qualifies even if you did not mean to allow it. Keyboard navigation, unsupported browsers and custom players may be missed. A tab switch or scripted address change can look like navigation. New CDN addresses after the window closes are blocked. Other instances of the same image in the same logon share learned endpoints. Injected code, an administrator or traffic over allowed DNS can defeat the isolation.
 
 ## Windows Firewall and other sources
 
@@ -51,7 +51,7 @@ Every 5 seconds Gnyida restores the Windows default start type of BFE, Windows D
 
 ## Uninstall
 
-Uninstall removes the GFocus filters and sublayer and resets Windows Firewall to the Windows default policy and rules. If the managed cleanup cannot run, the fallback resets Windows Firewall with `netsh advfirewall reset` but cannot remove the GFocus filters; setup says so. Reinstall and uninstall again to remove them.
+Uninstall removes the GFocus filters and sublayer and resets Windows Firewall to the Windows default policy and rules. If managed cleanup fails, the fallback also runs a hash-checked copy of installer/Recover-GFocus.ps1. After an older uninstall, run that script from a trusted source tree in elevated Windows PowerShell. It removes only the reserved GFocus filter keys and sublayer. It does not reset unrelated firewall rules or change DNS.
 
 ## What breaks unless allowed
 

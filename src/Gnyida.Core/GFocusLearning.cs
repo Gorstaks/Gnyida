@@ -15,13 +15,12 @@ internal sealed class FocusLearning
     internal readonly HashSet<(int Pid, long Born, string Image, IPAddress Ip, ushort Port, byte Protocol)> Pins = new();
     private readonly Dictionary<(int Pid, long Born, string Path), (TimeSpan Start, TimeSpan End)> _windows = new();
 
-    internal void See(int pid, long born, string path, TimeSpan now, bool link = false)
+    internal void See(int pid, long born, string path, TimeSpan now)
     {
         if (pid <= 0 || born <= 0 || string.IsNullOrWhiteSpace(path)) return;
         var key = (pid, born, path);
         if (_windows.TryGetValue(key, out var previous))
         {
-            if (!link) return;
             _windows[key] = (now < previous.End ? previous.Start : now, now + TimeSpan.FromSeconds(30));
         }
         else _windows[key] = (now, now + TimeSpan.FromSeconds(30));

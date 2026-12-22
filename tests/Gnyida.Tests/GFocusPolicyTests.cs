@@ -135,10 +135,9 @@ public class GFocusPolicyTests
         window.Remember(21, 100, "app", ip, 443, 6);
         window.Remember(21, 100, "app", ip, 443, 17);
         window.Remember(21, 100, "app", IPAddress.Any, 443, 6);
-        window.See(21, 100, "app", TimeSpan.FromMinutes(1));
         Assert.False(window.Eligible(21, 100, "app", TimeSpan.FromMinutes(1)));
         Assert.Equal(2, window.Pins.Count);
-        window.See(21, 100, "app", TimeSpan.FromSeconds(61), true);
+        window.See(21, 100, "app", TimeSpan.FromSeconds(61));
         Assert.True(window.Eligible(21, 100, "app", TimeSpan.FromSeconds(90)));
         Assert.False(window.Eligible(21, 100, "app", TimeSpan.FromSeconds(91)));
         window.Prune((_, born, _) => born == 101);
@@ -151,8 +150,8 @@ public class GFocusPolicyTests
         var window = new FocusLearning();
         window.See(21, 100, "app", TimeSpan.Zero);
         window.See(21, 100, "app", TimeSpan.FromSeconds(5));
-        Assert.False(window.Eligible(21, 100, "app", TimeSpan.FromSeconds(30)));
-        window.See(21, 100, "app", TimeSpan.FromSeconds(5), link: true);
+        Assert.True(window.Eligible(21, 100, "app", TimeSpan.FromSeconds(30)));
+        Assert.False(window.Eligible(21, 100, "app", TimeSpan.FromSeconds(35)));
         Assert.True(window.Eligible(21, 100, "app", TimeSpan.FromSeconds(34.99)));
         Assert.False(window.Eligible(21, 101, "app", TimeSpan.FromSeconds(6)));
         Assert.False(window.Eligible(21, 100, "other", TimeSpan.FromSeconds(6)));

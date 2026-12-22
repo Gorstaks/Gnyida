@@ -54,15 +54,28 @@ public class GFocusDwellTests
     }
 
     [Fact]
-    public void NewlyAdmittedAppGetsOneLearningPeriodEvenAfterMinimizeAndRestore()
+    public void VisibleReportsRenewLearningAndExpireAfterLastSample()
     {
         var learning = new FocusLearning();
         for (int ms = 0; ms <= 40000; ms += 500)
         {
             if (Ready(ms, exposed: ms < 15000 || ms >= 20000))
                 learning.See(123, 100, "app", TimeSpan.FromMilliseconds(ms));
-            Assert.Equal(ms >= 3000 && ms < 33000, learning.Eligible(123, 100, "app", TimeSpan.FromMilliseconds(ms)));
+            Assert.Equal(ms >= 3000, learning.Eligible(123, 100, "app", TimeSpan.FromMilliseconds(ms)));
         }
+        Assert.False(learning.Eligible(123, 100, "app", TimeSpan.FromSeconds(70)));
         Assert.False(learning.Seen(123, 101, "app"));
+    }
+
+    [Fact]
+    public void AdjacentWindowsQualifyIndependently()
+    {
+        var other = new GFocusDwell();
+        for (int ms = 0; ms <= 4500; ms += 750)
+        {
+            Assert.Equal(ms >= 3000, Ready(ms));
+            Assert.Equal(ms >= 4500, other.Ready(new IntPtr(43), 124, 101, "other", 0,
+                ms >= 1500, TimeSpan.FromMilliseconds(ms)));
+        }
     }
 }

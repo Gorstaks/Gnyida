@@ -2,7 +2,7 @@ using System;
 
 namespace Gnyida.Core;
 
-/// <summary>Require repeated exposed samples of one foreground window and no intervening focus event.</summary>
+/// <summary>Require repeated exposed samples of one window with a stable process identity.</summary>
 internal sealed class GFocusDwell
 {
     private (IntPtr Window, int Pid, long Born, string Image, long Epoch)? _identity;
