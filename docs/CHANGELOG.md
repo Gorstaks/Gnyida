@@ -9,6 +9,9 @@
 - Unload outcomes are recorded in the containment summary, execution receipt (`ModuleUnload`) and metadata (`UnloadOutcomes`).
 - Known limits: code in `DllMain` has already run when ImageLoad arrives (userland cannot see a load earlier). Cross-bitness targets get the execute-strip only. Reflective / manually mapped payloads are not image mappings and are handled by `MemoryAnomalyScanner`, not this path.
 - Tests: `ModuleUnloadRestoreTests`.
+### Changed - GFocus default allowlist adds Git and Chocolatey
+- New GFocus allowlists include, next to the GitHub CLI: Git for Windows' HTTPS helper (`C:\Program Files\Git\ucrt64\libexec\git-core\git-remote-https.exe`, and the `mingw64` path used by older Git releases), Git's SSH client (`C:\Program Files\Git\usr\bin\ssh.exe`) and Chocolatey (`C:\ProgramData\chocolatey\choco.exe`). `git.exe` itself does not connect, so listing it would not let `git push` / `git fetch` through. A listed program that is not installed is skipped until it exists.
+- Existing allowlist files are not changed. Add these paths on their own lines in Firewall settings.
 ## [4.3.3] - 2026-12-22
 ### Changed
 - Setup imports the script lockdown (Safer rules, AllSigned, Constrained Language Mode, Windows Script Host off, Office macros, script viewer) only when the Script Kiddie Shield task is selected. Earlier versions imported it on every install. On a PC where an earlier version already imported it, the lockdown stays until Gnyida is uninstalled.

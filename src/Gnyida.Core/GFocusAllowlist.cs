@@ -48,7 +48,14 @@ public sealed class GFocusAllowlist
         "dhcp\r\n" +
         "dns\r\nncsi\r\n" +
         "# GitHub CLI (machine-wide install)\r\n" +
-        "C:\\Program Files\\GitHub CLI\\gh.exe\r\n";
+        "C:\\Program Files\\GitHub CLI\\gh.exe\r\n" +
+        "# Git for Windows (machine-wide install). git.exe does not connect itself; these helpers do:\r\n" +
+        "# HTTPS remotes (ucrt64 in current releases, mingw64 in older ones) and SSH remotes.\r\n" +
+        "C:\\Program Files\\Git\\ucrt64\\libexec\\git-core\\git-remote-https.exe\r\n" +
+        "C:\\Program Files\\Git\\mingw64\\libexec\\git-core\\git-remote-https.exe\r\n" +
+        "C:\\Program Files\\Git\\usr\\bin\\ssh.exe\r\n" +
+        "# Chocolatey (default install; the installer limits the folder to Administrators)\r\n" +
+        "C:\\ProgramData\\chocolatey\\choco.exe\r\n";
 
     private readonly string _path;
     private DateTime _stamp = DateTime.MinValue;

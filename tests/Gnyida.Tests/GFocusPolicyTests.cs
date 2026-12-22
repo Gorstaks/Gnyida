@@ -173,7 +173,14 @@ public class GFocusPolicyTests
     {
         var allowed = GFocusAllowlist.Parse(GFocusAllowlist.Template.Split(new[] { "\r\n" }, StringSplitOptions.None));
         Assert.True(allowed.Gnyida && allowed.Dhcp && allowed.Dns && allowed.Ncsi && !allowed.Ipv6);
-        Assert.Equal(new[] { @"C:\Program Files\GitHub CLI\gh.exe" }, allowed.Images);
+        Assert.Equal(new[]
+        {
+            @"C:\Program Files\GitHub CLI\gh.exe",
+            @"C:\Program Files\Git\ucrt64\libexec\git-core\git-remote-https.exe",
+            @"C:\Program Files\Git\mingw64\libexec\git-core\git-remote-https.exe",
+            @"C:\Program Files\Git\usr\bin\ssh.exe",
+            @"C:\ProgramData\chocolatey\choco.exe",
+        }, allowed.Images);
     }
 
     [Fact]
