@@ -1,4 +1,7 @@
 # Changelog
+## [4.3.2] - 2026-12-22
+### Changed
+- New GFocus allowlists include the GitHub CLI at `C:\Program Files\GitHub CLI\gh.exe`, so `gh` can reach GitHub. Existing users can add that path on its own line in Firewall settings.
 ## [4.3.1] - 2026-12-22
 ### Changed
 - GFocus grants outbound access on the first exposed foreground sample. Other visible apps still qualify after three seconds.

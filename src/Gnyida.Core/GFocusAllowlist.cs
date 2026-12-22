@@ -46,7 +46,9 @@ public sealed class GFocusAllowlist
         "# Changes apply a few seconds after saving.\r\n" +
         "gnyida\r\n" +
         "dhcp\r\n" +
-        "dns\r\nncsi\r\n";
+        "dns\r\nncsi\r\n" +
+        "# GitHub CLI (machine-wide install)\r\n" +
+        "C:\\Program Files\\GitHub CLI\\gh.exe\r\n";
 
     private readonly string _path;
     private DateTime _stamp = DateTime.MinValue;
