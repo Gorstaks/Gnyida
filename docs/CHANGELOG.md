@@ -1,4 +1,8 @@
 # Changelog
+## [4.3.5] - 2026-12-23
+### Fixed
+- Gnyida now checks later executable regions in a private allocation when the first region does not overlap a PE code section. The scanner reads each header once per scan and reports each matching allocation once. These observations remain log-only.
+
 ## [4.3.4] - 2026-12-23
 ### Fixed - in-memory DLL unload restored
 - In-memory module unload was the original primary DLL response (0.2.0 `CreateRemoteThread`+`FreeLibrary`, 0.9.6 `QueueUserAPC`+`FreeLibrary`, 2.3.3 execute-strip fallback) and is required by `docs/constraints.md` ("Module identity unload is permanent", "Do not disable DLL unload capability"). The unload code was removed in an unrecorded release before 3.9.3; since then `DllUnloadEngine` only killed the host process tree and quarantined the file, and foreign-path modules were only logged. This restores it.

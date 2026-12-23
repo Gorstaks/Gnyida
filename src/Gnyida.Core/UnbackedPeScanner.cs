@@ -30,10 +30,11 @@ namespace Gnyida.Core
             CancellationToken ct, ulong startAddress = 0)
         {
             var results = new List<Payload>();
-            var inspected = new HashSet<ulong>();
+            // Cache per scan only. A null entry means unreadable or already reported.
+            var headers = new Dictionary<ulong, byte[]?>();
             var budget = Stopwatch.StartNew();
             ulong address = startAddress;
-            for (int pages = 0; pages < 10000 && inspected.Count < 128 &&
+            for (int pages = 0; pages < 10000 &&
                 results.Count < 8 && budget.ElapsedMilliseconds < 250; pages++)
             {
                 ct.ThrowIfCancellationRequested();
@@ -49,9 +50,10 @@ namespace Gnyida.Core
                 if (IsCandidate(region))
                 {
                     ulong allocation = unchecked((ulong)region.AllocationBase.ToInt64());
-                    if (allocation <= start && inspected.Add(allocation))
+                    if (allocation <= start && !headers.ContainsKey(allocation) && headers.Count < 128)
                     {
                         // The PE header is commonly READONLY while its code section is RX.
+                        headers[allocation] = null;
                         var head = query(allocation);
                         if (head.HasValue && head.Value.AllocationBase == region.AllocationBase &&
                             head.Value.BaseAddress == region.AllocationBase &&
@@ -60,12 +62,16 @@ namespace Gnyida.Core
                             (head.Value.Protect & 0xff) != 0x01 && head.Value.Protect != 0)
                         {
                             ct.ThrowIfCancellationRequested();
-                            var bytes = readHeader(allocation);
-                            if (bytes != null && HasExecutableSection(bytes, start - allocation, (ulong)size))
-                            {
-                                results.Add(new Payload(allocation, start, region.Protect));
-                            }
+                            headers[allocation] = readHeader(allocation);
                         }
+                    }
+
+                    // A previous executable region may not overlap the PE code section.
+                    if (allocation <= start && headers.TryGetValue(allocation, out var bytes) &&
+                        bytes != null && HasExecutableSection(bytes, start - allocation, (ulong)size))
+                    {
+                        results.Add(new Payload(allocation, start, region.Protect));
+                        headers[allocation] = null;
                     }
                 }
                 address = next;

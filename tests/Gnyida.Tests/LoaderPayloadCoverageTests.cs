@@ -107,6 +107,20 @@ namespace Gnyida.Tests
         }
 
         [Fact]
+        public void LaterExecutableRegionIsCheckedOncePerAllocation()
+        {
+            var header = Header();
+            Array.Copy(BitConverter.GetBytes(0x2000), 0, header, 392 + 8, 4);
+            int reads = 0;
+            var hits = UnbackedPeScanner.Scan(address =>
+                address < 16384 ? Region((long)address, 4096, 0x20) :
+                    (NativeProcessMemory.MEMORY_BASIC_INFORMATION?)null,
+                _ => { reads++; return header; }, CancellationToken.None, 4096);
+            Assert.Equal(8192ul, Assert.Single(hits).ExecutablePage);
+            Assert.Equal(1, reads);
+        }
+
+        [Fact]
         public void HeaderInspectionAndReportedPayloadsHaveHardCaps()
         {
             int reads = 0;
