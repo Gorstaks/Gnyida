@@ -52,6 +52,7 @@ internal sealed class GFocusGuard
     private readonly GFocusTraffic _traffic;
     private readonly GFocusMedia _media;
     private readonly GFocusFilters _filters;
+    private readonly GFocusStoreDownloads _store = new(Dns.GetHostAddressesAsync);
     private readonly Dictionary<(int Pid, long Born), string?> _sids = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private (string Image, string Sid, IPAddress Ip, ushort Port, byte Protocol)[] _pinned =
@@ -141,9 +142,9 @@ internal sealed class GFocusGuard
     }
 
     /// <summary>Never throws. On any failure learned permits are dropped; the persistent allowlist remains.</summary>
-    internal string[] Refresh(IReadOnlyList<GFocusReport> reports)
+    internal string[] Refresh(IReadOnlyList<GFocusReport> reports, bool storeEnabled)
     {
-        try { return RefreshCore(reports); }
+        try { return RefreshCore(reports, storeEnabled); }
         catch (Exception ex)
         {
             try { _filters.Replace(Array.Empty<FocusRule>()); }
@@ -157,7 +158,7 @@ internal sealed class GFocusGuard
         }
     }
 
-    private string[] RefreshCore(IReadOnlyList<GFocusReport> reports)
+    private string[] RefreshCore(IReadOnlyList<GFocusReport> reports, bool storeEnabled)
     {
         if (!_traffic.Active) throw new InvalidOperationException("Network tracing unavailable");
         var apps = new Dictionary<int, (ProcessAncestryCache.Identity App, int Session, string Sid)>();
@@ -226,10 +227,14 @@ internal sealed class GFocusGuard
         var pinned = _window.Pins
             .Select(k => apps.TryGetValue(k.Pid, out var e) ? (k.Image, e.Sid, k.Ip, k.Port, k.Protocol) : default)
             .Where(k => k.Image != null && !allowed.Contains((k.Image, k.Sid))).Distinct().ToArray();
-        if (_previous == null || !_previous.SetEquals(allowed)
+        // Only a directly exposed Store window qualifies, never an inherited learning grant.
+        var storeUsers = apps.Values.Where(e => OwnLearning(e.App, decisionTime) &&
+            GFocusStoreDownloads.IsStore(e.App.Pid, e.App.ImagePath)).Select(e => e.Sid);
+        bool storeChanged = _store.Update(storeEnabled, storeUsers, decisionTime);
+        if (storeChanged || _previous == null || !_previous.SetEquals(allowed)
             || !_pinned.SequenceEqual(pinned) || !_playback.SetEquals(playback))
         {
-            var rules = new List<FocusRule>();
+            var rules = new List<FocusRule>(_store.Rules);
             foreach (var (image, sid) in playback) rules.AddRange(GFocusMedia.Playback(image, sid));
             foreach (var (image, sid) in allowed)
             foreach (var v6 in new[] { false, true })

@@ -29,6 +29,7 @@ public sealed class GFocusService : BackgroundService
     private readonly ConcurrentQueue<GFocusReport> _reports = new();
     private readonly SemaphoreSlim _wake = new(0, 1);
     private string? _installed;
+    private bool _storeEnabled;
     private int _installedCount;
     private string[] _status = Array.Empty<string>();
 
@@ -85,6 +86,7 @@ public sealed class GFocusService : BackgroundService
     private void SyncPersistent()
     {
         var allowed = _allowlist.Current();
+        _storeEnabled = allowed.Store;
         // A missing program has no WFP app ID; it is skipped until it exists.
         var images = allowed.Images.Where(File.Exists).ToArray();
         var dns = allowed.Dns ? CurrentDns() : Array.Empty<IPAddress>();
@@ -154,7 +156,7 @@ public sealed class GFocusService : BackgroundService
                 }
                 var batch = new List<GFocusReport>();
                 while (batch.Count < MaxQueuedReports && _reports.TryDequeue(out var report)) batch.Add(report);
-                var status = guard.Refresh(batch);
+                var status = guard.Refresh(batch, _storeEnabled);
                 Volatile.Write(ref _status, status);
                 bool failed = status.Length == 1 && status[0].StartsWith("Only ", StringComparison.Ordinal);
                 if (failed && !degraded) _logger.LogWarning("[GFocus] {Status}", status[0]);

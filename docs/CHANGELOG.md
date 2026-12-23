@@ -1,4 +1,8 @@
 # Changelog
+## [4.3.7] - 2026-12-23
+### Microsoft Store downloads
+- With `store` enabled, a verified Store window temporarily allows catalog HTTPS requests under its logon and Delivery Optimization service traffic on TCP 80/443. Keep the Store visible during downloads. Other Delivery Optimization jobs can use the same window. No blanket Session 0 or svchost.exe access is granted.
+
 ## [4.3.6] - 2026-12-23
 ### Microsoft Store compatibility
 - Added the GFocus `store` entry for outbound TCP 443 from the Store and purchase packages and their installation and licensing services. New allowlists include it. On upgrade, add `store` on a separate line in Dashboard > Firewall and save. Keep `dns` and `ncsi` enabled.

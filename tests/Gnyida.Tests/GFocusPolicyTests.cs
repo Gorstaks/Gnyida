@@ -34,6 +34,10 @@ public class GFocusPolicyTests
             rules.Add(new FocusRule { V6 = ipv6, Image = path, Sid = sid });
             rules.Add(new FocusRule { V6 = ipv6, Image = path, Sid = sid, Protocol = 6, Remote = 443, Peer = addresses[ipv6 ? 1 : 0] });
         }
+        var store = new GFocusStoreDownloads(_ => System.Threading.Tasks.Task.FromResult(addresses));
+        store.Update(true, new[] { sid }, TimeSpan.Zero);
+        store.Update(true, new[] { sid }, TimeSpan.FromSeconds(1));
+        rules.AddRange(store.Rules);
         using var filters = new GFocusFilters(privateSublayer: true);
         filters.ValidateUncommitted(rules);
     }
@@ -181,6 +185,74 @@ public class GFocusPolicyTests
             @"C:\Program Files\Git\usr\bin\ssh.exe",
             @"C:\ProgramData\chocolatey\choco.exe",
         }, allowed.Images);
+    }
+
+    [Fact]
+    public void StoreDownloadsExpireAndNeverAllowBareServiceHost()
+    {
+        const string user = "S-1-5-5-123-456";
+        int calls = 0;
+        var store = new GFocusStoreDownloads(name =>
+        {
+            Assert.Equal("displaycatalog.mp.microsoft.com", name);
+            calls++;
+            return System.Threading.Tasks.Task.FromResult(new[]
+            {
+                IPAddress.Loopback, IPAddress.IPv6Loopback, IPAddress.Parse("192.168.1.1"),
+                IPAddress.Parse("169.254.10.11"), IPAddress.Parse("fc00::1"), IPAddress.Parse("::ffff:10.0.0.1"),
+                IPAddress.Parse("150.171.109.101"), IPAddress.Parse("2603:1061:14:69::1")
+            });
+        });
+        store.Update(false, new[] { user }, TimeSpan.Zero);
+        store.Update(true, new[] { "S-1-5-18" }, TimeSpan.Zero);
+        Assert.Empty(store.Rules);
+        Assert.Equal(0, calls);
+        store.Update(true, new[] { user }, TimeSpan.Zero);
+        store.Update(true, new[] { user, user }, TimeSpan.FromSeconds(1));
+        Assert.Equal(6, store.Rules.Count);
+        Assert.Equal(2, store.Rules.Count(r => r.Sid == user));
+        foreach (var r in store.Rules)
+        {
+            Assert.False(r.Inbound);
+            Assert.Equal(6, r.Protocol);
+            Assert.Equal(System.IO.Path.Combine(Environment.SystemDirectory, "svchost.exe"), r.Image);
+            if (r.Sid == user)
+            {
+                Assert.Equal(443, r.Remote);
+                Assert.Equal(IPAddress.Parse(r.V6 ? "2603:1061:14:69::1" : "150.171.109.101"), r.Peer);
+            }
+            else
+            {
+                Assert.Equal(GFocusStoreDownloads.DeliverySid, r.Sid);
+                Assert.True(r.Remote == 80 || r.Remote == 443);
+            }
+        }
+        Assert.True(store.Update(true, Array.Empty<string>(), TimeSpan.FromSeconds(2)));
+        Assert.Empty(store.Rules);
+        store.Update(true, new[] { user }, TimeSpan.FromSeconds(3));
+        Assert.True(store.Update(false, new[] { user }, TimeSpan.FromSeconds(4)));
+        Assert.Empty(store.Rules);
+    }
+
+    [Fact]
+    public void StalledStoreDnsCannotKeepCatalogOpen()
+    {
+        var pending = new System.Threading.Tasks.TaskCompletionSource<IPAddress[]>();
+        int calls = 0;
+        var store = new GFocusStoreDownloads(_ => ++calls == 1
+            ? System.Threading.Tasks.Task.FromResult(new[] { IPAddress.Parse("150.171.109.101") }) : pending.Task);
+        var users = new[] { "S-1-5-5-123-456" };
+        store.Update(true, users, TimeSpan.Zero);
+        store.Update(true, users, TimeSpan.FromSeconds(1));
+        Assert.Contains(store.Rules, r => r.Peer != null);
+        store.Update(true, users, TimeSpan.FromSeconds(31));
+        store.Update(true, users, TimeSpan.FromSeconds(62));
+        Assert.DoesNotContain(store.Rules, r => r.Peer != null);
+        store.Update(false, users, TimeSpan.FromSeconds(63));
+        pending.SetResult(new[] { IPAddress.Parse("150.171.109.102") });
+        store.Update(false, users, TimeSpan.FromSeconds(64));
+        Assert.Empty(store.Rules);
+        Assert.Equal(2, calls);
     }
 
     [Fact]
