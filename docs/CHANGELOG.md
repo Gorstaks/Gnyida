@@ -1,4 +1,9 @@
 # Changelog
+## [4.3.6] - 2026-12-23
+### Microsoft Store compatibility
+- Added the GFocus `store` entry for outbound TCP 443 from the Store and purchase packages and their installation and licensing services. New allowlists include it. On upgrade, add `store` on a separate line in Dashboard > Firewall and save. Keep `dns` and `ncsi` enabled.
+- Windows Update and Delivery Optimization remain outside this exception.
+
 ## [4.3.5] - 2026-12-23
 ### Fixed
 - Gnyida now checks later executable regions in a private allocation when the first region does not overlap a PE code section. The scanner reads each header once per scan and reports each matching allocation once. These observations remain log-only.

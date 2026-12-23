@@ -184,6 +184,56 @@ public class GFocusPolicyTests
     }
 
     [Fact]
+    public void StoreRequiresExplicitIdentityAndOutboundTlsPort()
+    {
+        Assert.True(GFocusAllowlist.Parse(GFocusAllowlist.Template.Split('\n')).Store);
+        Assert.False(GFocusAllowed.None.Store);
+        Assert.False(GFocusAllowlist.Parse(new[] { "ncsi", "# store", "store.exe" }).Store);
+        var allowed = GFocusAllowlist.Parse(new[] { "STORE", "store" });
+        var rules = GFocusPolicy.Persistent(allowed, Array.Empty<string>(), Array.Empty<IPAddress>());
+        Assert.Equal(4, rules.Count(r => r.Block));
+        var permits = rules.Where(r => !r.Block && !r.Loopback).ToArray();
+        Assert.Equal(10, permits.Length);
+        Assert.Equal(10, permits.Select(r => (r.PackageSid, r.Sid, r.V6)).Distinct().Count());
+        Assert.Equal(4, permits.Count(r => r.PackageSid != null));
+        foreach (var r in permits)
+        {
+            Assert.False(r.Inbound);
+            Assert.Equal(6, r.Protocol);
+            Assert.Equal(443, r.Remote);
+            if (r.PackageSid == null)
+            {
+                Assert.Equal(System.IO.Path.Combine(Environment.SystemDirectory, "svchost.exe"), r.Image);
+                Assert.StartsWith("S-1-5-80-", r.Sid);
+            }
+            else
+            {
+                Assert.Null(r.Sid);
+                Assert.Null(r.Image);
+                Assert.StartsWith("S-1-15-2-", r.PackageSid);
+            }
+            GFocusFilters.WithFilter(r, IntPtr.Zero, Guid.Empty, f =>
+            {
+                Assert.Equal(r.PackageSid == null ? 4u : 3u, f.Count);
+                var conditions = Enumerable.Range(0, (int)f.Count).Select(i =>
+                    Marshal.PtrToStructure<GFocusFilters.Condition>(f.Conditions + i * Marshal.SizeOf<GFocusFilters.Condition>())).ToArray();
+                if (r.PackageSid != null)
+                {
+                    var package = Assert.Single(conditions, c => c.Value.Type == 13);
+                    Assert.Equal(new Guid("71bc78fa-f17c-4997-a602-6abb261f351c"), package.Field);
+                    Assert.Equal(r.PackageSid, new SecurityIdentifier(package.Value.Data).Value);
+                }
+                else
+                {
+                    Assert.Contains(conditions, c => c.Value.Type == 12);
+                    Assert.Contains(conditions, c => c.Value.Type == 14);
+                }
+                return 0;
+            });
+        }
+    }
+
+    [Fact]
     public void ConnectivityChecksRequireServiceIdentityAndOutboundHttp()
     {
         var allowed = GFocusAllowlist.Parse(new[] { "NCSI", "ncsi" });

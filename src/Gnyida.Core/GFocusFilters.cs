@@ -272,6 +272,14 @@ internal sealed class GFocusFilters : IDisposable
                 Check(FwpmGetAppIdFromFileName0(rule.Image, out app));
                 Equal("d78e1e87-8644-4ea5-9437-d809ecefc971", 12, app);
             }
+            if (rule.PackageSid != null)
+            {
+                // FWPM_CONDITION_ALE_PACKAGE_ID takes an FWP_SID, not a user security descriptor.
+                var package = new System.Security.Principal.SecurityIdentifier(rule.PackageSid);
+                var bytes = new byte[package.BinaryLength];
+                package.GetBinaryForm(bytes, 0);
+                Equal("71bc78fa-f17c-4997-a602-6abb261f351c", 13, Copy(bytes));
+            }
             if (rule.Sid != null)
             {
                 var sd = new RawSecurityDescriptor("O:SYG:SYD:(A;;0x1;;;" + rule.Sid + ")");

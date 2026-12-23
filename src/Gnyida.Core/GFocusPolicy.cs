@@ -12,7 +12,7 @@ internal sealed class FocusRule
     internal byte Protocol;
     internal ushort Local, Remote;
     internal IPAddress? Peer;
-    internal string? Image, Sid;
+    internal string? Image, Sid, PackageSid;
 }
 
 internal static class GFocusPolicy
@@ -53,6 +53,27 @@ internal static class GFocusPolicy
             })
             foreach (bool v6 in new[] { false, true })
                 rules.Add(new FocusRule { Image = host, Sid = sid, V6 = v6, Protocol = 6, Remote = 80 });
+        }
+        if (allowed.Store)
+        {
+            // Fixed package families survive version changes. Never trust a basename or WindowsApps wildcard.
+            var host = System.IO.Path.Combine(Environment.SystemDirectory, "svchost.exe");
+            foreach (bool v6 in new[] { false, true })
+            {
+                foreach (var package in new[]
+                {
+                    "S-1-15-2-1609473798-1231923017-684268153-4268514328-882773646-2760585773-1760938157", // Microsoft.WindowsStore
+                    "S-1-15-2-2246242352-370130666-2593524754-1827188282-2313440240-2317694540-2761805292" // Microsoft.StorePurchaseApp
+                })
+                    rules.Add(new FocusRule { PackageSid = package, V6 = v6, Protocol = 6, Remote = 443 });
+                foreach (var sid in new[]
+                {
+                    "S-1-5-80-2284069148-621670086-2606570695-3321162879-2563206788", // InstallService
+                    "S-1-5-80-65843127-2189646064-2697706863-2125155322-3141006483", // ClipSVC
+                    "S-1-5-80-2168654060-3115992504-1782388893-2584760693-2634250426" // LicenseManager
+                })
+                    rules.Add(new FocusRule { Image = host, Sid = sid, V6 = v6, Protocol = 6, Remote = 443 });
+            }
         }
         if (allowed.Ipv6)
             foreach (bool inbound in new[] { false, true })
