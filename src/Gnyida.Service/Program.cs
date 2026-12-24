@@ -653,6 +653,7 @@ namespace Gnyida.Service
                     services.AddSingleton<DriverLoadMonitor>();
                     services.AddSingleton<MinifilterMonitor>();
                     services.AddSingleton<FeodoC2Monitor>();
+                    services.AddSingleton<ConnectionReputationMonitor>();
                     services.AddSingleton<ExploitProtectionHardener>();
 
                     //  Group 2: Core Detection 
@@ -894,6 +895,7 @@ namespace Gnyida.Service
                             ("DriverLoadMonitor",               s => s.GetRequiredService<DriverLoadMonitor>()),
                             ("MinifilterMonitor",               s => s.GetRequiredService<MinifilterMonitor>()),
                             ("FeodoC2Monitor",                  s => s.GetRequiredService<FeodoC2Monitor>()),
+                            ("ConnectionReputationMonitor",     s => s.GetRequiredService<ConnectionReputationMonitor>()),
                             ("ExploitProtectionHardener",       s => s.GetRequiredService<ExploitProtectionHardener>()),
                             ("GpuProcessMonitor",               s => s.GetRequiredService<GpuProcessMonitor>()),
                             ("WmiProviderIntegrityMonitor",     s => s.GetRequiredService<WmiProviderIntegrityMonitor>()),

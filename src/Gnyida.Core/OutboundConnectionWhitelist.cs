@@ -112,35 +112,48 @@ namespace Gnyida.Core
                 // Native TCP table instead of "netstat -n -p TCP": the state word is localized in netstat output,
                 // so "ESTABLISHED" was never found on a non-English Windows. Collect first, emit after: the visitor
                 // cannot await.
-                var candidates = new List<(string Endpoint, string RemoteIp)>();
+                var candidates = new List<(string Endpoint, string RemoteIp, int Pid)>();
                 NativeConnectionTable.Enumerate(includeUdp: false, row =>
                 {
                     if (!row.IsEstablished || row.IsIpv6) return true; // the allow-list is IPv4 subnets
                     if (!IPAddress.TryParse(row.RemoteAddress, out var remoteIp)) return true;
                     if (IsAllowed(remoteIp)) return true;
                     if (_alertedIps.ContainsKey(row.RemoteAddress)) return true;
-                    candidates.Add((row.RemoteAddress + ":" + row.RemotePort, row.RemoteAddress));
+                    candidates.Add((row.RemoteAddress + ":" + row.RemotePort, row.RemoteAddress, row.Pid));
                     return candidates.Count < 256; // bounded per scan
                 });
-                foreach (var (remoteEndpoint, remoteIpStr) in candidates)
+                foreach (var (remoteEndpoint, remoteIpStr, pid) in candidates)
                 {
                     if (ct.IsCancellationRequested) return;
                     if (_alertedIps.ContainsKey(remoteIpStr)) continue;
+                    // Attribute the connection to its owner. Gnyida's own executables (hash reputation,
+                    // feed downloads) are not implants and never produce this observation.
+                    string name = "unknown";
+                    string? image = null;
+                    try
+                    {
+                        using var p = Process.GetProcessById(pid);
+                        name = p.ProcessName;
+                        image = p.MainModule?.FileName;
+                    }
+                    catch (Exception ex) { _logger.LogDebug(ex, "[OutboundConnectionWhitelist] owner lookup failed for PID {Pid}", pid); }
+                    if (ConnectionReputationMonitor.IsGnyidaImage(image)) continue;
                     _alertedIps[remoteIpStr] = DateTime.UtcNow;
                     await _detectionEngine.EmitAsync(new DetectionEvent
                     {
                         RuleName = "Outbound Whitelist: Connection to Non-Whitelisted IP",
-                        Evidence = $"Established TCP connection to {remoteEndpoint} - IP not in allowed subnets",
+                        Evidence = $"Process '{name}' (PID {pid}) has an established TCP connection to {remoteEndpoint} - IP not in allowed subnets",
                         Reasoning = "An outbound connection was established to an IP address not in the configured " +
                                     "whitelist of allowed subnets. This may indicate implant C2 communication, " +
                                     "data exfiltration, or unauthorized network activity.",
                         Confidence = 0.65, Tier = DetectionTier.Tier2Indicator,
                         AuthorizedResponse = ResponseAction.LogOnly,
-                        ProcessName = "SYSTEM", ProcessId = 0,
+                        ProcessName = name, ProcessId = pid,
                         Metadata = new Dictionary<string, string>
                         {
                             ["RemoteIP"] = remoteIpStr,
-                            ["TargetIP"] = remoteIpStr
+                            ["TargetIP"] = remoteIpStr,
+                            ["ImagePath"] = image ?? ""
                         }
                     });
                 }
