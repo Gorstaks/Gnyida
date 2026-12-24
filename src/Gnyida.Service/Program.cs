@@ -575,6 +575,7 @@ namespace Gnyida.Service
 
                     // Startup & Health (always start immediately, outside groups)
                     services.AddHostedService<SanityCheckupService>();
+                    services.AddHostedService<CredentialStoreGuard>();
 services.AddHostedService<StartupSelfTest>();
                     services.AddHostedService<GnyidaHealthCheck>();
                     // One-shot upgrade cleanup: force-delete pre-1.8.8 *.gnyida_verdict pollution
