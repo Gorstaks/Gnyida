@@ -116,43 +116,9 @@ namespace Gnyida.Core
                 if (string.IsNullOrWhiteSpace(line)) continue;
                 try
                 {
-                    using var doc = JsonDocument.Parse(line);
-                    var root = doc.RootElement;
-                    if (!root.TryGetProperty("type", out var t) || t.GetString() != "sanity_finding") continue;
-
-                    var rule = root.TryGetProperty("ruleName", out var rn) ? rn.GetString() ?? "SanityCheckup" : "SanityCheckup";
-                    var signalText = root.TryGetProperty("signalType", out var st) ? st.GetString() : null;
-                    var familyText = root.TryGetProperty("family", out var fm) && fm.ValueKind == JsonValueKind.String ? fm.GetString() : null;
-                    var tierText = root.TryGetProperty("tier", out var ti) ? ti.GetString() : null;
-                    var confidence = root.TryGetProperty("confidence", out var cf) && cf.TryGetDouble(out var cfd) ? cfd : 0.5;
-                    var procName = root.TryGetProperty("processName", out var pn) ? pn.GetString() ?? "" : "";
-                    var pid = root.TryGetProperty("processId", out var pi) && pi.TryGetInt32(out var pii) ? pii : 0;
-                    var evidence = root.TryGetProperty("evidence", out var ev) ? ev.GetString() ?? "" : "";
-
-                    if (!Enum.TryParse<SignalType>(signalText, out var signal)) signal = SignalType.Generic;
-                    if (!Enum.TryParse<DetectionTier>(tierText, out var tier)) tier = DetectionTier.Tier2Indicator;
-                    var family = TerminalFamilies.FromCanonicalString(familyText);
-                    if (family == null) tier = DetectionTier.Tier2Indicator; // no typed family -> never kill-grade alone
-
-                    _ = _detectionEngine.EmitAsync(new DetectionEvent
-                    {
-                        RuleName = rule,
-                        SignalType = signal,
-                        Family = family,
-                        Tier = tier,
-                        Confidence = confidence,
-                        AuthorizedResponse = ResponseAction.LogOnly,
-                        ProcessName = procName,
-                        ProcessId = pid,
-                        Evidence = evidence,
-                        Reasoning = "Periodic invisible host checkup (built-in Windows tools) reported this finding. " +
-                                    "Fed into correlation; chain confirmation decides any composite response.",
-                        Metadata = new System.Collections.Generic.Dictionary<string, string>
-                        {
-                            ["Source"] = "SanityCheckup.ps1",
-                            ["IngestedBy"] = "SanityCheckupService",
-                        }
-                    });
+                    var ev = TryMapFinding(line);
+                    if (ev == null) continue;
+                    _ = _detectionEngine.EmitAsync(ev);
                     emitted++;
                 }
                 catch (Exception ex)
@@ -164,6 +130,63 @@ namespace Gnyida.Core
             try { File.Delete(feed); } catch { }
             if (emitted > 0)
                 _logger.LogInformation("[SanityCheckup] ingested {Count} finding(s) into correlation", emitted);
+        }
+
+        /// <summary>
+        /// Pure, I/O-free mapping from one sanity-findings.jsonl line to a DetectionEvent.
+        /// Side-effect-free and unit-testable (InternalsVisibleTo). Hard rules:
+        ///  - anything malformed or not type=sanity_finding returns null (skipped);
+        ///  - AuthorizedResponse is ALWAYS LogOnly - the script can never authorize action;
+        ///  - a finding with no typed TerminalFamily is demoted to Tier2Indicator, so it can
+        ///    never be solo kill-grade; chain confirmation in ResponsePolicy decides kills.
+        /// </summary>
+        internal static DetectionEvent? TryMapFinding(string? jsonLine)
+        {
+            if (string.IsNullOrWhiteSpace(jsonLine)) return null;
+            try
+            {
+                using var doc = JsonDocument.Parse(jsonLine);
+                var root = doc.RootElement;
+                if (!root.TryGetProperty("type", out var t) || t.GetString() != "sanity_finding") return null;
+
+                var rule = root.TryGetProperty("ruleName", out var rn) ? rn.GetString() ?? "SanityCheckup" : "SanityCheckup";
+                var signalText = root.TryGetProperty("signalType", out var st) ? st.GetString() : null;
+                var familyText = root.TryGetProperty("family", out var fm) && fm.ValueKind == JsonValueKind.String ? fm.GetString() : null;
+                var tierText = root.TryGetProperty("tier", out var ti) ? ti.GetString() : null;
+                var confidence = root.TryGetProperty("confidence", out var cf) && cf.TryGetDouble(out var cfd) ? cfd : 0.5;
+                var procName = root.TryGetProperty("processName", out var pn) ? pn.GetString() ?? "" : "";
+                var pid = root.TryGetProperty("processId", out var pi) && pi.TryGetInt32(out var pii) ? pii : 0;
+                var evidence = root.TryGetProperty("evidence", out var ev) ? ev.GetString() ?? "" : "";
+
+                if (!Enum.TryParse<SignalType>(signalText, out var signal)) signal = SignalType.Generic;
+                if (!Enum.TryParse<DetectionTier>(tierText, out var tier)) tier = DetectionTier.Tier2Indicator;
+                var family = TerminalFamilies.FromCanonicalString(familyText);
+                if (family == null) tier = DetectionTier.Tier2Indicator; // no typed family -> never kill-grade alone
+
+                return new DetectionEvent
+                {
+                    RuleName = rule,
+                    SignalType = signal,
+                    Family = family,
+                    Tier = tier,
+                    Confidence = confidence,
+                    AuthorizedResponse = ResponseAction.LogOnly,
+                    ProcessName = procName,
+                    ProcessId = pid,
+                    Evidence = evidence,
+                    Reasoning = "Periodic invisible host checkup (built-in Windows tools) reported this finding. " +
+                                "Fed into correlation; chain confirmation decides any composite response.",
+                    Metadata = new System.Collections.Generic.Dictionary<string, string>
+                    {
+                        ["Source"] = "SanityCheckup.ps1",
+                        ["IngestedBy"] = "SanityCheckupService",
+                    }
+                };
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
     }
 }
