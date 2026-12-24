@@ -73,7 +73,7 @@ jobs:
 
     - name: Upload Defender validation evidence
       if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: defender-build-evidence
         path: TestResults/Defender/*
@@ -112,7 +112,7 @@ jobs:
 
     - name: Upload test results
       if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: test-results
         path: |
@@ -127,7 +127,7 @@ jobs:
 
     - name: Upload coverage report
       if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: coverage
         path: ${{ github.workspace }}/tests/Gnyida.Tests/TestResults/coverage.cobertura.xml
@@ -171,7 +171,7 @@ jobs:
       run: ./tools/validation/WindowsDnsSmoke.ps1
     - name: Upload DNS validation results
       if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: dns-test-results
         path: TestResults/*.trx
@@ -218,7 +218,7 @@ jobs:
         }
     - name: Upload endpoint validation results
       if: always()
-      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: endpoint-native-results
         path: TestResults/*.trx

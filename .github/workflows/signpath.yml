@@ -77,7 +77,7 @@ jobs:
           if ($pe.path -cne $exe.Name -or $pe.'product-name' -cne $info.ProductName.TrimEnd() -or $pe.'product-version' -cne $version) { throw 'Artifact configuration mismatch' }
           "version=$version" >> $env:GITHUB_OUTPUT
           Get-FileHash $exe.FullName
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
         with:
           name: unsigned-Gnyida
@@ -120,7 +120,7 @@ jobs:
           if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.Subject -notmatch 'SignPath Foundation') { throw 'Unexpected signature or timestamp' }
           if ($exe.VersionInfo.ProductName.TrimEnd() -cne 'Gnyida' -or $exe.VersionInfo.ProductVersion.TrimEnd() -cne '${{ needs.build.outputs.version }}') { throw 'Unexpected signed metadata' }
           Get-FileHash $exe.FullName
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-Gnyida
           path: 'signed/GnyidaSetup-4.2.0.exe'
