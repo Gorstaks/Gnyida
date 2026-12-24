@@ -787,7 +787,7 @@ if ($usb) {
 # ===========================================================================
 Write-Section "19. Recent changes (installs and reboots)"
 $recentApps = @()
-foreach $hive in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall','HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall') {
+foreach ($hive in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall','HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall')) {
     Get-ChildItem $hive -ErrorAction SilentlyContinue | ForEach-Object {
         $p = Get-ItemProperty $_.PSPath
         if ($p.InstallDate -match '^(\d{4})(\d{2})(\d{2})$' -and $p.DisplayName) {
