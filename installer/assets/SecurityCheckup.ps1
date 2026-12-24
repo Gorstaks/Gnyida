@@ -890,6 +890,245 @@ if ($msra -eq 1) {
 } else { Write-Line "Remote Assistance: off." Green }
 
 # ===========================================================================
+#  23. Where an elite intruder hides (stealth persistence)
+# ===========================================================================
+Write-Section "23. Elite hiding spots (stealth persistence)"
+$elite = @()
+
+# COM hijack: per-user class registration overriding system classes (no admin needed)
+$comBad = 0
+Get-ChildItem 'Registry::HKEY_CURRENT_USER\Software\Classes\CLSID' -ErrorAction SilentlyContinue | ForEach-Object {
+    $ips = Join-Path $_.PSPath 'InprocServer32'
+    if (Test-PathSafe $ips) {
+        $dll = (Get-ItemProperty $ips).'(default)'
+        if ($dll -and $dll -match '\\(temp|downloads|desktop|appdata\\local\\temp)') { $comBad++; $elite += "COM hijack: $($_.PSChildName) -> $dll" }
+    }
+}
+if ($comBad -gt 0) { } else { Write-Line "COM classes: no user-writable hijacks." Green }
+
+# AppCert / NetSh helper DLLs (load into many processes)
+foreach ($k in @('HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\AppCertDlls','HKLM:\SOFTWARE\Microsoft\NetSh')) {
+    if (Test-PathSafe $k) {
+        (Get-Item $k).Property | ForEach-Object {
+            $v = (Get-ItemProperty $k).$_
+            if ($v -and $v -match '\\(temp|downloads|desktop)\\') { $elite += "Helper DLL persistence: $k -> $v" }
+        }
+    }
+}
+
+# LSA packages (password-filter / SSP implants)
+$lsa = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -ErrorAction SilentlyContinue
+foreach ($prop in 'Authentication Packages','Security Packages','Notification Packages') {
+    $vals = $lsa.$prop
+    if ($vals) {
+        foreach ($v in $vals) {
+            if ($prop -eq 'Authentication Packages' -and $v -notmatch '^msv1_0$|^$') { $elite += "LSA auth package: $v" }
+            if ($prop -eq 'Security Packages' -and $v -notmatch '^(kerberos|msv1_0|tspkg|pku2u|livessp|wdigest|schannel|credssp|)$') { $elite += "LSA security package: $v" }
+        }
+    }
+}
+
+# Credential providers (custom = token/credential theft)
+Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers' -ErrorAction SilentlyContinue | ForEach-Object {
+    $clsid = $_.PSChildName
+    $known = '{60b78e88-ead8-445c-9cfd-0b87f74ea6cd}','{8fd7e19c-3bf7-49b1-8f37-2e95e34e5df3}','{94596c7e-3744-41ce-893e-bbf09122f76a}','{D6886603-9D2F-4EB2-B667-1971041FA96B}','{F8A0B131-5F68-486c-8040-7E8FC3C85BB6}','{2135f72a-90b5-4ed3-a7f1-8bb705ac276a}','{8BF9A910-A8FF-457f-999F-A5CA10B4A885}','{C5D75447-73FD-4F4D-AB73-9F17A3D8E8F4}','{e74e57b0-6c6d-44d5-9cda-fb2df5ed7435}','{600e7adb-da3e-41a4-9225-3c0399e88c0c}','{25CBB996-92ED-457e-B28C-4774084BD562}','{cb82ea12-9f71-446d-89e1-8d0924e1256e}','{1ee7337f-85ac-45e2-a23c-37c753209769}'
+    if ($clsid -notin $known) { $elite += "Custom credential provider: $clsid" }
+}
+
+# SilentProcessExit monitors, AeDebug postmortem hijack
+Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SilentProcessExit' -ErrorAction SilentlyContinue | ForEach-Object {
+    $mon = (Get-ItemProperty $_.PSPath).MonitorProcess
+    if ($mon) { $elite += "SilentProcessExit monitor: $($_.PSChildName) -> $mon" }
+}
+$aedebug = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\AeDebug' -ErrorAction SilentlyContinue).Debugger
+if ($aedebug -and $aedebug -notmatch '^(?i)drwtsn32|"') { }
+
+# CLR profiler hijack (COR_PROFILER loads into every .NET process)
+$sysEnv = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment' -ErrorAction SilentlyContinue
+foreach ($v in 'COR_ENABLE_PROFILING','COR_PROFILER','COR_PROFILER_PATH','COMPLUS_ProfAPI_ProfilerCompatibilitySetting') {
+    if ($sysEnv.$v) { $elite += "CLR profiler set (system-wide): $v = $($sysEnv.$v)" }
+}
+$userEnv = Get-ItemProperty 'HKCU:\Environment' -ErrorAction SilentlyContinue
+foreach ($v in 'COR_ENABLE_PROFILING','COR_PROFILER') { if ($userEnv.$v) { $elite += "CLR profiler set (user): $v" } }
+
+# Browser Helper Objects (IE-era spy, still loads in some contexts)
+Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Browser Helper Objects' -ErrorAction SilentlyContinue | ForEach-Object {
+    $elite += "Browser Helper Object present: $($_.PSChildName)"
+}
+
+# PowerShell profile persistence
+foreach ($prof in @("$env:USERPROFILE\Documents\WindowsPowerShell\Microsoft.PowerShell_profile.ps1","$env:USERPROFILE\Documents\WindowsPowerShell\profile.ps1","$env:WINDIR\System32\WindowsPowerShell\v1.0\profile.ps1")) {
+    if (Test-PathSafe $prof) { $elite += "PowerShell profile script exists (runs at every shell start): $prof" }
+}
+
+# Logon scripts + Winlogon shell + screensaver
+$logonScript = (Get-ItemProperty 'HKCU:\Environment' -ErrorAction SilentlyContinue).UserInitMprLogonScript
+if ($logonScript) { $elite += "Logon script set: $logonScript" }
+$shell = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -ErrorAction SilentlyContinue).Shell
+if ($shell -and $shell -notmatch '^(?i)explorer\.exe$') { $elite += "Winlogon shell changed: $shell" }
+$scr = (Get-ItemProperty 'HKCU:\Control Panel\Desktop' -ErrorAction SilentlyContinue).SCRNSAVE.EXE
+if ($scr -and $scr -notmatch '^(?i)C:\\Windows\\(System32|SysWOW64)\\') { $elite += "Screensaver replaced: $scr" }
+
+# NRPT covert DNS rules
+Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\DnsPolicyConfig' -ErrorAction SilentlyContinue | ForEach-Object {
+    $elite += "NRPT DNS rule present: $($_.PSChildName) (name-resolution redirection)"
+}
+
+# Defender exclusions (attackers hide inside them)
+$excl = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows Defender\Exclusions\Paths' -ErrorAction SilentlyContinue
+if ($excl) {
+    foreach ($p in $excl.PSObject.Properties) {
+        if ($p.Name -notmatch '^PS') { $elite += "Defender exclusion path: $($p.Name)" }
+    }
+}
+
+# Hidden accounts (names ending with $ don't show in net user)
+$hiddenAccts = @()
+try {
+    $regUsers = Get-ChildItem 'Registry::HKEY_LOCAL_MACHINE\SAM\SAM\Domains\Account\Users\Names' -ErrorAction Stop | Select-Object -ExpandProperty PSChildName
+    $visUsers = Get-LocalUser -ErrorAction Stop | Select-Object -ExpandProperty Name
+    foreach ($u in $regUsers) { if ($u -notin $visUsers) { $hiddenAccts += $u } }
+} catch {}
+if ($hiddenAccts) { foreach ($h in $hiddenAccts) { $elite += "Hidden account in SAM: $h" } }
+
+# netsh portproxy tunnels
+$pp = (& netsh.exe interface portproxy show all 2>$null)
+if ($pp -match '\d+\.\d+\.\d+\.\d+\s+\d+\s+\d+\.\d+\.\d+\.\d+') {
+    $elite += "netsh portproxy tunnel configured (traffic forwarding)"
+}
+
+if ($elite.Count -gt 0) {
+    foreach ($e in $elite) {
+        $sev = if ($e -match 'COM hijack|LSA|credential provider|Winlogon shell|Hidden account|CLR profiler') {'Alarm'} else {'Warning'}
+        Add-Finding $sev "Stealth technique found" $e -Rule 'Sanity:StealthPersistence' -Signal 'SuspiciousProcess' -Family $(if ($sev -eq 'Alarm') {'WmiPersistence'} else {''}) -Confidence $(if ($sev -eq 'Alarm') {0.85} else {0.65})
+        Write-Line "STEALTH: $e" $(if ($sev -eq 'Alarm') {'Red'} else {'Yellow'})
+    }
+} else {
+    Add-Finding Good "No elite stealth persistence" "COM classes, LSA packages, credential providers, profilers, logon scripts, NRPT, and Defender exclusions are all clean."
+    Write-Line "Stealth spots clean." Green
+}
+
+# ===========================================================================
+#  24. Process authenticity (masquerade + fileless execution)
+# ===========================================================================
+Write-Section "24. Process authenticity (who is pretending to be whom?)"
+$masq = @()
+$criticalNames = @{ 'svchost'='system32|syswow64'; 'csrss'='system32'; 'lsass'='system32'; 'wininit'='system32'; 'smss'='system32'; 'services'='system32'; 'lsm'='system32'; 'explorer'='windows$'; 'spoolsv'='system32' }
+foreach ($proc in (Get-Process -ErrorAction SilentlyContinue)) {
+    $base = $proc.ProcessName.ToLower()
+    if ($criticalNames.ContainsKey($base) -and $proc.Path) {
+        $ok = $false
+        foreach ($pat in ($criticalNames[$base] -split '\|')) {
+            if ($pat -eq 'windows$') { if ($proc.Path -match '^(?i)C:\\Windows\\explorer\.exe$') { $ok = $true } }
+            elseif ($proc.Path -match "(?i)C:\\Windows\\$pat\\") { $ok = $true }
+        }
+        if (-not $ok) { $masq += "$($proc.ProcessName) running from WRONG PATH: $($proc.Path)" }
+    }
+}
+if ($masq) {
+    foreach ($m in $masq) {
+        Add-Finding Alarm "A system process is running from the wrong folder" "$m -- malware loves to dress as svchost/lsass/explorer. Real ones live in System32 (or Windows for explorer)." -Rule 'Sanity:PathMasquerade' -Signal 'SuspiciousProcess' -Family 'Evasion' -Confidence 0.9
+        Write-Line "MASQUERADE: $m" Red
+    }
+} else { Write-Line "System processes are where they should be." Green }
+
+# Office spawning script hosts (macro malware shape)
+$scriptHosts = 'powershell','pwsh','cmd','wscript','cscript','mshta','rundll32','regsvr32','certutil','msbuild','installutil','regsvcs'
+$office = 'winword','excel','powerpnt','outlook','msaccess','mspub'
+$badChain = @()
+try {
+    $all = Get-CimInstance Win32_Process -ErrorAction Stop | Select-Object ProcessId, ParentProcessId, Name, CommandLine
+    foreach ($sh in ($all | Where-Object { $scriptHosts -contains ($_.Name -replace '\.exe$','').ToLower() })) {
+        $parent = $all | Where-Object { $_.ProcessId -eq $sh.ParentProcessId } | Select-Object -First 1
+        if ($parent -and $office -contains ($parent.Name -replace '\.exe$','').ToLower()) {
+            $badChain += "$($parent.Name) -> $($sh.Name)"
+        }
+    }
+} catch {}
+if ($badChain) {
+    foreach ($b in $badChain) {
+        Add-Finding Alarm "An Office program launched a script host" "$b -- the classic malicious-document chain." -Rule 'Sanity:OfficeScriptChain' -Signal 'SuspiciousProcess' -Family 'Injection' -Confidence 0.85
+        Write-Line "MACRO CHAIN: $b" Red
+    }
+} else { Write-Line "No Office -> script-host chains." Green }
+
+# LOLBins with network/scriptlet arguments
+$lolbinHits = @()
+foreach ($pl in $procLines) {
+    if (-not $pl.CommandLine) { continue }
+    $n = ($pl.Name -replace '\.exe$','').ToLower()
+    if ($n -in 'mshta','rundll32','regsvr32','certutil','regsvcs','installutil','msbuild') {
+        if ($pl.CommandLine -match 'https?://|javascript:|\.hta|scrobj\.dll|-urlcache') {
+            $lolbinHits += "$($pl.Name): $($pl.CommandLine.Substring(0,[Math]::Min(120,$pl.CommandLine.Length)))"
+        }
+    }
+}
+if ($lolbinHits) {
+    foreach ($l in $lolbinHits) {
+        Add-Finding Alarm "A Windows tool is being used to run remote code" "$l -- 'living off the land' fileless execution." -Rule 'Sanity:LolbinAbuse' -Signal 'SuspiciousProcess' -Family 'Injection' -Confidence 0.88
+        Write-Line "LOLBIN: $l" Red
+    }
+} else { Write-Line "No living-off-the-land abuse running." Green }
+
+# ===========================================================================
+#  25. Reflective memory implants (deep check)
+# ===========================================================================
+Write-Section "25. Reflective implants in browser memory (deep check)"
+if ($script:IsAdmin) {
+    $rx = @()
+    try {
+        $sig = @'
+using System;
+using System.Runtime.InteropServices;
+public class VQ {
+    [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint a, bool i, uint p);
+    [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32.dll")] public static extern IntPtr VirtualQueryEx(IntPtr h, IntPtr a, out MBI b, uint l);
+    [DllImport("kernel32.dll")] public static extern bool ReadProcessMemory(IntPtr h, IntPtr a, byte[] b, uint s, out int r);
+    [StructLayout(LayoutKind.Sequential)] public struct MBI { public IntPtr Base; public IntPtr Alloc; public uint Prot; public IntPtr Size; public uint State; public uint Prot2; public uint Type; }
+    public static string FindRxWithMz(uint pid) {
+        IntPtr h = OpenProcess(0x0410, false, pid);
+        if (h == IntPtr.Zero) return null;
+        IntPtr addr = IntPtr.Zero; var mbi = new MBI();
+        while (VirtualQueryEx(h, addr, out mbi, (uint)Marshal.SizeOf(mbi)) != IntPtr.Zero) {
+            bool exec = (mbi.Prot2 & 0x20)!=0 || (mbi.Prot2 & 0x40)!=0 || (mbi.Prot2 & 0x80)!=0;
+            bool priv = mbi.Type == 0x10000;
+            if (exec && priv && mbi.Size.ToInt64() > 0x1000) {
+                var buf = new byte[2];
+                int rd;
+                if (ReadProcessMemory(h, mbi.Base, buf, 2, out rd) && rd == 2 && buf[0] == 0x4D && buf[1] == 0x5A) {
+                    CloseHandle(h);
+                    return mbi.Base.ToString("X") + " (" + (mbi.Size.ToInt64()/1024) + " KB)";
+                }
+            }
+            long next = addr.ToInt64() + mbi.Size.ToInt64();
+            if (next <= addr.ToInt64()) break;
+            addr = new IntPtr(next);
+        }
+        CloseHandle(h);
+        return null;
+    }
+}
+'@
+        Add-Type -TypeDefinition $sig -ErrorAction Stop
+        foreach ($bp in (Get-Process | Where-Object { $browserNames -contains $_.ProcessName.ToLower() })) {
+            $hit = [VQ]::FindRxWithMz([uint32]$bp.Id)
+            if ($hit) { $rx += "$($bp.ProcessName) (PID $($bp.Id)): private executable region with PE header at $hit" }
+        }
+    } catch {
+        Write-Line "Deep memory scan unavailable on this system (skipped)." DarkYellow
+    }
+    if ($rx) {
+        foreach ($r in $rx) {
+            Add-Finding Alarm "A reflectively-loaded implant is inside a browser" "$r -- executable memory with a hidden PE that no module list shows. This is the elite fileless hiding spot." -Rule 'Sanity:ReflectiveImplant' -Signal 'ProcessInjection' -Family 'Injection' -Confidence 0.9
+            Write-Line "REFLECTIVE: $r" Red
+        }
+    } else { Write-Line "No reflective implants in browser memory." Green }
+} else {
+    Add-Finding Notice "Reflective-implant scan skipped" "Reading other processes' memory needs full permissions."
+}
+
+# ===========================================================================
 #  OVERALL VERDICT
 # ===========================================================================
 $alarm   = @($script:Findings | Where-Object Level -eq 'Alarm')
