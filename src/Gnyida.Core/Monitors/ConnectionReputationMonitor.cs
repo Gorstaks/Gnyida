@@ -74,7 +74,7 @@ namespace Gnyida.Core
         internal static bool IsGnyidaImage(string? path)
         {
             if (string.IsNullOrEmpty(path)) return false;
-            return path.StartsWith(AppContext.BaseDirectory, StringComparison.OrdinalIgnoreCase);
+            return path!.StartsWith(AppContext.BaseDirectory, StringComparison.OrdinalIgnoreCase);
         }
 
         internal readonly struct CidrRange
@@ -236,7 +236,7 @@ namespace Gnyida.Core
             var rows = new List<ConnectionRow>();
             NativeConnectionTable.Enumerate(includeUdp: false, row =>
             {
-                if (row.IsEstablished && !row.IsIpv6 && IPAddress.TryParse(row.RemoteAddress, out var ip) && !FeodoC2Monitor.IsNonPublic(ip))
+                if (row.IsEstablished && !row.IsIpv6 && !FeodoC2Monitor.IsNonPublic(row.RemoteAddress))
                     rows.Add(row);
                 return rows.Count < 512;
             });
