@@ -834,6 +834,62 @@ if ($edgePol -and $edgePol.DiagnosticData -eq 0) {
 }
 
 # ===========================================================================
+#  22. Windows built-in tool belt (policy, jobs, boot, shadows, patches)
+# ===========================================================================
+Write-Section "22. Built-in tool belt (policy, jobs, boot, recovery)"
+
+# net accounts -- password & lockout policy
+$netAcc = (& net.exe accounts 2>$null)
+$lockout = ($netAcc | Select-String 'Lockout threshold').ToString()
+if ($lockout -match ':\s+0') {
+    Add-Finding Notice "No account lockout threshold" "Unlimited password guesses are allowed. A lockout threshold slows brute force."
+    Write-Line "Lockout threshold: 0 (unlimited guesses)." DarkYellow
+} else { Write-Line ($lockout.Trim() -replace '\s+',' ') + "." Green }
+
+# bitsadmin -- background transfer jobs (persistence/exfil channel)
+$bits = (& bitsadmin.exe /list 2>$null)
+$bitsJobs = $bits | Select-String 'GUID:.*JOB'
+if ($bitsJobs -and $bitsJobs.Count -gt 2) {
+    Add-Finding Notice "Background transfer jobs exist" "$($bitsJobs.Count) BITS jobs registered. Mostly Windows Update and Store; glance if the count keeps growing."
+    Write-Line "BITS jobs: $($bitsJobs.Count)." DarkGray
+} else { Write-Line "BITS: quiet." Green }
+
+# vssadmin -- shadow copies (ransomware recovery line)
+$shadows = (& vssadmin.exe list shadows 2>$null)
+if ($script:IsAdmin -and $shadows -notmatch 'successfully enumerated') {
+    Add-Finding Warning "No shadow copies exist" "Ransomware deletes these first; having none means no local rollback of encrypted files." -Rule 'Sanity:NoShadowCopies' -Signal 'Ransomware' -Confidence 0.5
+    Write-Line "Shadow copies: none." Yellow
+} else { Write-Line "Shadow copies present (or unreadable without admin)." Green }
+
+# bcdedit -- boot tampering (testsigning / debug = rootkit-friendly)
+$bcd = (& bcdedit.exe 2>$null)
+if ($bcd -match 'testsigning\s+Yes' -or $bcd -match 'nointegritychecks\s+Yes' -or $bcd -match 'debug\s+Yes') {
+    Add-Finding Alarm "Boot is in a tamper-friendly mode" "Test-signing, integrity-check bypass, or kernel debug is enabled -- unsigned drivers and rootkits load freely in this mode." -Rule 'Sanity:BootTamper' -Signal 'SecurityEvasion' -Family 'Evasion' -Confidence 0.9
+    Write-Line "Boot flags: testsigning/debug ON" Red
+} else { Write-Line "Boot flags: normal." Green }
+
+# Get-HotFix -- patch recency
+$hf = Get-HotFix -ErrorAction SilentlyContinue | Sort-Object InstalledOn -Descending | Select-Object -First 1
+if ($hf -and $hf.InstalledOn -lt (Get-Date).AddDays(-60)) {
+    Add-Finding Warning "Windows is unpatched for 60+ days" "Last update installed $($hf.InstalledOn.ToString('yyyy-MM-dd')). Old patches = known holes." -Rule 'Sanity:Unpatched' -Signal 'SecurityEvasion' -Confidence 0.55
+    Write-Line "Last patch: $($hf.InstalledOn.ToString('yyyy-MM-dd'))" Yellow
+} elseif ($hf) { Write-Line "Last patch: $($hf.InstalledOn.ToString('yyyy-MM-dd'))." Green }
+
+# auditpol -- are logons even audited?
+$aud = (& auditpol.exe /get /subcategory:Logon 2>$null)
+if ($aud -match 'No Auditing') {
+    Add-Finding Notice "Logon auditing is off" "Without it, remote logins leave no trail. Section 10's history check depends on it."
+    Write-Line "Audit policy (Logon): No Auditing." DarkYellow
+} else { Write-Line "Audit policy (Logon): audited." Green }
+
+# msra -- remote assistance
+$msra = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Remote Assistance' -ErrorAction SilentlyContinue).fAllowToGetHelp
+if ($msra -eq 1) {
+    Add-Finding Notice "Remote Assistance invitations are allowed" "fAllowToGetHelp is on -- a channel for someone to 'help' you onto your own PC."
+    Write-Line "Remote Assistance: allowed." DarkGray
+} else { Write-Line "Remote Assistance: off." Green }
+
+# ===========================================================================
 #  OVERALL VERDICT
 # ===========================================================================
 $alarm   = @($script:Findings | Where-Object Level -eq 'Alarm')
