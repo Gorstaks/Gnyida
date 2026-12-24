@@ -145,7 +145,7 @@ namespace Gnyida.Core
             if (string.IsNullOrWhiteSpace(jsonLine)) return null;
             try
             {
-                using var doc = JsonDocument.Parse(jsonLine);
+                using var doc = JsonDocument.Parse(jsonLine!);
                 var root = doc.RootElement;
                 if (!root.TryGetProperty("type", out var t) || t.GetString() != "sanity_finding") return null;
 
