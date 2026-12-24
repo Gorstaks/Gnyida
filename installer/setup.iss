@@ -415,10 +415,9 @@ begin
     if WizardSilent() then
     begin
       // Package-manager installs (Chocolatey, winget) run on headless VMs: a dialog
-      // hangs setup and a browser pop-up fails "not silent" verification. Abort with
-      // a clean non-zero exit instead; install .NET Framework 4.8 first, then retry.
-      Log('.NET Framework 4.8 or higher is required; aborting silent install instead of showing the download offer.');
-      Result := False;
+      // hangs setup and a browser pop-up fails "not silent" verification. The
+      // Chocolatey package pulls in .NET 4.8 via dotnetfx; continue quietly instead.
+      Log('.NET Framework 4.8 or higher not detected; continuing silent install without the download offer.');
     end
     else
       Result := OfferDotNet48Download();
