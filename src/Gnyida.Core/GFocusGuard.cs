@@ -227,9 +227,12 @@ internal sealed class GFocusGuard
         var pinned = _window.Pins
             .Select(k => apps.TryGetValue(k.Pid, out var e) ? (k.Image, e.Sid, k.Ip, k.Port, k.Protocol) : default)
             .Where(k => k.Image != null && !allowed.Contains((k.Image, k.Sid))).Distinct().ToArray();
-        // Only a directly exposed Store window qualifies, never an inherited learning grant.
-        var storeUsers = apps.Values.Where(e => OwnLearning(e.App, decisionTime) &&
-            GFocusStoreDownloads.IsStore(e.App.Pid, e.App.ImagePath)).Select(e => e.Sid);
+        // Only a directly exposed Store window qualifies, never an inherited learning grant. A fresh Store
+        // install (wsreset -i) has no window at all, so the System32-anchored wsreset process is the activity
+        // signal there; both attribute the permits to their own interactive logon.
+        var storeUsers = apps.Values.Where(e => (OwnLearning(e.App, decisionTime) &&
+            GFocusStoreDownloads.IsStore(e.App.Pid, e.App.ImagePath)) ||
+            GFocusStoreDownloads.IsWsreset(e.App.ImagePath)).Select(e => e.Sid);
         bool storeChanged = _store.Update(storeEnabled, storeUsers, decisionTime);
         if (storeChanged || _previous == null || !_previous.SetEquals(allowed)
             || !_pinned.SequenceEqual(pinned) || !_playback.SetEquals(playback))

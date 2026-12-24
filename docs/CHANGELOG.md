@@ -1,4 +1,8 @@
 # Changelog
+## [4.3.9] - 2026-12-24
+### Fixed - Microsoft Store could not be installed (wsreset -i) while GFocus is active
+- The temporary Store download permits (4.3.6/4.3.7) activate only while a verified Microsoft Store window is visible. A fresh Store install (`wsreset -i`) has no Store window, so Delivery Optimization's TCP 80/443 payload permit never opened and the package could not download. GFocus now also treats a running System32 `wsreset.exe` as Store activity under its own interactive logon, opening the same bounded permits for the duration of the install. The anchor is the System32 path, which standard users cannot write to; a same-named binary anywhere else never qualifies, and the permits expire with the process plus the normal permit tail. The persistent `store` rules (Store package SIDs, InstallService / ClipSVC / LicenseManager on TCP 443) are unchanged.
+- Tests: `WsresetPermitSignalIsAnchoredToSystem32`.
 ## [4.3.8] - 2026-12-24
 ### Fixed - WebView2 runtime install reported failure while succeeding
 - `WebView2Installer` checked the registry exactly once the moment the bootstrapper exited. The evergreen bootstrapper exits while its child installer is still registering the runtime, so a successful install was reported as "The installer didn't finish". The installer now polls the registry for up to 15 seconds after each setup process exits, inside the existing 10-minute budget.

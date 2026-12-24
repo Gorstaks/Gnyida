@@ -188,6 +188,20 @@ public class GFocusPolicyTests
     }
 
     [Fact]
+    public void WsresetPermitSignalIsAnchoredToSystem32()
+    {
+        Assert.True(GFocusStoreDownloads.IsWsreset(GFocusStoreDownloads.WsresetPath));
+        Assert.True(GFocusStoreDownloads.IsWsreset(GFocusStoreDownloads.WsresetPath.ToUpperInvariant()));
+        Assert.Equal(GFocusStoreDownloads.WsresetPath,
+            System.IO.Path.Combine(Environment.SystemDirectory, "wsreset.exe"));
+        // The filename alone never qualifies: a same-named drop in a user-writable folder is not the installer.
+        Assert.False(GFocusStoreDownloads.IsWsreset(@"C:\Users\Public\wsreset.exe"));
+        Assert.False(GFocusStoreDownloads.IsWsreset(@"C:\Windows\Temp\wsreset.exe"));
+        Assert.False(GFocusStoreDownloads.IsWsreset(@"C:\Windows\SysWOW64\wsreset.exe"));
+        Assert.False(GFocusStoreDownloads.IsWsreset(System.IO.Path.Combine(Environment.SystemDirectory, "wsreset2.exe")));
+        Assert.False(GFocusStoreDownloads.IsWsreset(""));
+    }
+    [Fact]
     public void StoreDownloadsExpireAndNeverAllowBareServiceHost()
     {
         const string user = "S-1-5-5-123-456";

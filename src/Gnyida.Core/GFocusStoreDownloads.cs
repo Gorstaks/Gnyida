@@ -16,6 +16,14 @@ internal sealed class GFocusStoreDownloads
     internal const string Family = "Microsoft.WindowsStore_8wekyb3d8bbwe";
     internal const string DeliverySid = "S-1-5-80-3055155277-3816794035-3994065555-2874236192-2193176987";
     internal const string Catalog = "displaycatalog.mp.microsoft.com";
+    /// <summary>
+    /// Full path of the only wsreset.exe that may activate Store install permits. A fresh Store install
+    /// (wsreset -i) has no Store window, so the running installer itself is the activity signal. The path is
+    /// anchored to System32, which standard users cannot write to; a same-named file anywhere else is a drop.
+    /// Any user can launch the real one, but without elevation it exits immediately, and the permits it opens
+    /// expire with the process plus the normal permit tail - the same exposure a visible Store window creates.
+    /// </summary>
+    internal static readonly string WsresetPath = Path.Combine(Environment.SystemDirectory, "wsreset.exe");
     private readonly Func<string, Task<IPAddress[]>> _resolve;
     private Task<IPAddress[]>? _pending;
     private TimeSpan _started, _next, _expires;
@@ -43,6 +51,10 @@ internal sealed class GFocusStoreDownloads
         }
         finally { CloseHandle(handle); }
     }
+
+    /// <summary>True only for the System32 wsreset.exe; a same-named binary anywhere else never qualifies.</summary>
+    internal static bool IsWsreset(string path) =>
+        string.Equals(path, WsresetPath, StringComparison.OrdinalIgnoreCase);
 
     private static bool PublicPeer(IPAddress ip)
     {
