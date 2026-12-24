@@ -678,6 +678,162 @@ if ($recentBins) {
 }
 
 # ===========================================================================
+#  16. Screen-capture / overlay software
+# ===========================================================================
+Write-Section "16. Screen-capture and overlay software"
+$capTools = 'obs64','obs-','sharex','snagit','camtasia','bandicam','fraps','xsplit','action','dxtory','flashback','screenpresso','screencast','apowerrec','icecream','recordit','gyazo','monosnap'
+$capProcs = Get-Process | Where-Object { $n = $_.ProcessName.ToLower(); $capTools | Where-Object { $n -like "*$_*" } }
+if ($capProcs) {
+    $cn = ($capProcs | Select-Object -Expand ProcessName -Unique) -join ', '
+    Add-Finding Warning "A screen recorder or overlay is running" "These can watch your screen: $cn. Fine if you are recording on purpose." -Rule 'Sanity:ScreenRecorder' -Signal 'SuspiciousProcess' -Confidence 0.6
+    Write-Line "RECORDER: $cn" Yellow
+} else {
+    Add-Finding Good "No screen recorders or overlays running" "Nothing that can silently watch your screen is active."
+    Write-Line "No recorders." Green
+}
+
+# ===========================================================================
+#  17. Defense configuration (credential guards, legacy protocols)
+# ===========================================================================
+Write-Section "17. Defense configuration"
+# LSASS protection (credential-theft resistance)
+$ppl = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -ErrorAction SilentlyContinue).RunAsPPL
+if ($null -ne $ppl -and $ppl -eq 0) {
+    Add-Finding Warning "LSASS credential protection is off" "The login process memory (where password material lives) is unprotected -- credential dumpers love that." -Rule 'Sanity:LsassUnprotected' -Signal 'CredentialTheft' -Confidence 0.6
+    Write-Line "LSASS RunAsPPL: off" Yellow
+} else { Write-Line "LSASS protection: on or default." Green }
+
+# Secure Boot
+$sb = $null
+try { $sb = Confirm-SecureBootUEFI -ErrorAction Stop } catch {}
+if ($sb -eq $false) {
+    Add-Finding Notice "Secure Boot is off" "Boot-level protections are disabled (rootkits load easier)."
+    Write-Line "Secure Boot: off." DarkYellow
+} elseif ($sb -eq $true) { Write-Line "Secure Boot: on." Green }
+
+# SMBv1 (worm food)
+$smb1 = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\mrxsmb10' -ErrorAction SilentlyContinue).Start
+if ($smb1 -eq 2) {
+    Add-Finding Warning "SMBv1 is enabled" "The 30-year-old file protocol that made WannaCry possible is on. Disable it unless something ancient needs it." -Rule 'Sanity:Smb1Enabled' -Signal 'SecurityEvasion' -Confidence 0.65
+    Write-Line "SMBv1: ON" Yellow
+} else { Write-Line "SMBv1: off." Green }
+
+# RDP enabled + NLA
+$rdp = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' -ErrorAction SilentlyContinue).fDenyTSConnections
+if ($rdp -eq 0) {
+    $nla = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -ErrorAction SilentlyContinue).UserAuthentication
+    Add-Finding $(if ($nla -eq 1) {'Notice'} else {'Warning'}) "Remote Desktop is switched on" `
+        "RDP accepts inbound connections$(if ($nla -ne 1) {' WITHOUT network-level authentication -- the pre-login attack surface'}) on this single-user PC." `
+        -Rule 'Sanity:RdpEnabled' -Signal 'NetworkC2' -Confidence $(if ($nla -eq 1) {0.35} else {0.65})
+    Write-Line "RDP: on (NLA: $(if ($nla -eq 1) {'on'} else {'OFF'}))" $(if ($nla -eq 1) {'DarkGray'} else {'Yellow'})
+} else { Write-Line "RDP: off." Green }
+
+# Windows Script Host
+$wsh = (Get-ItemProperty 'HKCU:\SOFTWARE\Microsoft\Windows Script Host\Settings' -ErrorAction SilentlyContinue).Enabled
+if ($null -ne $wsh -and $wsh -eq 0) { Write-Line "Windows Script Host: off." Green } else { Write-Line "Windows Script Host: on (default)." DarkGray }
+
+# AutoRun
+$autorun = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' -ErrorAction SilentlyContinue).NoDriveTypeAutoRun
+if ($null -eq $autorun -or ($autorun -band 0x80) -eq 0) {
+    Write-Line "AutoRun: not fully disabled." DarkYellow
+} else { Write-Line "AutoRun: disabled." Green }
+
+# Remote registry
+$rr = (Get-Service -Name 'RemoteRegistry' -ErrorAction SilentlyContinue)
+if ($rr -and $rr.Status -eq 'Running') {
+    Add-Finding Warning "Remote Registry service is running" "Other machines can edit your registry over the network. Almost never needed." -Rule 'Sanity:RemoteRegistry' -Signal 'SecurityEvasion' -Confidence 0.6
+    Write-Line "RemoteRegistry: RUNNING" Yellow
+} else { Write-Line "RemoteRegistry: off." Green }
+
+# LLMNR / NetBIOS poisoning surface
+$llmnr = (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient' -ErrorAction SilentlyContinue).EnableMulticast
+if ($null -ne $llmnr -and $llmnr -eq 1) { Write-Line "LLMNR: on (poisonable)." DarkYellow } else { Write-Line "LLMNR: off or default." Green }
+
+# ===========================================================================
+#  18. Accounts and sharing
+# ===========================================================================
+Write-Section "18. Accounts and sharing"
+$admins = @()
+try { $admins = @(Get-LocalGroupMember -Group 'Administrators' -ErrorAction Stop | Select-Object -Expand Name) } catch {}
+if ($admins.Count -gt 0) {
+    $unexpected = $admins | Where-Object { $_ -notmatch 'Administrator$|\\Admin$|Goran|DefaultAccount|WDAGUtilityAccount' }
+    if ($unexpected) {
+        Add-Finding Warning "Unexpected administrator accounts" "Admins beyond the expected: $(($unexpected) -join ', '). Confirm each one is yours." -Rule 'Sanity:UnexpectedAdmin' -Signal 'CredentialTheft' -Confidence 0.7
+        Write-Line "Admins: $(($admins) -join ', ')" Yellow
+    } else { Write-Line "Admin accounts look normal." Green }
+}
+
+$shares = Get-SmbShare -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '^(ADMIN\$|C\$|IPC\$|print\$)$' }
+if ($shares) {
+    $sn = ($shares | Select-Object -Expand Name) -join ', '
+    Add-Finding Notice "Folders shared on the network" "Non-default shares: $sn."
+    Write-Line "Shares: $sn" DarkGray
+} else { Write-Line "No non-default shares." Green }
+
+$sess = (& net.exe session 2>$null) | Select-String '\\\\'
+if ($sess) {
+    Add-Finding Warning "Another computer has an open session to yours" "A machine is connected to your file/print services: $(($sess | Select-Object -First 3) -join '; ')." -Rule 'Sanity:SmbSession' -Signal 'NetworkC2' -Confidence 0.65
+    Write-Line "SMB sessions present." Yellow
+} else { Write-Line "No inbound SMB sessions." Green }
+
+$usb = Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Enum\USBSTOR' -ErrorAction SilentlyContinue
+if ($usb) {
+    $recentUsb = $usb | Where-Object { $_.PSChildName -notmatch '^$' } | Select-Object -First 5 | ForEach-Object { $_.PSChildName -replace '~',' ' }
+    Write-Line "USB storage seen: $(($recentUsb) -join '; ')" DarkGray
+}
+
+# ===========================================================================
+#  19. Recently installed software and reboots
+# ===========================================================================
+Write-Section "19. Recent changes (installs and reboots)"
+$recentApps = @()
+foreach $hive in @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall','HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall') {
+    Get-ChildItem $hive -ErrorAction SilentlyContinue | ForEach-Object {
+        $p = Get-ItemProperty $_.PSPath
+        if ($p.InstallDate -match '^(\d{4})(\d{2})(\d{2})$' -and $p.DisplayName) {
+            $d = [datetime]::ParseExact($matches[0], 'yyyyMMdd', $null)
+            if ($d -gt (Get-Date).AddDays(-$HistoryDays)) { $recentApps += "$($p.DisplayName) ($($d.ToString('yyyy-MM-dd')))" }
+        }
+    }
+}
+if ($recentApps) {
+    Add-Finding Notice "Programs installed recently" "$(($recentApps | Select-Object -First 6) -join '; '). Anything you did not install yourself?"
+    Write-Line "Recent installs: $(($recentApps | Select-Object -First 6) -join '; ')" DarkGray
+} else { Write-Line "No recent installs." Green }
+
+$reboots = @()
+try { $reboots = @(Get-WinEvent -FilterHashtable @{ LogName='System'; Id=6006,6008; StartTime=(Get-Date).AddDays(-3) } -ErrorAction Stop) } catch {}
+if ($reboots.Count -gt 3) {
+    Add-Finding Notice "Frequent recent reboots" "$($reboots.Count) shutdown/restart events in 3 days."
+}
+
+# ===========================================================================
+#  20. Office macro and script safety
+# ===========================================================================
+Write-Section "20. Office and script safety"
+$macro = (Get-ItemProperty 'HKCU:\SOFTWARE\Microsoft\Office\16.0\Word\Security' -ErrorAction SilentlyContinue).VBAWarnings
+if ($macro -and $macro -le 2) {
+    Add-Finding Warning "Office macros run without asking" "Word is set to allow macros -- the classic malware-document path." -Rule 'Sanity:MacrosAllowed' -Signal 'SuspiciousProcess' -Confidence 0.6
+    Write-Line "Macro warnings: permissive." Yellow
+} else { Write-Line "Macro settings look safe (or Office absent)." Green }
+
+$sbl = (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\PowerShell\ScriptBlockLogging' -ErrorAction SilentlyContinue).EnableScriptBlockLogging
+if ($sbl -eq 1) { Write-Line "PowerShell script-block logging: on (good for forensics)." Green } else { Write-Line "PowerShell script-block logging: off (attackers leave fewer traces)." DarkGray }
+
+# ===========================================================================
+#  21. Browser privacy/telemetry policy
+# ===========================================================================
+Write-Section "21. Browser data collection policy"
+$edgePol = Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' -ErrorAction SilentlyContinue
+if ($edgePol -and $edgePol.DiagnosticData -eq 0) {
+    Add-Finding Good "Browser telemetry is policy-disabled" "Diagnostic data and metrics reporting are switched off by policy."
+    Write-Line "Telemetry policies: locked down." Green
+} else {
+    Add-Finding Notice "Browser telemetry is not policy-limited" "The browser engine may send diagnostic data to Microsoft. Settable via Edge policies."
+    Write-Line "Telemetry: not locked." DarkGray
+}
+
+# ===========================================================================
 #  OVERALL VERDICT
 # ===========================================================================
 $alarm   = @($script:Findings | Where-Object Level -eq 'Alarm')
