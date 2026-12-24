@@ -17,6 +17,17 @@
 # use  key => value . Edit here; the build recompresses automatically. Parsing is fail-loud:
 # a missing/empty section throws, so detection can never silently vanish (IndicatorCatalogTests).
 
+# CredentialStoreGuard - browser credential-store filenames placed under audit SACLs.
+# Any non-owner process opening one of these is the session/token-theft shape.
+[credentialStore.files]
+Cookies
+Login Data
+Local State
+logins.json
+key4.db
+cookies.sqlite
+Web Data
+
 # AgenticProcessMonitor.HighRiskChildren - LOLBins/tools risky when spawned by an AI agent.
 [agent.highRiskChildren]
 powershell

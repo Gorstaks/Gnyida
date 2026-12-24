@@ -144,16 +144,14 @@ namespace Gnyida.Core
             }
         }
 
-        internal static bool IsStoreFile(string fileName)
-        {
-            return fileName.Equals("Cookies", StringComparison.OrdinalIgnoreCase)
-                || fileName.Equals("Login Data", StringComparison.OrdinalIgnoreCase)
-                || fileName.Equals("Local State", StringComparison.OrdinalIgnoreCase)
-                || fileName.Equals("logins.json", StringComparison.OrdinalIgnoreCase)
-                || fileName.Equals("key4.db", StringComparison.OrdinalIgnoreCase)
-                || fileName.Equals("cookies.sqlite", StringComparison.OrdinalIgnoreCase)
-                || fileName.Equals("Web Data", StringComparison.OrdinalIgnoreCase);
-        }
+        // Filenames come from the compressed indicator catalog (Indicators/indicators.txt
+        // section credentialStore.files) - never plaintext literals in this assembly, per the
+        // IndicatorCatalogTests contract (plaintext indicator strings get Gnyida.Core.dll
+        // flagged as a stealer by static AV).
+        private static readonly HashSet<string> StoreFiles =
+            new(IndicatorCatalog.List("credentialStore.files"), StringComparer.OrdinalIgnoreCase);
+
+        internal static bool IsStoreFile(string fileName) => StoreFiles.Contains(fileName);
 
         // ---------------------------------------------------------------- accessor policy
 
