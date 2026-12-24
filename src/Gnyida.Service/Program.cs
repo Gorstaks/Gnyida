@@ -574,7 +574,8 @@ namespace Gnyida.Service
                     services.AddSingleton<AppNetworkPolicyMonitor>();
 
                     // Startup & Health (always start immediately, outside groups)
-                    services.AddHostedService<StartupSelfTest>();
+                    services.AddHostedService<SanityCheckupService>();
+services.AddHostedService<StartupSelfTest>();
                     services.AddHostedService<GnyidaHealthCheck>();
                     // One-shot upgrade cleanup: force-delete pre-1.8.8 *.gnyida_verdict pollution
                     services.AddHostedService<LegacyVerdictSidecarPurgeService>();

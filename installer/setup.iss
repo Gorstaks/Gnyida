@@ -45,6 +45,7 @@ Source: "assets\disclaimer.txt"; DestDir: "{app}"; DestName: "DISCLAIMER.txt"; F
 ; CurStepChanged only when the Script Kiddie Shield task is selected. Elevated processes are exempt (PolicyScope=1),
 ; so installers run what they extract to %TEMP%; non-elevated scripts are refused before they start.
 Source: "assets\Restrictions.reg"; DestDir: "{app}"; Flags: ignoreversion
+Source: "assets\SecurityCheckup.ps1"; DestDir: "{app}\tools"; Flags: ignoreversion
 ; uninsrestartdelete: if a file is still locked at uninstall, Windows removes it at the next restart
 ; instead of leaving the executable behind.
 Source: "..\publish\service\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs uninsrestartdelete

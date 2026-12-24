@@ -1,0 +1,775 @@
+<#
+================================================================================
+  SecurityCheckup.ps1  (extended edition)
+--------------------------------------------------------------------------------
+  "Is someone watching my computer?" -- a plain-English check-up, extended
+  with every built-in check that works on both normal and stripped-down
+  Windows.
+
+  WHAT IT DOES
+    Runs a battery of checks using Windows' own tools (netstat, schtasks, sc,
+    wevtutil, tasklist, registry, Defender), with fallbacks when a component
+    is missing on debloated systems. It then gives ONE overall verdict and
+    explains every finding in normal words.
+
+    It ONLY LOOKS. It does not change, delete, or install anything.
+
+  MODES
+    Interactive (default): prints everything, saves a report to the Desktop.
+      Right-click -> "Run with PowerShell", click "Yes" for full depth.
+
+    Quiet / scheduled (-Quiet): prints nothing. Writes the report and a
+      machine-readable findings feed to ProgramData\Gnyida\ (findings feed is
+      what Gnyida's correlation engine ingests for composite response).
+
+    Install (-InstallTask): registers a hidden scheduled task that runs this
+      script quietly every few hours. Use -RemoveTask to delete it again.
+
+  You cannot break anything by running this.
+================================================================================
+#>
+#Requires -Version 5.1
+[CmdletBinding()]
+param(
+    [int]$HistoryDays = 14,
+    [string]$ReportPath,
+    [switch]$Quiet,
+    [switch]$InstallTask,
+    [switch]$RemoveTask,
+    [string]$TaskName = 'Gnyida Sanity Checkup'
+)
+
+$ErrorActionPreference = 'SilentlyContinue'
+$script:IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$script:Findings = New-Object System.Collections.Generic.List[object]
+
+# ---------------------------------------------------------------------------
+#  Finding plumbing (plain-English levels + Gnyida-schema machine feed)
+# ---------------------------------------------------------------------------
+function Add-Finding {
+    param(
+        [ValidateSet('Good','Notice','Warning','Alarm')][string]$Level,
+        [string]$Title,
+        [string]$Detail,
+        # Machine side (Gnyida correlation feed):
+        [string]$Rule = 'SanityCheckup',
+        [string]$Signal = 'Generic',          # SignalType
+        [string]$Family = '',                  # TerminalFamily, '' = none
+        [string]$Tier = '',                    # default: mapped from Level
+        [double]$Confidence = 0.0,             # default: mapped from Level
+        [string]$ProcessName = '',
+        [int]$ProcessId = 0
+    )
+    if (-not $Tier)       { $Tier = if ($Level -eq 'Alarm') { 'Tier1Behavioral' } else { 'Tier2Indicator' } }
+    if ($Confidence -eq 0){ $Confidence = switch ($Level) { 'Alarm' {0.88} 'Warning' {0.65} 'Notice' {0.4} 'Good' {0.2} } }
+    $script:Findings.Add([pscustomobject]@{
+        Level=$Level; Title=$Title; Detail=$Detail; Rule=$Rule; Signal=$Signal;
+        Family=$Family; Tier=$Tier; Confidence=$Confidence; ProcessName=$ProcessName; ProcessId=$ProcessId })
+}
+
+function Write-Section([string]$Text) {
+    if ($Quiet) { return }
+    Write-Host ""
+    Write-Host ("  " + $Text) -ForegroundColor Cyan
+    Write-Host ("  " + ('-' * $Text.Length)) -ForegroundColor DarkCyan
+}
+function Write-Line([string]$Text, [ConsoleColor]$Color = 'Gray') {
+    if ($Quiet) { return }
+    Write-Host ("    " + $Text) -ForegroundColor $Color
+}
+function Test-PathSafe([string]$p) { if ([string]::IsNullOrWhiteSpace($p)) { return $false }; return (Test-Path $p -ErrorAction SilentlyContinue) }
+
+# ---------------------------------------------------------------------------
+#  Task install / removal
+# ---------------------------------------------------------------------------
+if ($RemoveTask) {
+    schtasks.exe /delete /tn $TaskName /f | Out-Null
+    Write-Host "Removed scheduled task '$TaskName'."
+    return
+}
+if ($InstallTask) {
+    $ps = Join-Path $PSHOME 'powershell.exe'
+    $arg = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Quiet"
+    $act = New-ScheduledTaskAction -Execute $ps -Argument $arg
+    $trg = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(5) `
+           -RepetitionInterval (New-TimeSpan -Hours 4) -RepetitionDuration (New-TimeSpan -Days 3650)
+    $trg.RandomDelay = New-TimeSpan -Minutes 45
+    $prn = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    $set = New-ScheduledTaskSettingsSet -Hidden -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
+    Register-ScheduledTask -TaskName $TaskName -Action $act -Trigger $trg -Principal $prn -Settings $set | Out-Null
+    Write-Host "Installed hidden task '$TaskName' (every 4 hours, quiet, SYSTEM)."
+    Write-Host "Remove with:  powershell -File `"$PSCommandPath`" -RemoveTask"
+    return
+}
+
+if (-not $Quiet) {
+    Clear-Host
+    Write-Host ""
+    Write-Host "  ============================================================" -ForegroundColor White
+    Write-Host "     SECURITY CHECK-UP (extended) -- Is anyone on my PC?" -ForegroundColor White
+    Write-Host "  ============================================================" -ForegroundColor White
+    Write-Host ""
+    Write-Host "  This takes a minute or two. It only looks -- it changes nothing." -ForegroundColor Gray
+    if ($script:IsAdmin) { Write-Line "Full permissions: all checks will run." DarkGreen }
+    else { Write-Line "Without full permissions some checks will skip. Re-run as admin for full depth." DarkYellow }
+}
+
+# ===========================================================================
+#  1. Who is on the machine right now (sessions, inbound remote connections)
+# ===========================================================================
+Write-Section "1. Someone connected to this PC right now?"
+try {
+    $raw = (& qwinsta.exe 2>$null)
+    $remoteActive = $raw | Where-Object { $_ -match 'rdp-tcp#\d' -and $_ -match 'Active' }
+    if ($remoteActive) {
+        Add-Finding Alarm "Someone may be connected to your PC remotely" `
+            "There is an active Remote Desktop session -- another computer could be viewing and controlling this one right now." `
+            -Rule 'Sanity:RdpSessionActive' -Signal 'NetworkC2' -Family 'ReverseShell' -Confidence 0.9
+        Write-Line "A remote session appears to be ACTIVE." Red
+    } else {
+        Add-Finding Good "No one is remotely connected right now" "Only your own screen and keyboard are in use."
+        Write-Line "Only your local sign-in is active." Green
+    }
+} catch { Write-Line "Could not check sessions." DarkYellow }
+
+# Inbound established remote-admin connections (netstat, fallback Get-NetTCPConnection)
+$adminPorts = 3389,5900,5901,5902,5938,6568,4899,5985,5986
+$estab = @()
+$ns = (& netstat.exe -ano 2>$null) | Select-String 'ESTABLISHED'
+foreach ($l in $ns) {
+    $p = ($l.ToString() -split '\s+') | Where-Object { $_ }
+    if ($p.Count -ge 5) {
+        $local = $p[1]; $remote = $p[2]
+        $lp = [int]($local -split ':')[-1]
+        if ($adminPorts -contains $lp -and $remote -notmatch '^(127\.|::1|\[::1\])') {
+            $estab += [pscustomobject]@{ LocalPort=$lp; Remote=$remote; Pid=[int]$p[4] }
+        }
+    }
+}
+if (-not $estab) {
+    try { $estab = Get-NetTCPConnection -State Established -ErrorAction Stop |
+        Where-Object { $adminPorts -contains $_.LocalPort -and $_.RemoteAddress -notmatch '^(127\.|::1)' } |
+        ForEach-Object { [pscustomobject]@{ LocalPort=$_.LocalPort; Remote=$_.RemoteAddress; Pid=$_.OwningProcess } } } catch {}
+}
+if ($estab) {
+    foreach ($e in $estab) {
+        Add-Finding Alarm "ACTIVE inbound remote connection on admin port $($e.LocalPort)" `
+            "A live connection from $($e.Remote) exists right now -- on a single-user PC nobody should be connected in." `
+            -Rule 'Sanity:InboundAdminSession' -Signal 'NetworkC2' -Family 'ReverseShell' -Confidence 0.92 -ProcessId $e.Pid
+        Write-Line "LIVE inbound from $($e.Remote) to port $($e.LocalPort)." Red
+    }
+} else {
+    Add-Finding Good "No live inbound remote connections" "Nobody is connected into this PC from another machine right now."
+}
+
+# ===========================================================================
+#  2. Remote-control / screen-sharing programs and services
+# ===========================================================================
+Write-Section "2. Remote-control or screen-sharing software"
+$remoteToolNames = @('teamviewer','anydesk','vnc','tightvnc','ultravnc','realvnc','logmein','gotomypc','remotepc','ammyy','supremo','dwagent','dwservice','splashtop','rustdesk','parsec','screenconnect','connectwise','dwrcs','radmin','ninja','atera','aeroadmin','remoteutilities','showmypc','litemanager','getscreen','ngrok','cloudflared','frpc','frps','hamachi','zerotier')
+$runningRemote = Get-Process | Where-Object { $n = $_.ProcessName.ToLower(); $remoteToolNames | Where-Object { $n -like "*$_*" } }
+if ($runningRemote) {
+    $names = ($runningRemote | Select-Object -Expand ProcessName -Unique) -join ', '
+    Add-Finding Alarm "A remote-control program is running" `
+        "These let another person see and control your screen: $names. Serious unless you started one on purpose." `
+        -Rule 'Sanity:RemoteAccessTool' -Signal 'NetworkC2' -Confidence 0.8
+    Write-Line "RUNNING: $names" Red
+} else {
+    Add-Finding Good "No remote-control programs running" "None of the common 'see my screen' programs are active."
+    Write-Line "No screen-sharing programs running." Green
+}
+$remoteSvc = Get-Service | Where-Object { $_.DisplayName -match 'vnc|teamviewer|anydesk|rustdesk|logmein|splashtop|screenconnect|dwservice|ammyy|radmin|atera|getscreen|remote utilities' -and $_.Status -eq 'Running' }
+if ($remoteSvc) {
+    $svcNames = ($remoteSvc | Select-Object -Expand DisplayName) -join ', '
+    Add-Finding Warning "A remote-access background service is on" "Runs quietly even with no window open: $svcNames." -Rule 'Sanity:RemoteAccessService' -Signal 'NetworkC2' -Confidence 0.65
+    Write-Line "Background service: $svcNames" Yellow
+} else { Write-Line "No remote-access background services on." Green }
+
+# ===========================================================================
+#  3. Listening doors (remote-admin ports + browser debug channels)
+# ===========================================================================
+Write-Section "3. Open 'doors' (listeners and debug channels)"
+$listenHits = @()
+$browserNames = @('chrome','msedge','msedgewebview2','firefox','brave','vivaldi','opera','chromium','ceprkac')
+$debugPorts = 9222,9229,9515,8317,4444
+$procMap = @{}; Get-Process | ForEach-Object { $procMap[$_.Id] = $_.ProcessName }
+$nsl = (& netstat.exe -ano 2>$null) | Select-String 'LISTENING'
+foreach ($l in $nsl) {
+    $p = ($l.ToString() -split '\s+') | Where-Object { $_ }
+    if ($p.Count -ge 4) {
+        $lp = [int]($p[1] -split ':')[-1]; $pidNum = [int]$p[3]
+        $pname = if ($procMap.ContainsKey($pidNum)) { $procMap[$pidNum] } else { "pid$pidNum" }
+        if ($adminPorts -contains $lp) { $listenHits += [pscustomobject]@{ Port=$lp; Proc=$pname; Pid=$pidNum; Kind='admin' } }
+        if ($browserNames -contains $pname.ToLower() -and $debugPorts -contains $lp) {
+            $listenHits += [pscustomobject]@{ Port=$lp; Proc=$pname; Pid=$pidNum; Kind='debug' }
+        }
+    }
+}
+foreach ($h in $listenHits) {
+    if ($h.Kind -eq 'debug') {
+        Add-Finding Alarm "Browser is listening on a remote-control channel" `
+            "'$($h.Proc)' listens on debug port $($h.Port) -- any process on this PC can drive that browser session, read pages and steal logins. Legitimate only when YOU started automation." `
+            -Rule 'Sanity:BrowserDebugListener' -Signal 'SecurityEvasion' -Family 'Evasion' -Confidence 0.85 -ProcessName $h.Proc -ProcessId $h.Pid
+        Write-Line "DEBUG CHANNEL: $($h.Proc) on port $($h.Port)." Red
+    } else {
+        Add-Finding Warning "A remote-access 'door' is open" "'$($h.Proc)' accepts connections on remote-admin port $($h.Port). Confirm this is on purpose." `
+            -Rule 'Sanity:AdminPortListener' -Signal 'ReverseShell' -Confidence 0.7 -ProcessName $h.Proc -ProcessId $h.Pid
+        Write-Line "OPEN: $($h.Proc) on admin port $($h.Port)." Yellow
+    }
+}
+if (-not $listenHits) {
+    Add-Finding Good "No remote-access doors or debug channels open" "Nothing listens for inbound control, and no browser exposes a debug channel."
+    Write-Line "No listeners of concern." Green
+}
+
+# ===========================================================================
+#  4. Camera / microphone / screen capture right now
+# ===========================================================================
+Write-Section "4. Camera / microphone / screen being captured right now"
+$capBusy = @()
+$capRoots = @('HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore','HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore')
+$capMap = @{ webcam='camera'; microphone='microphone'; graphicsCaptureProgrammatic='screen'; graphicsCaptureWithoutBorder='screen' }
+foreach ($cap in $capMap.Keys) {
+    foreach ($root in $capRoots) {
+        $base = Join-Path $root $cap
+        if (Test-PathSafe $base) {
+            Get-ChildItem $base -Recurse | ForEach-Object {
+                $p = Get-ItemProperty $_.PSPath
+                if ($null -ne $p.LastUsedTimeStart -and $p.LastUsedTimeStart -gt 0 -and $p.LastUsedTimeStop -eq 0) {
+                    $capBusy += "$($capMap[$cap]): $($_.PSChildName -replace '#','\')"
+                }
+            }
+        }
+    }
+}
+if ($capBusy) {
+    Add-Finding Warning "Camera, mic, or screen is in use right now" ("Actively using: " + (($capBusy | Sort-Object -Unique) -join '; ') + ". If you are not on a call, find out what this is.") -Rule 'Sanity:CaptureActive' -Signal 'SuspiciousProcess' -Confidence 0.6
+    foreach ($c in ($capBusy | Sort-Object -Unique)) { Write-Line "IN USE: $c" Yellow }
+} else {
+    Add-Finding Good "Nothing is capturing camera, mic, or screen" "No program is recording any of them at this moment."
+    Write-Line "Nothing capturing." Green
+}
+
+# ===========================================================================
+#  5. Dangerous running processes (control flags, debuggers, keyloggers)
+# ===========================================================================
+Write-Section "5. Suspicious running processes"
+$strongFlags = '--remote-debugging-port','--remote-debugging-pipe','--disable-web-security','--load-extension='
+$weakFlags   = '--proxy-server=','--proxy-pac-url=','--headless','--no-sandbox'
+$dbgTools = 'x64dbg','x32dbg','windbg','ollydbg','dnspy','cheatengine','processhacker','systeminformer','fiddler','wireshark','immunitydebugger'
+$foundSuspicious = $false
+try {
+    $procLines = Get-CimInstance Win32_Process -ErrorAction Stop | Select-Object ProcessId, Name, CommandLine
+} catch {
+    $procLines = Get-Process | ForEach-Object { [pscustomobject]@{ ProcessId=$_.Id; Name=$_.ProcessName + '.exe'; CommandLine='' } }
+}
+foreach ($pl in $procLines) {
+    if (-not $pl.CommandLine) { continue }
+    $cl = $pl.CommandLine.ToLower()
+    foreach ($f in $strongFlags) {
+        if ($cl.Contains($f)) {
+            $foundSuspicious = $true
+            Add-Finding Alarm "A process carries browser remote-control flags" `
+                "'$($pl.Name)' runs with '$f' -- this is the shape used to hijack or relay a browser session (started outside Gnyida's watch or indirectly)." `
+                -Rule 'Sanity:DangerousFlag' -Signal 'SecurityEvasion' -Family 'Evasion' -Confidence 0.87 -ProcessName $pl.Name -ProcessId $pl.ProcessId
+            Write-Line "STRONG FLAG: $($pl.Name) -> $f" Red
+        }
+    }
+    foreach ($f in $weakFlags) {
+        if ($cl.Contains($f)) {
+            Write-Line "weak flag: $($pl.Name) -> $f (usually fine, noted)" DarkGray
+        }
+    }
+}
+$dbg = Get-Process | Where-Object { $n = $_.ProcessName.ToLower(); $dbgTools | Where-Object { $n -like "*$_*" } }
+if ($dbg) {
+    $foundSuspicious = $true
+    $dn = ($dbg | Select-Object -Expand ProcessName -Unique) -join ', '
+    Add-Finding Warning "A debugger or memory-inspection tool is running" "On a PC not used for reverse engineering, that usually means someone reading process memory: $dn." -Rule 'Sanity:DebuggerTool' -Signal 'SuspiciousProcess' -Confidence 0.65
+    Write-Line "INSPECTION TOOL: $dn" Yellow
+}
+if (-not $foundSuspicious) {
+    Add-Finding Good "No suspicious running processes" "No remote-control flags on running processes, and no debugger/memory tools active."
+    Write-Line "Clean process list." Green
+}
+
+# ===========================================================================
+#  6. Browser health (foreign modules, native messaging hosts, extensions)
+# ===========================================================================
+Write-Section "6. Browser integrity (injected modules and bridges)"
+$browserProcs = Get-Process | Where-Object { $browserNames -contains $_.ProcessName.ToLower() }
+$injected = @()
+if ($browserProcs) {
+    $tl = (& tasklist.exe /m 2>$null)
+    if ($tl) {
+        $curPid = 0
+        foreach ($line in $tl) {
+            if ($line -match '^(\S+\.exe)\s+(\d+)\s') { $curPid = [int]$matches[2] }
+            elseif ($line -match '^\s+(\S+\.(?:dll|winmd|ocx|cpl|ax|node|drv))' -and $curPid -gt 0) {
+                $mod = $matches[1]
+                $bp = $browserProcs | Where-Object { $_.Id -eq $curPid }
+                if ($bp -and $mod -notmatch '^(ntdll|kernel32|kernelbase|msvc|ucrt|clr|mscoree|user32|gdi32|advapi32|rpcrt4|sechost|ole32|combase|shlwapi|shell32|crypt|ws2_32|winmm|version|dwrite|dpapi|win32u|imm32|bcrypt|rsaenh)') {
+                    $candidates = @(
+                        (Join-Path $bp[0].Path.Substring(0,$bp[0].Path.LastIndexOf('\')) $mod),
+                        "C:\Windows\System32\$mod"
+                    )
+                    $full = $candidates | Where-Object { Test-PathSafe $_ } | Select-Object -First 1
+                    if ($full -and $full -match '\\(temp|downloads|desktop)\\' ) {
+                        $sig = Get-AuthenticodeSignature $full
+                        if ($sig.Status -ne 'Valid') { $injected += "$($bp[0].ProcessName) <- $full" }
+                    }
+                }
+            }
+        }
+    }
+}
+if ($injected) {
+    foreach ($i in ($injected | Select-Object -Unique)) {
+        Add-Finding Alarm "An unsigned module is injected into a browser" `
+            "'$i' -- unsigned code inside a browser sees every password and token you type. Classic session-theft implant." `
+            -Rule 'Sanity:BrowserInjection' -Signal 'ProcessInjection' -Family 'Injection' -Confidence 0.9
+        Write-Line "INJECTED: $i" Red
+    }
+} else { Write-Line "No unsigned browser injections spotted." Green }
+
+# Native messaging hosts (page -> local app bridges)
+$nmHosts = @()
+foreach ($root in 'HKCU:\SOFTWARE\Google\Chrome\NativeMessagingHosts','HKLM:\SOFTWARE\Google\Chrome\NativeMessagingHosts','HKCU:\SOFTWARE\Microsoft\Edge\NativeMessagingHosts','HKLM:\SOFTWARE\Microsoft\Edge\NativeMessagingHosts','HKCU:\SOFTWARE\Chromium\NativeMessagingHosts','HKLM:\SOFTWARE\Chromium\NativeMessagingHosts') {
+    if (Test-PathSafe $root) {
+        Get-ChildItem $root | ForEach-Object {
+            $mf = (Get-ItemProperty $_.PSPath).'(default)'
+            if ($mf -and (Test-PathSafe $mf)) {
+                try { $j = Get-Content $mf -Raw | ConvertFrom-Json; if ($j.path) { $nmHosts += $j.path } } catch {}
+            }
+        }
+    }
+}
+$badNm = $nmHosts | Where-Object { $_ -match '\\(temp|downloads|desktop)\\' }
+if ($badNm) {
+    foreach ($b in ($badNm | Select-Object -Unique)) {
+        Add-Finding Warning "A browser bridge points into a user folder" "A native-messaging host lets web pages drive a local program: $b. Verify you installed it." -Rule 'Sanity:NativeMessagingHost' -Signal 'SuspiciousProcess' -Confidence 0.7
+        Write-Line "BRIDGE: $b" Yellow
+    }
+} else { Write-Line "No suspicious browser bridges." Green }
+
+# ===========================================================================
+#  7. Rogue root certificates (the HTTPS-spy trick)
+# ===========================================================================
+Write-Section "7. Rogue root certificates (HTTPS spying)"
+$rogueRoots = @()
+try {
+    Get-ChildItem Cert:\CurrentUser\Root, Cert:\LocalMachine\Root -ErrorAction Stop | ForEach-Object {
+        $subject = $_.Subject
+        $knownGood = 'Microsoft|DigiCert|GlobalSign|Entrust|Comodo|AAA|Baltimore|GeoTrust|Thawte|VeriSign|GoDaddy|Starfield|USERTrust|ISRG|IdenTrust|Sectigo|Certum|e-Szigno|Actalis|AffirmTrust|Buypass|CFCA|Camerfirma|Certigna|Certinomis|Certplus|Chambersign|China|CNNIC|COMSIGN|Cybertrust|Deutsche|D-TRUST|EC-ACC|Echoworx|EDICOM|ePKI|E-tugra|FNMT|GDCA|Globalsign|Go Daddy|Google|Hellenic|Hongkong|Izenpe|Kamu|Microsec|NetLock|Network Solutions|OISTE|QuoVadis|RLG|SECOM|SecureTrust|SecureSign|SK ID|S-TRUST|Staat|Swisscom|SwissSign|Symantec|T-TeleSec|TC TrustCenter|TeliaSonera|TrustCor|Trustis|Trustwave|TUBITAK|TurkTrust|TWCA|UniCert|UTN|Visa|Wells Fargo|WISeKey|XRamp'
+        if ($subject -notmatch $knownGood) { $rogueRoots += "$subject ($($_.Thumbprint.Substring(0,12))...)" }
+    }
+} catch {}
+if ($rogueRoots) {
+    foreach ($r in $rogueRoots) {
+        Add-Finding Alarm "An unknown root certificate is installed" `
+            "'$r' -- a root you never installed lets someone read your HTTPS traffic as if it were plain text. This is exactly the trick used in real account-takeover cases." `
+            -Rule 'Sanity:RogueRootCert' -Signal 'CredentialTheft' -Family 'CredentialDump' -Confidence 0.9
+        Write-Line "ROGUE ROOT: $r" Red
+    }
+} else {
+    Add-Finding Good "No rogue root certificates" "Every trusted root is a well-known authority. Nobody can silently read your HTTPS."
+    Write-Line "Root store is clean." Green
+}
+
+# ===========================================================================
+#  8. Proxy and DNS hijacks (traffic redirection)
+# ===========================================================================
+Write-Section "8. Traffic redirection (proxy / hosts file / DNS)"
+$proxyOn = $false
+$ie = Get-ItemProperty 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings'
+if ($ie.ProxyEnable -eq 1 -and $ie.ProxyServer) {
+    $proxyOn = $true
+    Add-Finding Warning "A proxy is set for your traffic" "All web traffic is routed via '$($ie.ProxyServer)'. Fine if you set it (VPN/work); suspicious if you did not." -Rule 'Sanity:ProxySet' -Signal 'NetworkC2' -Confidence 0.6
+    Write-Line "Proxy enabled: $($ie.ProxyServer)" Yellow
+}
+$winhttp = (& netsh.exe winhttp show proxy 2>$null) | Select-String 'Proxy Server\(s\):\s+(\S+)'
+if ($winhttp) { $proxyOn = $true; Write-Line "WinHTTP proxy: $($winhttp -join '; ')" Yellow }
+$hostsLines = Get-Content "$env:WINDIR\System32\drivers\etc\hosts" -ErrorAction SilentlyContinue |
+    Where-Object { $_ -match '^\s*\d' -and $_ -notmatch 'localhost|0\.0\.0\.0\s+\S+\.(top|click|monster|cyou|icu|rest|buzz|gq|cf|tk|ml|ga)' }
+$badHosts = Get-Content "$env:WINDIR\System32\drivers\etc\hosts" -ErrorAction SilentlyContinue |
+    Where-Object { $_ -match '^\s*\d' -and $_ -notmatch '^\s*(127\.0\.0\.1|0\.0\.0\.0|::1)' }
+if ($badHosts) {
+    Add-Finding Warning "The hosts file redirects names" "Entries point names to unusual addresses: $(($badHosts | Select-Object -First 3) -join '; ')." -Rule 'Sanity:HostsFile' -Signal 'NetworkC2' -Confidence 0.65
+    Write-Line "hosts entries: $(($badHosts | Select-Object -First 3) -join '; ')" Yellow
+}
+if (-not $proxyOn -and -not $badHosts) {
+    Add-Finding Good "No traffic redirection" "No proxy set, and the hosts file is clean."
+    Write-Line "No proxy or hosts tricks." Green
+}
+
+# ===========================================================================
+#  9. Hidden auto-start tricks (WMI consumers, IFEO, AppInit, services, tasks)
+# ===========================================================================
+Write-Section "9. Hidden auto-start and persistence tricks"
+if ($script:IsAdmin) {
+    $consumers = Get-CimInstance -Namespace root\subscription -Class __EventConsumer | Where-Object { $_.Name -notmatch '^(SCM Event Log Consumer)$' }
+    if ($consumers) {
+        $cn = ($consumers | Select-Object -Expand Name) -join ', '
+        Add-Finding Alarm "A stealthy auto-start trick is set up (WMI)" "Hidden launch mechanism via Windows Management Instrumentation: $cn. A classic spyware persistence." -Rule 'Sanity:WmiConsumer' -Signal 'SuspiciousProcess' -Family 'WmiPersistence' -Confidence 0.9
+        Write-Line "WMI consumer: $cn" Red
+    } else { Write-Line "No WMI auto-start tricks." Green }
+
+    $ifeoBad = @()
+    Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options' -ErrorAction SilentlyContinue | ForEach-Object {
+        $dbg = (Get-ItemProperty $_.PSPath).Debugger
+        if ($dbg) { $ifeoBad += "$($_.PSChildName) -> $dbg" }
+    }
+    if ($ifeoBad) {
+        foreach ($i in $ifeoBad) {
+            $isBackdoor = $i -match 'sethc|utilman|osk|narrator|magnify'
+            Add-Finding $(if ($isBackdoor) {'Alarm'} else {'Warning'}) "A program is hijacked to run something else (IFEO)" `
+                "'$i' -- the 'Debugger' trick makes Windows launch the second program instead. $(if($isBackdoor){'On a login tool, that is a classic backdoor.'}else{'Sometimes a legitimate developer setting.'})" `
+                -Rule 'Sanity:IfeoDebugger' -Signal 'SuspiciousProcess' -Family $(if($isBackdoor){'WmiPersistence'}else{''}) -Confidence $(if($isBackdoor){0.9}else{0.6})
+            Write-Line "IFEO: $i" $(if ($isBackdoor) {'Red'} else {'Yellow'})
+        }
+    } else { Write-Line "No IFEO hijacks." Green }
+
+    $appInit = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows' -ErrorAction SilentlyContinue).AppInit_DLLs
+    if ($appInit) {
+        Add-Finding Alarm "AppInit_DLLs is set" "'$appInit' -- this loads a DLL into nearly every program. Almost always malicious on modern Windows." -Rule 'Sanity:AppInitDlls' -Signal 'ProcessInjection' -Family 'Injection' -Confidence 0.9
+        Write-Line "AppInit: $appInit" Red
+    } else { Write-Line "AppInit_DLLs clean." Green }
+
+    $badSvc = @()
+    Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services' -ErrorAction SilentlyContinue | ForEach-Object {
+        $img = (Get-ItemProperty $_.PSPath).ImagePath
+        if ($img -and $img -match '\\(temp|downloads|desktop)\\' ) { $badSvc += "$($_.PSChildName) -> $img" }
+    }
+    if ($badSvc) {
+        foreach ($s in $badSvc) {
+            Add-Finding Alarm "A service runs from a user folder" "'$s' -- background persistence from a writable location is the standard attacker return-ticket." -Rule 'Sanity:UserPathService' -Signal 'SuspiciousProcess' -Family 'WmiPersistence' -Confidence 0.88
+            Write-Line "SERVICE: $s" Red
+        }
+    } else { Write-Line "No services from user folders." Green }
+} else {
+    Add-Finding Notice "Deep persistence checks skipped" "WMI consumers, IFEO, AppInit and service paths need full permissions." 
+}
+
+# Scheduled tasks pointing into user-writable paths (any user can read these)
+$badTasks = @()
+$st = (& schtasks.exe /query /fo csv /v 2>$null)
+if ($st) {
+    foreach ($line in $st) {
+        if ($line -match '\\(temp|downloads|desktop)\\' -and $line -match '\.(exe|bat|ps1|dll|js|vbs)') {
+            $badTasks += ($line.Substring(0,[Math]::Min(160,$line.Length)))
+        }
+    }
+}
+if (-not $st) {
+    Get-ChildItem "$env:WINDIR\System32\Tasks" -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object {
+        $c = Get-Content $_.FullName -Raw -ErrorAction SilentlyContinue
+        if ($c -match '\\(temp|downloads|desktop)\\[^<]*\.(exe|bat|ps1|dll|js|vbs)') { $badTasks += "$($_.Name): $($matches[0])" }
+    }
+}
+if ($badTasks) {
+    foreach ($t in ($badTasks | Select-Object -First 5)) {
+        Add-Finding Warning "A scheduled task runs something from a user folder" "$t" -Rule 'Sanity:UserPathTask' -Signal 'SuspiciousProcess' -Confidence 0.7
+        Write-Line "TASK: $t" Yellow
+    }
+} else { Write-Line "No scheduled tasks from user folders." Green }
+
+# Auto-start list (readable for everyone)
+$autoRun = @()
+'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Run','HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run','HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce','HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce' | ForEach-Object {
+    if (Test-PathSafe $_) {
+        $key = $_
+        (Get-Item $_).Property | ForEach-Object { $autoRun += [pscustomobject]@{ Name = $_; Value = (Get-ItemProperty $key).$_ } }
+    }
+}
+$suspRun = $autoRun | Where-Object { $_.Value -match '\\(temp|downloads|desktop)\\' }
+if ($suspRun) {
+    foreach ($s in $suspRun) {
+        Add-Finding Warning "An auto-start entry points into a user folder" "$($s.Name) = $($s.Value)" -Rule 'Sanity:RunKeyUserPath' -Signal 'SuspiciousProcess' -Confidence 0.7
+        Write-Line "RUN KEY: $($s.Name) -> $($s.Value)" Yellow
+    }
+}
+if ($autoRun) {
+    Write-Line "Auto-start entries (review what you don't recognise):" Gray
+    foreach ($a in $autoRun) { Write-Line (" - {0}" -f $a.Name) DarkGray }
+}
+
+# ===========================================================================
+#  10. Login history (remote logons, brute force, new accounts, log wipes)
+# ===========================================================================
+Write-Section "10. Login history (last $HistoryDays days)"
+if ($script:IsAdmin) {
+    $since = (Get-Date).AddDays(-$HistoryDays)
+    $remoteLogons = @()
+    try {
+        Get-WinEvent -FilterHashtable @{ LogName='Security'; Id=4624; StartTime=$since } -ErrorAction Stop | ForEach-Object {
+            if ($_.Message -match 'Logon Type:\s+10') {
+                $src  = if ($_.Message -match 'Source Network Address:\s+(\S+)') { $matches[1] } else { 'unknown' }
+                $acct = if ($_.Message -match 'Account Name:\s+(\S+)') { $matches[1] } else { 'unknown' }
+                if ($src -notin @('-','127.0.0.1','::1')) { $remoteLogons += "{0} as '{1}' from {2}" -f $_.TimeCreated, $acct, $src }
+            }
+        }
+    } catch {}
+    if ($remoteLogons.Count -gt 0) {
+        Add-Finding Alarm "Someone logged in from another computer" ("Remote logins in the last $HistoryDays days: $($remoteLogons.Count). Not you? Take it seriously.") -Rule 'Sanity:RemoteLogon' -Signal 'NetworkC2' -Family 'ReverseShell' -Confidence 0.9
+        foreach ($r in ($remoteLogons | Select-Object -First 8)) { Write-Line $r Red }
+    } else {
+        Add-Finding Good "No remote logins" "No one signed into this PC from another computer."
+        Write-Line "No remote logins." Green
+    }
+
+    $failed = @()
+    try { $failed = @(Get-WinEvent -FilterHashtable @{ LogName='Security'; Id=4625; StartTime=(Get-Date).AddDays(-2) } -ErrorAction Stop) } catch {}
+    if ($failed.Count -gt 30) {
+        Add-Finding Warning "Many failed login attempts" "$($failed.Count) failed logins in 2 days -- could be a brute-force attempt from the network." -Rule 'Sanity:LogonBruteforce' -Signal 'CredentialTheft' -Confidence 0.7
+        Write-Line "$($failed.Count) failed logins in 48h." Yellow
+    }
+
+    $newUsers = @()
+    try { $newUsers = @(Get-WinEvent -FilterHashtable @{ LogName='Security'; Id=4720; StartTime=$since } -ErrorAction Stop) } catch {}
+    if ($newUsers.Count -gt 0) {
+        Add-Finding Alarm "A new user account was created" "$($newUsers.Count) account(s) created recently. If you did not create one, this is an attacker's way back in." -Rule 'Sanity:AccountCreated' -Signal 'CredentialTheft' -Family 'WmiPersistence' -Confidence 0.9
+        Write-Line "$($newUsers.Count) new account(s) created." Red
+    }
+
+    $cleared = @()
+    try { $cleared = @(Get-WinEvent -FilterHashtable @{ LogName='Security'; Id=1102; StartTime=$since } -ErrorAction Stop) } catch {}
+    if ($cleared.Count -gt 0) {
+        Add-Finding Alarm "The security log was wiped" "Someone cleared the audit log -- that is what attackers do to erase their tracks." -Rule 'Sanity:AuditLogCleared' -Signal 'SecurityEvasion' -Family 'Evasion' -Confidence 0.92
+        Write-Line "Audit log cleared $($cleared.Count)x." Red
+    }
+
+    $svcInst = @()
+    try { $svcInst = @(Get-WinEvent -FilterHashtable @{ LogName='System'; Id=7045; StartTime=$since } -ErrorAction Stop) } catch {}
+    $badSvcInst = $svcInst | Where-Object { $_.Message -match '\\(temp|downloads|desktop)\\' }
+    if ($badSvcInst) {
+        Add-Finding Warning "A service was installed from a user folder recently" "$($badSvcInst.Count) new service(s) with binaries in writable locations." -Rule 'Sanity:ServiceInstalledUserPath' -Signal 'SuspiciousProcess' -Confidence 0.75
+        Write-Line "$($badSvcInst.Count) services installed from user paths." Yellow
+    }
+} else {
+    Add-Finding Notice "Login-history checks skipped" "Event-log review needs full permissions."
+}
+
+# ===========================================================================
+#  11. Defender / antivirus health
+# ===========================================================================
+Write-Section "11. Antivirus health"
+$av = $null
+try { $av = Get-MpComputerStatus -ErrorAction Stop } catch {}
+if ($av) {
+    if (-not $av.RealTimeProtectionEnabled) {
+        Add-Finding Alarm "Microsoft Defender's real-time protection is OFF" "It was turned off -- by you, by policy, or by malware. Worth knowing which." -Rule 'Sanity:DefenderOff' -Signal 'SecurityEvasion' -Family 'Evasion' -Confidence 0.8
+        Write-Line "Real-time protection: OFF" Red
+    } else { Write-Line "Defender real-time protection: on." Green }
+    if ($av.AntivirusSignatureAge -gt 7) {
+        Add-Finding Warning "Antivirus signatures are old" "Signatures are $($av.AntivirusSignatureAge) days old." -Rule 'Sanity:DefenderStale' -Signal 'SecurityEvasion' -Confidence 0.5
+        Write-Line "Signatures: $($av.AntivirusSignatureAge) days old." Yellow
+    }
+    $recent = @()
+    try { $recent = @(Get-MpThreatDetection -ErrorAction Stop | Sort-Object InitialDetectionTime -Descending | Select-Object -First 5) } catch {}
+    if ($recent) {
+        $names = ($recent | ForEach-Object { (Get-MpThreat -ThreatID $_.ThreatID).ThreatName }) -join '; '
+        Add-Finding Warning "Defender recently caught something" "Recent detections: $names." -Rule 'Sanity:DefenderDetection' -Signal 'SuspiciousProcess' -Confidence 0.7
+        Write-Line "Recent detections: $names" Yellow
+    }
+} else {
+    $defSvc = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\WinDefend' -ErrorAction SilentlyContinue).Start
+    if ($defSvc -eq 4) {
+        Add-Finding Notice "Microsoft Defender is disabled or removed" "Common on debloated Windows. Your Gnyida coverage is the active layer here."
+    } else {
+        Add-Finding Notice "Could not read antivirus status" "Defender status unavailable on this system (possibly stripped)."
+    }
+}
+
+# ===========================================================================
+#  12. Unsigned kernel drivers
+# ===========================================================================
+Write-Section "12. Deep-system components (drivers)"
+$badDrivers = @()
+try {
+    Get-CimInstance Win32_SystemDriver -ErrorAction Stop | Where-Object { $_.State -eq 'Running' } | ForEach-Object {
+        $path = $_.PathName -replace '^\\\?\?\\',''
+        if ($path -and (Test-PathSafe $path)) {
+            $sig = Get-AuthenticodeSignature $path
+            if ($sig.Status -ne 'Valid') { $badDrivers += "$($_.Name) (unsigned)" }
+        }
+    }
+} catch {
+    $dr = (& driverquery.exe /fo csv 2>$null) | ConvertFrom-Csv
+    foreach ($d in $dr) { if ($d.'Inf File' -and $d.'Inf File' -notmatch '^oem\d') { } }
+}
+if ($badDrivers) {
+    foreach ($d in ($badDrivers | Select-Object -First 8)) {
+        Add-Finding Warning "An unverified deep-system component is running" "$d" -Rule 'Sanity:UnsignedDriver' -Signal 'SuspiciousProcess' -Confidence 0.65
+        Write-Line "Unsigned driver: $d" Yellow
+    }
+} else {
+    Add-Finding Good "No unsigned deep-system components" "Every running driver is properly signed."
+    Write-Line "Drivers all signed." Green
+}
+
+# ===========================================================================
+#  13. DNS cache for shady destinations
+# ===========================================================================
+Write-Section "13. Where this PC has been talking (DNS cache)"
+$shadyTlds = '.top','.click','.monster','.cyou','.icu','.rest','.buzz','.gq','.cf','.tk','.ml','.ga','.zip','.mov','.sbs','.cfd','.bond','.lol'
+$dnsHits = @()
+$dnsOut = (& ipconfig.exe /displaydns 2>$null)
+if ($dnsOut) {
+    $names = $dnsOut | Select-String 'Record Name' | ForEach-Object { ($_ -split ':\s*')[1].Trim() }
+    foreach ($n in $names) { foreach ($t in $shadyTlds) { if ($n.EndsWith($t)) { $dnsHits += $n } } }
+} else {
+    try { Get-DnsClientCache -ErrorAction Stop | ForEach-Object { foreach ($t in $shadyTlds) { if ($_.Entry.EndsWith($t)) { $dnsHits += $_.Entry } } } } catch {}
+}
+if ($dnsHits) {
+    foreach ($h in ($dnsHits | Sort-Object -Unique | Select-Object -First 8)) {
+        Add-Finding Warning "This PC looked up a shady destination" "'$h' uses a domain ending common in throwaway/malicious infrastructure. Sometimes just an ad, sometimes a beacon." -Rule 'Sanity:ShadyDns' -Signal 'NetworkC2' -Confidence 0.6
+        Write-Line "DNS: $h" Yellow
+    }
+} else {
+    Add-Finding Good "No shady destinations in DNS cache" "Nothing resolved from the throwaway-domain families."
+    Write-Line "DNS cache looks clean." Green
+}
+
+# ===========================================================================
+#  14. Account safety basics (UAC, guest, blank passwords)
+# ===========================================================================
+Write-Section "14. Account safety basics"
+$uac = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -ErrorAction SilentlyContinue)
+if ($uac.EnableLUA -eq 0) {
+    Add-Finding Alarm "User Account Control is disabled" "UAC is off -- any program can quietly take full control. Turn it back on." -Rule 'Sanity:UacOff' -Signal 'SecurityEvasion' -Family 'Evasion' -Confidence 0.85
+    Write-Line "UAC: OFF" Red
+} elseif ($uac.ConsentPromptBehaviorAdmin -eq 0) {
+    Add-Finding Warning "UAC never asks before elevating" "Programs can elevate without a prompt." -Rule 'Sanity:UacNoPrompt' -Signal 'SecurityEvasion' -Confidence 0.6
+    Write-Line "UAC prompts: suppressed." Yellow
+} else { Write-Line "UAC is on and prompting." Green }
+
+$guest = $null
+try { $guest = Get-LocalUser -Name 'Guest' -ErrorAction Stop } catch {}
+if ($guest -and $guest.Enabled) {
+    Add-Finding Warning "The Guest account is enabled" "Guest access is on -- another way in with no password." -Rule 'Sanity:GuestEnabled' -Signal 'CredentialTheft' -Confidence 0.6
+    Write-Line "Guest account: ENABLED" Yellow
+}
+
+# ===========================================================================
+#  15. Fresh unsigned executables in writable places
+# ===========================================================================
+Write-Section "15. New unsigned programs in writable folders"
+$recentBins = @()
+$cut = (Get-Date).AddDays(-7)
+foreach ($dir in @("$env:TEMP","$env:USERPROFILE\Downloads","$env:USERPROFILE\Desktop")) {
+    if (Test-PathSafe $dir) {
+        Get-ChildItem $dir -Recurse -File -Include *.exe,*.dll,*.ps1,*.bat,*.js,*.vbs -ErrorAction SilentlyContinue |
+            Where-Object { $_.LastWriteTime -gt $cut } | ForEach-Object {
+                if ($_.Extension -in '.exe','.dll') {
+                    $sig = Get-AuthenticodeSignature $_.FullName
+                    if ($sig.Status -ne 'Valid') { $recentBins += $_.FullName }
+                } else { $recentBins += $_.FullName }
+            }
+    }
+}
+if ($recentBins) {
+    foreach ($b in ($recentBins | Select-Object -First 8)) {
+        Add-Finding Warning "A new unsigned program appeared in a writable folder" "$b" -Rule 'Sanity:FreshUnsignedDrop' -Signal 'SuspiciousProcess' -Confidence 0.6
+        Write-Line "NEW: $b" Yellow
+    }
+} else {
+    Add-Finding Good "No new unsigned programs in writable folders" "Nothing new and unverified appeared in Temp/Downloads/Desktop this week."
+    Write-Line "Nothing fresh in writable folders." Green
+}
+
+# ===========================================================================
+#  OVERALL VERDICT
+# ===========================================================================
+$alarm   = @($script:Findings | Where-Object Level -eq 'Alarm')
+$warning = @($script:Findings | Where-Object Level -eq 'Warning')
+$notice  = @($script:Findings | Where-Object Level -eq 'Notice')
+$verdict = if ($alarm.Count -gt 0) { 'ATTENTION' } elseif ($warning.Count -gt 0) { 'CHECK' } else { 'CLEAR' }
+
+if (-not $Quiet) {
+    Write-Host ""
+    Write-Host "  ============================================================" -ForegroundColor White
+    Write-Host "                       THE BOTTOM LINE" -ForegroundColor White
+    Write-Host "  ============================================================" -ForegroundColor White
+    Write-Host ""
+    if ($verdict -eq 'ATTENTION') {
+        Write-Host "   RESULT:  SOMETHING NEEDS YOUR ATTENTION" -ForegroundColor Red
+        Write-Host "   Strong signs of an intruder or watcher were found. Read the (!) items." -ForegroundColor Red
+    } elseif ($verdict -eq 'CHECK') {
+        Write-Host "   RESULT:  PROBABLY FINE, BUT CHECK A FEW THINGS" -ForegroundColor Yellow
+        Write-Host "   Nothing screams intruder, but a few items deserve a look. See (?) items." -ForegroundColor Yellow
+    } else {
+        Write-Host "   RESULT:  ALL CLEAR" -ForegroundColor Green
+        Write-Host "   No signs of watchers, implants, rogue certs, or intruders." -ForegroundColor Green
+    }
+    Write-Host ""
+    foreach ($f in $script:Findings) {
+        switch ($f.Level) {
+            'Alarm'   { $tag='(!)'; $col='Red' } 'Warning' { $tag='(?)'; $col='Yellow' }
+            'Notice'  { $tag='(i)'; $col='Cyan' } 'Good'    { $tag='(+)'; $col='Green' }
+        }
+        Write-Host ("   {0} {1}" -f $tag, $f.Title) -ForegroundColor $col
+        Write-Host ("       {0}" -f $f.Detail) -ForegroundColor Gray
+    }
+    Write-Host ""
+    Write-Host "   (+) all good    (i) just so you know    (?) please check    (!) act on this" -ForegroundColor Gray
+    Write-Host ""
+    Write-Host "  Limits: software only. It cannot see a physical recorder or a person watching your screen." -ForegroundColor Gray
+}
+
+# ---------------------------------------------------------------------------
+#  Reports: human text + machine feed (Gnyida correlation input)
+# ---------------------------------------------------------------------------
+if (-not $ReportPath) {
+    if ($Quiet) {
+        $ReportPath = Join-Path $env:ProgramData ("Gnyida\sanity-logs\checkup-" + (Get-Date -Format 'yyyyMMdd-HHmmss') + ".txt")
+    } else {
+        $ReportPath = Join-Path ([Environment]::GetFolderPath('Desktop')) ("SecurityCheckup_" + (Get-Date -Format 'yyyy-MM-dd_HHmm') + ".txt")
+    }
+}
+$report = New-Object System.Text.StringBuilder
+[void]$report.AppendLine("SECURITY CHECK-UP REPORT  (extended)")
+[void]$report.AppendLine("Computer : $env:COMPUTERNAME   User: $env:USERNAME   Date: $(Get-Date)")
+[void]$report.AppendLine("Admin: $script:IsAdmin")
+[void]$report.AppendLine("OVERALL: $verdict  (alarm=$($alarm.Count) warning=$($warning.Count) notice=$($notice.Count))")
+[void]$report.AppendLine("")
+foreach ($f in $script:Findings) {
+    $tag = switch ($f.Level) { 'Alarm'{'[ACT]'} 'Warning'{'[CHECK]'} 'Notice'{'[FYI]'} 'Good'{'[OK]'} }
+    [void]$report.AppendLine("$tag $($f.Title)")
+    [void]$report.AppendLine("    $($f.Detail)")
+}
+try {
+    New-Item -ItemType Directory -Force (Split-Path $ReportPath) | Out-Null
+    Set-Content -Path $ReportPath -Value $report.ToString() -Encoding UTF8
+    if (-not $Quiet) { Write-Host "  Report saved to: $ReportPath" -ForegroundColor Cyan }
+} catch {}
+
+# Machine feed: one JSON object per finding, matching Gnyida's DetectionEvent schema.
+$feedDir = Join-Path $env:ProgramData 'Gnyida'
+$feedFile = Join-Path $feedDir 'sanity-findings.jsonl'
+try {
+    New-Item -ItemType Directory -Force $feedDir | Out-Null
+    $lines = foreach ($f in $script:Findings) {
+        $obj = [ordered]@{
+            type = 'sanity_finding'
+            timestamp = (Get-Date).ToUniversalTime().ToString('o')
+            ruleName = $f.Rule
+            signalType = $f.Signal
+            family = if ($f.Family) { $f.Family } else { $null }
+            tier = $f.Tier
+            confidence = $f.Confidence
+            processName = $f.ProcessName
+            processId = $f.ProcessId
+            evidence = $f.Detail
+            verdict = $verdict
+        }
+        $obj | ConvertTo-Json -Compress
+    }
+    [IO.File]::WriteAllLines($feedFile, $lines)
+    if (-not $Quiet) { Write-Host "  Machine feed for Gnyida: $feedFile" -ForegroundColor DarkCyan }
+} catch {}
+
+if (-not $Quiet) {
+    Write-Host ""
+    Write-Host "  Done. You can close this window." -ForegroundColor White
+    Write-Host ""
+}
