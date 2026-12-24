@@ -32,7 +32,7 @@
          (pre-installed on current Win10/11). AgentDashboardForm falls back to the legacy
          WinForms WebBrowser (IE11 emulation) when the runtime is unavailable, so a missing
          runtime degrades gracefully rather than breaking Settings. -->
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4258.31" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
   </ItemGroup>
 
   <ItemGroup>
