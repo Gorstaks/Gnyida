@@ -1129,6 +1129,130 @@ public class VQ {
 }
 
 # ===========================================================================
+#  26. Dirty tricks (privesc paths, kill switches, covert channels)
+# ===========================================================================
+Write-Section "26. Dirty tricks"
+
+# Unquoted service paths with spaces (privesc hijack: C:\Program Files\A B\s.exe <- C:\Program\A.exe)
+$unquoted = @()
+Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services' -ErrorAction SilentlyContinue | ForEach-Object {
+    $img = (Get-ItemProperty $_.PSPath).ImagePath
+    if ($img -and $img -match '^[A-Za-z]:\\' -and $img -notmatch '^"' -and $img -match '\s' -and $img -notmatch '^(?i)C:\\Windows\\') {
+        $unquoted += "$($_.PSChildName) -> $img"
+    }
+}
+if ($unquoted) {
+    foreach ($u in ($unquoted | Select-Object -First 6)) {
+        Add-Finding Warning "A service path is unquoted (hijackable)" "$u -- Windows may run a planted exe from a shorter path." -Rule 'Sanity:UnquotedServicePath' -Signal 'SuspiciousProcess' -Confidence 0.65
+        Write-Line "UNQUOTED: $u" Yellow
+    }
+} else { Write-Line "No unquoted service paths." Green }
+
+# Plaintext autologon password in registry
+$wl = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' -ErrorAction SilentlyContinue
+if ($wl.DefaultPassword -or $wl.AutoAdminLogon -eq '1') {
+    Add-Finding Alarm "Automatic logon is configured" "AutoAdminLogon is on$(if($wl.DefaultPassword){' and a plaintext password sits in the registry'}). Anyone with access boots straight in." -Rule 'Sanity:Autologon' -Signal 'CredentialTheft' -Family 'CredentialDump' -Confidence 0.85
+    Write-Line "AUTOLOGON configured" Red
+} else { Write-Line "No autologon configured." Green }
+
+# RDP shadowing (watch a user's session without a login)
+$shadow = (Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' -ErrorAction SilentlyContinue).Shadow
+if ($shadow -and $shadow -ge 2) {
+    Add-Finding Alarm "Session shadowing is enabled" "RDP shadow mode $shadow lets someone silently WATCH your live session without a new login." -Rule 'Sanity:RdpShadowing' -Signal 'NetworkC2' -Family 'ReverseShell' -Confidence 0.85
+    Write-Line "RDP shadowing: ENABLED" Red
+} else { Write-Line "Session shadowing: off." Green }
+
+# WPAD auto-proxy (poisoning vector)
+$wpad = (Get-ItemProperty 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction SilentlyContinue).AutoDetect
+if ($wpad -eq 1) {
+    Add-Finding Notice "Proxy auto-discovery (WPAD) is on" "AutoDetect lets the network hand you a proxy. A hostile network can redirect your traffic. Turn off unless needed."
+    Write-Line "WPAD: on." DarkYellow
+} else { Write-Line "WPAD: off." Green }
+
+# Teredo tunnel (IPv6 tunnel that bypasses many IPv4 rules)
+$teredo = (& netsh.exe interface teredo show state 2>$null) | Select-String 'Type|State'
+if ($teredo -match 'client|enterprise') {
+    Add-Finding Notice "Teredo IPv6 tunneling is active" "Tunnels IPv6 inside IPv4 UDP -- can bypass IPv4-only firewall rules."
+    Write-Line "Teredo: active." DarkGray
+}
+
+# Cobalt Strike-style named pipes
+$pipes = @()
+try {
+    $pipes = [System.IO.Directory]::GetFiles('\\.\pipe\') | Where-Object { $_ -match 'msagent_|postex_|status_|MSSE-|scp_|pipe_[0-9a-f]{8}$|ntsvcs|winsock' }
+} catch {}
+if ($pipes) {
+    foreach ($p in ($pipes | Select-Object -First 5)) {
+        Add-Finding Alarm "A command-and-control named pipe exists" "$p -- matches known Cobalt Strike / beacon pipe patterns." -Rule 'Sanity:C2Pipe' -Signal 'NetworkC2' -Family 'C2Beacon' -Confidence 0.85
+        Write-Line "PIPE: $p" Red
+    }
+} else { Write-Line "No C2-pattern named pipes." Green }
+
+# PowerShell v2 (downgrade attacks)
+try {
+    $psv2 = Get-WindowsOptionalFeature -Online -FeatureName MicrosoftWindowsPowerShellV2 -ErrorAction Stop
+    if ($psv2.State -eq 'Enabled') {
+        Add-Finding Notice "PowerShell v2 is enabled" "Old engine without logging/AMSI -- attackers use it to run code under the radar. Disable if nothing needs it."
+        Write-Line "PSv2: enabled." DarkYellow
+    }
+} catch {}
+
+# Defender kill switches
+$dt = Get-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender' -ErrorAction SilentlyContinue
+if ($dt.DisableAntiSpyware -eq 1 -or $dt.DisableAntiVirus -eq 1) {
+    Add-Finding Alarm "Defender is disabled by policy" "DisableAntiSpyware/DisableAntiVirus is set -- either your own hardening pack did this, or malware switched off your AV." -Rule 'Sanity:DefenderKillSwitch' -Signal 'SecurityEvasion' -Family 'Evasion' -Confidence 0.85
+    Write-Line "Defender kill-switch: SET" Red
+} else { Write-Line "No Defender kill-switch." Green }
+
+# AMSI providers intact?
+$amsi = Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\AMSI\Providers' -ErrorAction SilentlyContinue
+if ($amsi.Count -eq 0) {
+    Add-Finding Notice "No AMSI providers registered" "Script scanning (AMSI) has no providers -- Defender's provider was removed or never installed."
+    Write-Line "AMSI providers: none." DarkYellow
+} else { Write-Line "AMSI providers: $($amsi.Count)." Green }
+
+# Accessibility binaries replaced (sticky-keys backdoor)
+foreach ($tool in @('sethc.exe','utilman.exe','osk.exe')) {
+    $p = "$env:WINDIR\System32\$tool"
+    if (Test-PathSafe $p) {
+        $sig = Get-AuthenticodeSignature $p
+        if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Microsoft') {
+            Add-Finding Alarm "An accessibility tool was replaced" "$tool is unsigned/not-Microsoft -- the sticky-keys logon-screen backdoor." -Rule 'Sanity:AccessibilityBackdoor' -Signal 'SecurityEvasion' -Family 'WmiPersistence' -Confidence 0.9
+            Write-Line "REPLACED: $tool" Red
+        }
+    }
+}
+
+# Phantom processes (no image on disk = possible hollowing)
+$phantoms = @()
+Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Id -gt 4 -and -not $_.Path } | ForEach-Object { $phantoms += "$($_.ProcessName) (PID $($_.Id))" }
+if ($phantoms) {
+    foreach ($ph in ($phantoms | Select-Object -First 5)) {
+        Add-Finding Warning "A process has no image on disk" "$ph -- can be normal on stripped systems, but process hollowing looks exactly like this." -Rule 'Sanity:PhantomProcess' -Signal 'ProcessInjection' -Confidence 0.65
+        Write-Line "PHANTOM: $ph" Yellow
+    }
+} else { Write-Line "No phantom processes." Green }
+
+# Alternate Data Streams hiding payloads in Downloads
+$ads = @()
+Get-ChildItem "$env:USERPROFILE\Downloads" -File -ErrorAction SilentlyContinue | ForEach-Object {
+    $streams = Get-Item $_.FullName -Stream * -ErrorAction SilentlyContinue | Where-Object { $_.Stream -notin @(':DATA','Zone.Identifier') -and $_.Length -gt 4096 }
+    if ($streams) { $ads += $_.Name }
+}
+if ($ads) {
+    foreach ($a in ($ads | Select-Object -First 5)) {
+        Add-Finding Warning "A file hides extra data streams" "$a carries a hidden data stream -- a classic smuggling spot." -Rule 'Sanity:HiddenADS' -Signal 'SuspiciousProcess' -Confidence 0.65
+        Write-Line "ADS: $a" Yellow
+    }
+} else { Write-Line "No hidden data streams." Green }
+
+# BITS job URLs (payload channels)
+$bitsV = (& bitsadmin.exe /list /verbose 2>$null) | Select-String 'https?://'
+if ($bitsV) {
+    Add-Finding Notice "BITS jobs have remote URLs" "Background transfers pull from: $(($bitsV | Select-Object -First 3) -join '; '). Mostly legitimate updaters."
+}
+
+# ===========================================================================
 #  OVERALL VERDICT
 # ===========================================================================
 $alarm   = @($script:Findings | Where-Object Level -eq 'Alarm')
