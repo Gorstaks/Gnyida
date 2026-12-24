@@ -1,4 +1,19 @@
 # Changelog
+## [4.3.8] - 2026-12-24
+### Fixed - WebView2 runtime install reported failure while succeeding
+- `WebView2Installer` checked the registry exactly once the moment the bootstrapper exited. The evergreen bootstrapper exits while its child installer is still registering the runtime, so a successful install was reported as "The installer didn't finish". The installer now polls the registry for up to 15 seconds after each setup process exits, inside the existing 10-minute budget.
+- If the per-user install does not take, the bootstrapper is retried once elevated (machine-wide) through the shell, matching the Ceprkac browser's proven flow. The user clicked Install, so a UAC prompt at that point is expected. Signature verification and the random per-attempt folder are kept; the verified bootstrapper stays locked through launch.
+- The install waits are now cancellable: the dashboard window passes a cancellation token that is cancelled when the window closes, replacing the uncancellable `Thread.Sleep` in the retry loop.
+### Changed - monitor source files split one-type-per-file
+- `Monitors/SystemIntegrityMonitors.cs` (14 types, ~4,200 lines), `Monitors/ProtocolCoverageMonitors.cs` (17 types), `AntiTaoMonitors.cs` (4 types) and `Monitors/NetworkIntegrityMonitors.cs` (4 types) were split into one file per top-level type (39 files). The split was verified by line-for-line reassembly against the originals; no code changed, only file placement.
+### Added - CI quality gates
+- Coverage gate: coverlet fails the build when total line coverage drops below 47% (last measured 48.9% on main). The job summary prints the measured line and branch rates. Raise the floor as coverage improves; never lower it.
+- `tests/Gnyida.Tests/StaticMutableState.Tests.ps1` ratchets the no-static-mutable-state constraint: the 22 audited grandfathered declarations are baselined, and any new mutable static fails the build.
+- Dependabot: weekly NuGet and GitHub Actions updates. `Microsoft.ML*` packages are grouped so the trainer and the scorer move together.
+### Fixed - dependency alignment
+- `Gnyida.MlTrainer` referenced Microsoft.ML 4.0.2 while `Gnyida.Core` scores with 3.0.1. ML.NET guarantees a newer runtime reads older models, not the reverse, so the trainer could save models the scorer cannot load. The trainer is pinned to Core's 3.0.1 (producer never newer than consumer).
+### Removed
+- Root `Policy.cs`: an empty (0-byte) file referenced by no project. The live policy file is `tools/Gnyida.ScriptKiddieShield/Policy.cs` (3.4.x).
 ## [4.3.7] - 2026-12-23
 ### Microsoft Store downloads
 - With `store` enabled, a verified Store window temporarily allows catalog HTTPS requests under its logon and Delivery Optimization service traffic on TCP 80/443. Keep the Store visible during downloads. Other Delivery Optimization jobs can use the same window. No blanket Session 0 or svchost.exe access is granted.

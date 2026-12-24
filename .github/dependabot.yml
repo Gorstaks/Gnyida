@@ -1,0 +1,23 @@
+version: 2
+updates:
+  # NuGet dependencies across all projects. Microsoft.ML / Microsoft.ML.FastTree must stay in lockstep
+  # between Gnyida.Core (the scorer) and Gnyida.MlTrainer (the producer): group them so they move together.
+  - package-ecosystem: "nuget"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      microsoft-ml:
+        patterns:
+          - "Microsoft.ML*"
+      microsoft-extensions:
+        patterns:
+          - "Microsoft.Extensions.*"
+          - "System.*"
+    open-pull-requests-limit: 5
+
+  # Workflow actions are pinned by commit SHA with a version comment; Dependabot updates both.
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"

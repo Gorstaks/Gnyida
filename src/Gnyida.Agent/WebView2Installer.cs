@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
+using System.Threading;
 using Gnyida.Core;
 
 namespace Gnyida.Agent
@@ -12,7 +13,10 @@ namespace Gnyida.Agent
     ///   - the bootstrapper must carry a valid Authenticode signature from Microsoft before it is run; and
     ///   - it is written to a new, randomly named folder, not a fixed %TEMP% file name another program could pre-plant
     ///     or swap between the download and the launch.
-    /// Runs as the signed-in user (the Agent is never elevated), so the bootstrapper does a per-user install.
+    /// Runs as the signed-in user (the Agent is never elevated), so the bootstrapper does a per-user install. If
+    /// that does not take, the bootstrapper is retried once elevated (machine-wide) through the shell: the user
+    /// clicked Install, so the UAC prompt is expected. After every setup exit the registry is polled briefly,
+    /// because the bootstrapper exits before its child installer finishes registering the runtime.
     /// Uses no WebView2 types: the runtime is detected from the registry, so this works when the WebView2 assemblies
     /// themselves are what failed to load.
     /// </summary>
@@ -23,6 +27,11 @@ namespace Gnyida.Agent
 
         private const string RuntimeClientKey = @"Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
         private static readonly TimeSpan InstallTimeout = TimeSpan.FromMinutes(10);
+        /// <summary>
+        /// How long to wait for the runtime to appear in the registry after a setup process exits. The evergreen
+        /// bootstrapper exits once its child installer takes over, so the registration lands a few seconds late.
+        /// </summary>
+        private static readonly TimeSpan RegistrationPollTimeout = TimeSpan.FromSeconds(15);
         private const long MinimumBootstrapperBytes = 100 * 1024;
         private const long MaximumBootstrapperBytes = 50L * 1024 * 1024;
 
@@ -76,7 +85,7 @@ namespace Gnyida.Agent
             MicrosoftPublisher.IsMicrosoftCommonName(SecurityValidation.TryGetAuthenticodePublisher(path));
 
         /// <summary>Downloads, verifies and runs the bootstrapper. Blocking: call from a background thread.</summary>
-        internal static Outcome DownloadAndInstall()
+        internal static Outcome DownloadAndInstall(CancellationToken cancellationToken = default)
         {
             string folder = Path.Combine(Path.GetTempPath(), "Gnyida-WebView2-" + Guid.NewGuid().ToString("N"));
             string setup = Path.Combine(folder, "MicrosoftEdgeWebview2Setup.exe");
@@ -96,32 +105,80 @@ namespace Gnyida.Agent
                     {
                         if (!IsSignedByMicrosoft(setup)) return Outcome.NotSignedByMicrosoft;
                         if (timer.Elapsed >= InstallTimeout) return Outcome.TimedOut;
-                        started = Process.Start(new ProcessStartInfo(setup, "/silent /install")
-                        {
-                            UseShellExecute = false,
-                            CreateNoWindow = true,
-                            WorkingDirectory = folder,
-                        });
+                        started = StartSetup(setup, elevate: false, folder);
                     }
-                    using var process = started;
-                    if (process == null) return Outcome.InstallerFailed;
-                    var remaining = InstallTimeout - timer.Elapsed;
-                    if (remaining <= TimeSpan.Zero || !process.WaitForExit((int)remaining.TotalMilliseconds))
-                        return Outcome.TimedOut;
-                    if (IsRuntimeInstalled()) return Outcome.Installed;
-                    if (!IsSharingViolation(process.ExitCode)) return Outcome.InstallerFailed;
+                    int exitCode;
+                    using (started)
+                    {
+                        if (started == null) return Outcome.InstallerFailed;
+                        var remaining = InstallTimeout - timer.Elapsed;
+                        if (remaining <= TimeSpan.Zero || !started.WaitForExit((int)remaining.TotalMilliseconds))
+                            return Outcome.TimedOut;
+                        exitCode = started.ExitCode;
+                    }
+                    // The bootstrapper exits before its child installer registers the runtime; give the
+                    // registration a bounded moment to land (the Ceprkac browser polls after exit for the
+                    // same reason) instead of reporting a failed install that is actually still finishing.
+                    if (WaitForRegistration(timer, cancellationToken)) return Outcome.Installed;
+                    if (!IsSharingViolation(exitCode)) break; // genuine failure: try once elevated below
                     if (attempt >= 2) return Outcome.FileInUse;
                     int delay = 2000 << attempt;
                     if (timer.ElapsedMilliseconds + delay >= InstallTimeout.TotalMilliseconds)
                         return Outcome.TimedOut;
-                    System.Threading.Thread.Sleep(delay);
+                    if (cancellationToken.WaitHandle.WaitOne(delay)) return Outcome.InstallerFailed;
                 }
+                // Per-user install did not take. Retry once elevated for a machine-wide install (the approach the
+                // Ceprkac browser falls back to). The user clicked Install, so a UAC prompt here is expected.
+                Process? elevated;
+                using (new FileStream(setup, FileMode.Open, FileAccess.Read, FileShare.Read))
+                {
+                    if (!IsSignedByMicrosoft(setup)) return Outcome.NotSignedByMicrosoft;
+                    if (timer.Elapsed >= InstallTimeout) return Outcome.TimedOut;
+                    try { elevated = StartSetup(setup, elevate: true, folder); }
+                    catch (Exception ex) { /* UAC declined or shell launch failure */ BestEffort.Debug(ex, "WebView2Installer.DownloadAndInstall(elevated)"); return Outcome.InstallerFailed; }
+                }
+                using (elevated)
+                {
+                    if (elevated == null) return Outcome.InstallerFailed;
+                    var remaining = InstallTimeout - timer.Elapsed;
+                    if (remaining <= TimeSpan.Zero || !elevated.WaitForExit((int)remaining.TotalMilliseconds))
+                        return Outcome.TimedOut;
+                }
+                return WaitForRegistration(timer, cancellationToken) ? Outcome.Installed : Outcome.InstallerFailed;
             }
             catch (Exception) { return Outcome.InstallerFailed; }
             finally
             {
                 try { Directory.Delete(folder, recursive: true); } catch (Exception ex) { /* left for the user's temp clean-up */ BestEffort.Debug(ex, "WebView2Installer.DownloadAndInstall()"); }
             }
+        }
+
+        /// <summary>Starts the bootstrapper either per-user (hidden) or elevated through the shell (UAC prompt).</summary>
+        private static Process? StartSetup(string setup, bool elevate, string folder)
+        {
+            var info = new ProcessStartInfo(setup, "/silent /install")
+            {
+                UseShellExecute = elevate,
+                CreateNoWindow = !elevate,
+                WorkingDirectory = folder,
+            };
+            if (elevate) info.Verb = "runas";
+            return Process.Start(info);
+        }
+
+        /// <summary>
+        /// Polls for the runtime registration until it appears, the poll budget or the overall install budget runs
+        /// out, or the caller cancels. Returns true only when the runtime is actually registered.
+        /// </summary>
+        private static bool WaitForRegistration(Stopwatch timer, CancellationToken cancellationToken)
+        {
+            var pollUntil = timer.Elapsed + RegistrationPollTimeout;
+            while (timer.Elapsed < pollUntil && timer.Elapsed < InstallTimeout)
+            {
+                if (IsRuntimeInstalled()) return true;
+                if (cancellationToken.WaitHandle.WaitOne(500)) return IsRuntimeInstalled();
+            }
+            return IsRuntimeInstalled();
         }
     }
 }

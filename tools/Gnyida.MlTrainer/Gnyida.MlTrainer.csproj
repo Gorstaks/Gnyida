@@ -19,7 +19,9 @@
     <ProjectReference Include="..\..\src\Gnyida.Core\Gnyida.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.ML" Version="4.0.2" />
-    <PackageReference Include="Microsoft.ML.FastTree" Version="4.0.2" />
+    <!-- Pinned to the exact version Gnyida.Core scores with. ML.NET guarantees a newer runtime reads older
+         models, not the reverse, so the trainer must never save a newer format than the consumer loads. -->
+    <PackageReference Include="Microsoft.ML" Version="3.0.1" />
+    <PackageReference Include="Microsoft.ML.FastTree" Version="3.0.1" />
   </ItemGroup>
 </Project>

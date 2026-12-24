@@ -26,6 +26,7 @@ namespace Gnyida.Agent
     {
         private readonly string _launchUrl;
         private readonly string _version;
+        private readonly System.Threading.CancellationTokenSource _webView2InstallCts = new();
 
         public AgentDashboardForm(string version, string launchUrl)
         {
@@ -204,7 +205,7 @@ namespace Gnyida.Agent
         {
             install.Enabled = false;
             progress.Text = "Downloading WebView2 from Microsoft and installing it. This can take a minute...";
-            System.Threading.Tasks.Task.Run(() => WebView2Installer.DownloadAndInstall()).ContinueWith(t =>
+            System.Threading.Tasks.Task.Run(() => WebView2Installer.DownloadAndInstall(_webView2InstallCts.Token)).ContinueWith(t =>
             {
                 var outcome = t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion ? t.Result : WebView2Installer.Outcome.InstallerFailed;
                 try { BeginInvoke(new Action(() => AfterWebView2Install(outcome, install, progress))); }
@@ -268,6 +269,17 @@ namespace Gnyida.Agent
                     $"Could not open folder:\n{path}\n\n{ex.Message}",
                     "Gnyida", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
+        }
+
+        /// <summary>Cancels any in-flight WebView2 install so its waits end promptly with the window.</summary>
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _webView2InstallCts.Cancel();
+                _webView2InstallCts.Dispose();
+            }
+            base.Dispose(disposing);
         }
 
     }
