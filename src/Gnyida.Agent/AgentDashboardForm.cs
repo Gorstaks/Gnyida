@@ -35,11 +35,13 @@ namespace Gnyida.Agent
 
             Text = "Gnyida";
             StartPosition = FormStartPosition.CenterScreen;
-            // Logical 1200x780 (minimum 980x640) scaled to the display DPI, kept inside the work area.
+            // Logical 1200x780 (minimum 980x640) scaled to the display DPI, but capped to a sane
+            // share of the work area: at 150%+ the raw scaled size would fill the whole screen.
             float scale = Math.Max(1f, DeviceDpi / 96f);
             var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
+            int maxWidth = (int)(area.Width * 0.7), maxHeight = (int)(area.Height * 0.85);
             Size Fit(int width, int height) => new Size(
-                Math.Min((int)(width * scale), area.Width), Math.Min((int)(height * scale), area.Height));
+                Math.Min((int)(width * scale), maxWidth), Math.Min((int)(height * scale), maxHeight));
             MinimumSize = Fit(980, 640);
             Size = Fit(1200, 780);
             BackColor = Color.FromArgb(0x0D, 0x11, 0x17);
