@@ -1,10 +1,7 @@
 # Changelog
-## [4.4.5] - 2026-12-25
-### Fixed - dashboard window opened too small on scaled displays (since 4.2.7)
-- The 4.2.7 sizing used `Control.DeviceDpi`, which in .NET Framework reports 96 unless the app opts into PerMonitorV2 via app.config - so the scale factor was always 1.0 and the window opened at raw 1200x780 pixels (two thirds of the intended size at 150%). The manifest's `dpiAware` was present and working all along. The form now reads the real system DPI via GDI `GetDeviceCaps(LOGPIXELSX)` and scales to it, keeping the 4.4.4 work-area caps.
 ## [4.4.4] - 2026-12-25
-### Fixed - dashboard window filled the whole screen on scaled displays
-- Since 4.2.7 the Agent sized the dashboard window as logical pixels x display scale, so at 150% on a 1080p screen it opened at 1800x1170 - effectively the full screen. The window is still scaled to the display DPI (text stays crisp) but is now capped to 70% of the work area width and 85% of its height, so it stays a normal settings window at any display scale. 100% displays are unchanged.
+### Fixed - dashboard window opened too small on scaled displays (since 4.2.7)
+- The 4.2.7 sizing used `Control.DeviceDpi`, which in .NET Framework reports 96 unless the app opts into PerMonitorV2 via app.config - so the scale factor was always 1.0 and the window opened at raw 1200x780 pixels (two thirds of the intended size at 150%). The manifest's `dpiAware` was present and working all along. The form now reads the real system DPI via GDI `GetDeviceCaps(LOGPIXELSX)` and scales to it, capped to 70% of the work area width and 85% of its height so smaller high-scale screens are not flooded.
 ## [4.4.3] - 2026-12-25
 ### Removed - GFocus firewall
 - GFocus, the default-deny WFP firewall with the `%ProgramData%\Gnyida\gfocus-allow.txt` allowlist and foreground-window learning, is removed. Gnyida is no longer a firewall: it installs no WFP filters, blocks no outbound traffic, and no longer deletes Windows Firewall, local Group Policy or IPsec rules from other sources. Removed: `GFocusService`/`GFocusGuard`/`GFocusPolicy`/`GFocusFilters` and the rest of the GFocus core, the Agent's `GFocusSensor` (foreground/navigation/media reporting), the dashboard Firewall page, the `gfocus` / `gfocus_status` / `gfocus_allowlist` IPC ops, the `--gfocus-allowlist` elevated helper, `WindowsFirewallLockdown` (foreign-rule deletion) and the policy script's foreign-rule/IPsec deletion. Windows Update, Microsoft Store, remote desktop and VPNs work out of the box again.
