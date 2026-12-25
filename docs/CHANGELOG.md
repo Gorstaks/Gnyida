@@ -1,4 +1,7 @@
 # Changelog
+## [4.4.5] - 2026-12-25
+### Fixed - dashboard window opened too small on scaled displays (since 4.2.7)
+- The 4.2.7 sizing used `Control.DeviceDpi`, which in .NET Framework reports 96 unless the app opts into PerMonitorV2 via app.config - so the scale factor was always 1.0 and the window opened at raw 1200x780 pixels (two thirds of the intended size at 150%). The manifest's `dpiAware` was present and working all along. The form now reads the real system DPI via GDI `GetDeviceCaps(LOGPIXELSX)` and scales to it, keeping the 4.4.4 work-area caps.
 ## [4.4.4] - 2026-12-25
 ### Fixed - dashboard window filled the whole screen on scaled displays
 - Since 4.2.7 the Agent sized the dashboard window as logical pixels x display scale, so at 150% on a 1080p screen it opened at 1800x1170 - effectively the full screen. The window is still scaled to the display DPI (text stays crisp) but is now capped to 70% of the work area width and 85% of its height, so it stays a normal settings window at any display scale. 100% displays are unchanged.

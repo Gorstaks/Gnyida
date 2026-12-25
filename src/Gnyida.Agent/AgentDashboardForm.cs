@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace Gnyida.Agent
@@ -35,9 +36,11 @@ namespace Gnyida.Agent
 
             Text = "Gnyida";
             StartPosition = FormStartPosition.CenterScreen;
-            // Logical 1200x780 (minimum 980x640) scaled to the display DPI, but capped to a sane
-            // share of the work area: at 150%+ the raw scaled size would fill the whole screen.
-            float scale = Math.Max(1f, DeviceDpi / 96f);
+            // Logical 1200x780 (minimum 980x640) scaled to the real display DPI, but capped to a
+            // sane share of the work area. Control.DeviceDpi reports 96 without the .NET
+            // PerMonitorV2 app.config opt-in even though this process is system DPI aware, which
+            // made the window open at raw pixel size on scaled displays since 4.2.7.
+            float scale = Math.Max(1f, DisplayDpi() / 96f);
             var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1920, 1080);
             int maxWidth = (int)(area.Width * 0.7), maxHeight = (int)(area.Height * 0.85);
             Size Fit(int width, int height) => new Size(
@@ -62,6 +65,19 @@ namespace Gnyida.Agent
 
             Load += OnFormLoad;
         }
+
+        /// <summary>The system display DPI from GDI. Reliable in a system-DPI-aware process,
+        /// unlike Control.DeviceDpi before the .NET PerMonitorV2 opt-in (see the sizing note).</summary>
+        private static int DisplayDpi()
+        {
+            IntPtr dc = GetDC(IntPtr.Zero);
+            try { return GetDeviceCaps(dc, 88 /* LOGPIXELSX */); }
+            finally { ReleaseDC(IntPtr.Zero, dc); }
+        }
+
+        [DllImport("user32.dll")] private static extern IntPtr GetDC(IntPtr hwnd);
+        [DllImport("user32.dll")] private static extern int ReleaseDC(IntPtr hwnd, IntPtr hdc);
+        [DllImport("gdi32.dll")] private static extern int GetDeviceCaps(IntPtr hdc, int index);
 
         private void OnFormLoad(object? sender, EventArgs e)
         {
