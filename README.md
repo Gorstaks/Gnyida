@@ -22,8 +22,6 @@ Gnyida is online-capable. The Service performs bounded HTTPS hash reputation che
 **Platform:** Windows 10/11 x64 - .NET Framework 4.8
 **Version:** 4.3.7 (single source of truth: `version.txt`)
 
-[GFocus](docs/GFocus.md) is always on: all inbound and outbound traffic is blocked except loopback, the allowlist (by default `gnyida`, `dhcp`, `dns`, `ncsi` and `store`), admitted programs, their live descendants and learned endpoints. Foreground windows qualify immediately. Other exposed windows qualify after three seconds. Edit the allowlist on the dashboard **Firewall** page. Windows Firewall rules from other sources are removed, and uninstall resets Windows Firewall to its defaults. Windows Update, remote desktop and VPNs stay blocked unless you allow them.
-
 3.4.5 integrates NanoAV coverage, fixes heuristic certificate removal, separates privacy observations from terminal behavior, and corrects inbound-only firewall policy. Approved DNS policy can reconcile automatically; IPsec/DNS/route configuration changes are monitored. See the [release scope](docs/RELEASE_3.4.5.md) and [red/blue review](docs/AUDIT_3.4.5.md).
 
 Gnyida targets standalone userland endpoint protection; another antivirus is optional.

@@ -78,9 +78,7 @@ namespace Gnyida.Core
                 {
                     Operation = operation, Store = store, RuleName = ruleName,
                     StatePath = journal, SystemDirectory = nativeSystemDirectory,
-                    SelfRules = isolation.Rules.ToArray(), RetiredSelfRules = SelfNetworkIsolation.RetiredRuleNames.ToArray(), RemoteAddresses = SelfNetworkBlockRule.RemoteAddresses,
-                    // GFocus: delete local GPO rules and IPsec rules on Apply (the allowlist is the only exception source).
-                    RemoveForeignRules = operation == "Apply"
+                    SelfRules = isolation.Rules.ToArray(), RetiredSelfRules = SelfNetworkIsolation.RetiredRuleNames.ToArray(), RemoteAddresses = SelfNetworkBlockRule.RemoteAddresses
                 });
                 // The fixed management script runs inside Gnyida.PolicyHost.exe (embedded there, never sent
                 // over a pipe), in a FullLanguage runspace. A powershell.exe child would inherit machine-wide

@@ -10,10 +10,11 @@ using Microsoft.Win32;
 namespace Gnyida.Core
 {
     /// <summary>
-    /// GFocus depends on Windows Firewall and the services under it. Disabling any of them silently turns
-    /// filtering off or stalls it, so every 5 seconds this restores each one's Windows default start type
-    /// and starts it if it is stopped. Every repair is logged. The GFocus filters themselves are re-checked
-    /// by <see cref="GFocusService"/>; firewall profiles by <see cref="LocalFirewallPolicyService"/>.
+    /// Gnyida's firewall-backed protections (self network isolation, the inbound baseline) depend on
+    /// Windows Firewall and the services under it. Disabling any of them silently turns filtering off
+    /// or stalls it, so every 5 seconds this restores each one's Windows default start type and starts
+    /// it if it is stopped. Every repair is logged. Firewall profiles and self-block rules are verified
+    /// by <see cref="LocalFirewallPolicyService"/>.
     /// </summary>
     public sealed class FirewallDependencyGuard : BackgroundService
     {
@@ -42,8 +43,8 @@ namespace Gnyida.Core
             new Dependency("RpcEptMapper", Automatic, true, "RPC endpoint mapper, required by BFE"),
             new Dependency("DcomLaunch", Automatic, true, "DCOM server process launcher, required by RPC"),
             new Dependency("NlaSvc", Automatic, true, "Network Location Awareness, selects the firewall profile"),
-            new Dependency("Dhcp", Automatic, true, "DHCP client, used by the dhcp allowlist entry"),
-            new Dependency("Dnscache", Automatic, true, "DNS client, used by the dns allowlist entry"),
+            new Dependency("Dhcp", Automatic, true, "DHCP client, automatic IP configuration"),
+            new Dependency("Dnscache", Automatic, true, "DNS client, name resolution"),
             // Filtering works without WMI, but Gnyida's firewall policy script (NetSecurity cmdlets) and its
             // change watcher do not, so local GPO and IPsec rules could no longer be removed.
             new Dependency("Winmgmt", Automatic, true, "WMI, used by Gnyida's firewall policy cleanup"),

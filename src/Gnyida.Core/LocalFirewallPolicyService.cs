@@ -42,9 +42,6 @@ namespace Gnyida.Core
         public LocalFirewallPolicyService(IWindowsFirewallPolicyBridge bridge, FirewallPolicyStatus status,
             ILogger<LocalFirewallPolicyService> logger, DnsRepairService? dnsPolicy = null)
         { _bridge = bridge; _status = status; _logger = logger; _dnsPolicy = dnsPolicy; }
-        private readonly WindowsFirewallLockdown _lockdown = new();
-        private readonly GFocusAllowlist _allowlist = new();
-
         protected override Task ExecuteAsync(CancellationToken ct) => Task.Run(() => RunAsync(ct), ct);
         private async Task RunAsync(CancellationToken ct)
         {
@@ -52,17 +49,6 @@ namespace Gnyida.Core
             using var group = Watch(@"SOFTWARE\Policies\Microsoft\WindowsFirewall");
             while (!ct.IsCancellationRequested)
             {
-                // GFocus owns Windows Firewall rules: delete every rule that is not a Gnyida block or an
-                // allowlist exception. Separate failure boundary so the inbound baseline still runs.
-                try
-                {
-                    int deleted = _lockdown.Apply(_allowlist.Current());
-                    if (deleted > 0) _logger.LogInformation("[FirewallPolicy] Deleted {Count} Windows Firewall rule(s) outside the GFocus allowlist", deleted);
-                }
-                catch (Exception ex) when (!(ex is OperationCanceledException))
-                {
-                    _logger.LogError(ex, "[FirewallPolicy] Could not remove Windows Firewall rules outside the GFocus allowlist; retrying");
-                }
                 try
                 {
                     var json = await _bridge.RunAsync("Apply", ct).ConfigureAwait(false);

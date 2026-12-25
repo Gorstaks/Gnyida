@@ -278,7 +278,6 @@ namespace Gnyida.Core
         private readonly UnifiedEtwSession? _etw;
         private readonly FirewallPolicyStatus? _firewallPolicy;
         private readonly DnsRepairService? _dnsRepair;
-        private readonly GFocusService? _gfocus;
         private byte[] _token = Array.Empty<byte>();
 
         // v2.0.4 CRIT-1: Server-side nonce tracking to prevent replay attacks within the 60s window.
@@ -298,10 +297,8 @@ namespace Gnyida.Core
             ILogger<ServiceAgentIpcHost> logger,
             MonitorRegistry? registry = null,
             CertRemediator? certRemediator = null,
-            JsonlEventLogger? eventLogger = null, DetectionEngine? detectionEngine = null, UnifiedEtwSession? etw = null, FirewallPolicyStatus? firewallPolicy = null, DnsRepairService? dnsRepair = null,
-            GFocusService? gfocus = null)
+            JsonlEventLogger? eventLogger = null, DetectionEngine? detectionEngine = null, UnifiedEtwSession? etw = null, FirewallPolicyStatus? firewallPolicy = null, DnsRepairService? dnsRepair = null)
         {
-            _gfocus = gfocus;
             _metrics = metrics;
             _weighted = weighted;
             _plugins = plugins;
@@ -616,28 +613,6 @@ namespace Gnyida.Core
                             response = JsonSerializer.Serialize(new { ok = true, status = "idle" });
                         }
                         break;
-                    case "gfocus":
-                        response = HandleGFocus(pipe, body);
-                        break;
-                    case "gfocus_status":
-                        response = _gfocus == null ? JsonSerializer.Serialize(new { ok = false, error = "gfocus_unavailable" })
-                            : JsonSerializer.Serialize(new { ok = true, path = GFocusAllowlist.DefaultPath,
-                                text = _gfocus.AllowlistText(), status = _gfocus.Status });
-                        break;
-                    case "gfocus_allowlist":
-                        // Changing the only exception list is host policy: elevated administrator caller only.
-                        if (_gfocus == null || !IsAdministratorClient(pipe))
-                        {
-                            response = JsonSerializer.Serialize(new { ok = false, error = "Elevated administrator approval is required." });
-                            break;
-                        }
-                        using (var allowDoc = JsonDocument.Parse(body))
-                        {
-                            var text = allowDoc.RootElement.TryGetProperty("text", out var textEl) ? textEl.GetString() ?? "" : "";
-                            _gfocus.SaveAllowlist(text);
-                        }
-                        response = JsonSerializer.Serialize(new { ok = true });
-                        break;
                     case "dns_inspect":
                         response = _dnsRepair == null ? JsonSerializer.Serialize(new { ok = false, error = "DNS repair unavailable" })
                             : JsonSerializer.Serialize(new { ok = true, data = _dnsRepair.Inspect() });
@@ -683,21 +658,6 @@ namespace Gnyida.Core
                 _logger.LogDebug(ex, "[IPC] Bad request");
                 await writer.WriteLineAsync("{\"ok\":false,\"error\":\"bad_request\"}").ConfigureAwait(false);
             }
-        }
-
-        // Sensor facts from the Agent in an interactive session. The token alone is not enough: the
-        // client must be the installed Agent image, and its pipe session bounds what it may report.
-        private string HandleGFocus(NamedPipeServerStream pipe, string body)
-        {
-            if (_gfocus == null) return JsonSerializer.Serialize(new { ok = false, error = "gfocus_unavailable" });
-            var session = PipeClientIdentity.AgentSession(pipe.SafePipeHandle);
-            if (session == null) return JsonSerializer.Serialize(new { ok = false, error = "gfocus_client" });
-            var report = JsonSerializer.Deserialize<GFocusReportBody>(body);
-            if (report == null || report.Pid <= 4 || report.Born <= 0 || string.IsNullOrWhiteSpace(report.Image)
-                || report.Image.Length > 1024 || !Enum.IsDefined(typeof(GFocusReportKind), report.Kind))
-                return JsonSerializer.Serialize(new { ok = false, error = "gfocus_body" });
-            bool queued = _gfocus.Report(new GFocusReport(report.Kind, session.Value, report.Pid, report.Born, report.Image));
-            return JsonSerializer.Serialize(new { ok = queued });
         }
 
         internal static bool IsAdministratorClient(NamedPipeServerStream pipe)
@@ -870,7 +830,7 @@ namespace Gnyida.Core
                 using var deadline = new CancellationTokenSource(timeoutMs);
                 using var pipe = new NamedPipeClientStream(
                     ".", ServiceAgentIpc.InstancePipeName, PipeDirection.InOut, PipeOptions.Asynchronous,
-                    op == "dns_repair" || op == "dns_restore" || op == "dns_recover" || op == "cert_distrust" || op == "gfocus_allowlist"
+                    op == "dns_repair" || op == "dns_restore" || op == "dns_recover" || op == "cert_distrust"
                         ? TokenImpersonationLevel.Identification : TokenImpersonationLevel.None);
                 var connectTask = pipe.ConnectAsync(timeoutMs);
                 await BoundedIpcRequest.WithinDeadlineAsync(connectTask, deadline.Token).ConfigureAwait(false);

@@ -75,14 +75,7 @@ function Invoke-GnyidaFirewallPolicy {
         return ((@($port.LocalPort) -join ',') -eq '68' -and (@($port.RemotePort) -join ',') -eq '67') -or
                ((@($port.LocalPort) -join ',') -eq '546' -and (@($port.RemotePort) -join ',') -eq '547')
     }
-    # GFocus allowlist exceptions, created and verified by the service (WindowsFirewallLockdown). Any other rule
-    # in this group or with this prefix is deleted there, so disabling these would only cut off the allowlist.
-    function Test-GFocusRule($rule) {
-        return [string]$rule.Group -ceq 'Gnyida GFocus' -and (([string]$rule.DisplayName).StartsWith('Gnyida-GFocus-', [StringComparison]::Ordinal) -or
-            ([string]$rule.Name).StartsWith('Gnyida-GFocus-', [StringComparison]::Ordinal))
-    }
     function Test-EssentialInbound($rule) {
-        if (Test-GFocusRule $rule) { return $true }
         if (Test-Dhcp $rule) { return $true }
         $port = $rule | Get-NetFirewallPortFilter
         $app = $rule | Get-NetFirewallApplicationFilter
@@ -196,23 +189,6 @@ function Invoke-GnyidaFirewallPolicy {
                 Save-State
                 $profile | Set-NetFirewallProfile -DefaultInboundAction Block -Enabled True
             }
-        }
-        if ($Request.RemoveForeignRules) {
-            # GFocus: the allowlist is the only source of exceptions. Delete every rule in the local
-            # Group Policy store except Gnyida's own blocks (PersistentStore is handled by the service
-            # over COM), and every IPsec connection security and main mode rule in both local stores.
-            if ($store -eq 'localhost') {
-                $foreign = @($inventory | Where-Object {
-                    -not (([string]$_.Name).StartsWith('Gnyida', [StringComparison]::Ordinal) -and [string]$_.Action -eq 'Block') })
-                if ($foreign.Count -gt 0) {
-                    $foreign | Remove-NetFirewallRule; $changed += $foreign.Count
-                    $inventory = @(Get-NetFirewallRule -PolicyStore $store)
-                }
-            }
-            $ipsec = @(Get-NetIPsecRule -PolicyStore $store)
-            if ($ipsec.Count -gt 0) { $ipsec | Remove-NetIPsecRule; $changed += $ipsec.Count }
-            $mainMode = @(Get-NetIPsecMainModeRule -PolicyStore $store)
-            if ($mainMode.Count -gt 0) { $mainMode | Remove-NetIPsecMainModeRule; $changed += $mainMode.Count }
         }
         foreach ($rule in $inventory) {
             if ([string]$rule.Direction -ne 'Inbound' -or [string]$rule.Action -ne 'Allow') { continue }

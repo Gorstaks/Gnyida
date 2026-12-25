@@ -79,9 +79,11 @@ try {
         }
     }
     Assert-Smoke $result.LocalGpoAvailable 'Local computer GPO is available on the Windows runner'
-    # GFocus: the allowlist is the only exception source, so foreign local-GPO rules are deleted outright.
-    Assert-Smoke (@(Get-NetFirewallRule -PolicyStore localhost | Where-Object { $_.Name -eq ($prefix + '-GPO-IN') }).Count -eq 0) 'Foreign local-GPO inbound rule is deleted'
-    Assert-Smoke (@(Get-NetFirewallRule -PolicyStore localhost | Where-Object { $_.Name -like 'Gnyida-Offline-*' -and $_.Action -eq 'Block' }).Count -gt 0) 'Gnyida local-GPO block rules survive the deletion'
+    # GFocus is removed: foreign rules are no longer deleted. A foreign local-GPO inbound allow is
+    # journaled and disabled like any other unapproved inbound exception.
+    Assert-Smoke (@(Get-NetFirewallRule -PolicyStore localhost | Where-Object { $_.Name -eq ($prefix + '-GPO-IN') }).Count -eq 1) 'Foreign local-GPO inbound rule is retained'
+    Assert-Smoke ((Get-NetFirewallRule -PolicyStore localhost -Name ($prefix + '-GPO-IN')).Enabled -eq 'False') 'Foreign local-GPO inbound rule is disabled'
+    Assert-Smoke (@(Get-NetFirewallRule -PolicyStore localhost | Where-Object { $_.Name -like 'Gnyida-Offline-*' -and $_.Action -eq 'Block' }).Count -gt 0) 'Gnyida local-GPO block rules survive'
     Assert-Smoke $result.SelfBlocksEffective 'Real ActiveStore reports the two inbound image blocks covering Service, Agent and Guard fully effective'
     Assert-Smoke ((Get-NetFirewallRule -PolicyStore PersistentStore -Name ($prefix + '-IN')).Enabled -eq 'False') 'Unapproved local inbound rule is retained and disabled'
     Assert-Smoke ((Get-NetFirewallRule -PolicyStore PersistentStore -Name ($prefix + '-OUT')).Enabled -eq 'True') 'Outbound allow rule remains enabled'

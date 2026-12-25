@@ -21,13 +21,6 @@
     <ProjectReference Include="..\Gnyida.Core\Gnyida.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <!-- GFocus sensor: browser address bar and media control hit tests. -->
-    <Reference Include="UIAutomationClient" />
-    <Reference Include="UIAutomationTypes" />
-    <Reference Include="WindowsBase" />
-  </ItemGroup>
-
-  <ItemGroup>
     <!-- Edge/Chromium dashboard host. Requires the Edge WebView2 Runtime on the target
          (pre-installed on current Win10/11). AgentDashboardForm falls back to the legacy
          WinForms WebBrowser (IE11 emulation) when the runtime is unavailable, so a missing

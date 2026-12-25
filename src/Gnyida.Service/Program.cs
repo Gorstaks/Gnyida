@@ -44,23 +44,6 @@ namespace Gnyida.Service
                 catch (Exception ex) { Console.Error.WriteLine(ex.Message); Environment.ExitCode = 1; }
                 return;
             }
-            // Elevated helper for the dashboard GFocus allowlist editor. The service writes the file.
-            if (args.Length == 2 && args[0] == "--gfocus-allowlist")
-            {
-                if (UserSessionPrivilege.IsCurrentProcessUnprivileged()) { Environment.ExitCode = 5; return; }
-                try
-                {
-                    if (args[1].Length > 32000) throw new ArgumentException("Allowlist is too large.");
-                    string text = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(args[1]));
-                    string body = System.Text.Json.JsonSerializer.Serialize(new { text });
-                    string? result = await ServiceAgentIpcClient.RequestAsync("gfocus_allowlist", body, 15000);
-                    if (result == null) { Environment.ExitCode = 1; return; }
-                    using var document = System.Text.Json.JsonDocument.Parse(result);
-                    Environment.ExitCode = document.RootElement.TryGetProperty("ok", out var ok) && ok.GetBoolean() ? 0 : 1;
-                }
-                catch (Exception ex) { Console.Error.WriteLine(ex.Message); Environment.ExitCode = 1; }
-                return;
-            }
             // Isolated hard-fault attribution - no host, no monitors, no response actions.
             if (args.Length >= 1 && args[0].Equals("--pagefault-diag", StringComparison.OrdinalIgnoreCase))
             {
@@ -589,9 +572,9 @@ services.AddHostedService<StartupSelfTest>();
                     services.AddHostedService<OpsMetricsPublisher>();
                     // v2.0: authenticated Service<->Agent named pipe (RT-HIGH-4)
                     services.AddHostedService<ServiceAgentIpcHost>();
-                    // GFocus: persistent default-deny network baseline plus foreground-learned permits.
-                    services.AddSingleton<GFocusService>();
-                    services.AddHostedService(sp => sp.GetRequiredService<GFocusService>());
+                    // One-shot upgrade cleanup: remove the retired GFocus persistent network
+                    // baseline so upgraded machines are not left behind a default deny.
+                    services.AddHostedService<GFocusCleanupService>();
                     // Keeps BFE, Windows Firewall and the services they need enabled and running.
                     services.AddHostedService<FirewallDependencyGuard>();
                     // v2.0: signed correlation rule packs -> PluginRegistry

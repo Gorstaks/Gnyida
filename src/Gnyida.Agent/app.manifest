@@ -4,8 +4,7 @@
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false" /></requestedPrivileges></security>
   </trustInfo>
-  <!-- System DPI aware from start. The GFocus sensor loads UI Automation/WPF assemblies, which otherwise switch the
-       process to DPI aware at run time and show the dashboard at raw pixel size on scaled displays.
+  <!-- System DPI aware from start, so the dashboard shows at the right size on scaled displays.
        AgentDashboardForm sizes itself from DeviceDpi. -->
   <application xmlns="urn:schemas-microsoft-com:asm.v3">
     <windowsSettings>

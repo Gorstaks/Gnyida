@@ -266,12 +266,11 @@ pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; color:
     </div>
     <div class="side-status busy" id="side-status" role="status"><div class="status-dot"></div><span id="side-status-text">Checking...</span></div>
     <nav class="nav" id="sidebar-nav">
-        <!-- Six tabs. data-pages lists the page sections each tab shows; Tools adds the selected tool (see TOOL_PAGES). -->
+        <!-- Five tabs. data-pages lists the page sections each tab shows; Tools adds the selected tool (see TOOL_PAGES). -->
         <div class="nav-item active" data-page="protection" data-pages="overview protections" title="Am I safe? Status and everything Gnyida protects you from"><svg viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.4 3 8.3 7 9.5 4-1.2 7-5.1 7-9.5V6l-7-3z"/><path d="m9 12 2 2 4-4"/></svg><span>Protection</span></div>
         <div class="nav-item" data-page="activity" data-pages="events quarantine" title="What Gnyida saw and did, and files it put aside"><svg viewBox="0 0 24 24"><path d="M3 12h4l3 8 4-16 3 8h4"/></svg><span>Activity</span></div>
         <div class="nav-item" data-page="help" data-pages="report safety" title="Report to police and personal safety advice"><svg viewBox="0 0 24 24"><path d="M12 21s-7-4.4-7-10.5A4.5 4.5 0 0 1 12 7a4.5 4.5 0 0 1 7 3.5C19 16.6 12 21 12 21z"/></svg><span>Get help</span></div>
         <div class="nav-item" data-page="tools" data-pages="toolbar" title="Scans, DNS setup, program inspector and diagnostics"><svg viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2.4-.6-.6-2.4z"/></svg><span>Tools</span></div>
-        <div class="nav-item" data-page="firewall" data-pages="gfocus" title="GFocus firewall: everything is blocked except the allowlist"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="M3 10h18M3 15h18M9 5v5M15 10v5M9 15v4"/></svg><span>Firewall</span></div>
         <div class="nav-item" data-page="about" data-pages="about" title="What Gnyida can and can't do"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>About</span></div>
     </nav>
     <div class="sidebar-foot">
@@ -390,22 +389,6 @@ pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; color:
             <div class="panel">
                 <div class="panel-header"><h3>Security audit</h3><button class="btn" id="audit-download" disabled onclick="downloadSecurityAudit()">Download audit JSON</button></div>
                 <div class="panel-body"><p>Run a full scan to collect hardening configuration and recent activity. The download contains account names, addresses and application paths; review it before sharing.</p><div id="security-audit">No audit collected yet.</div></div>
-            </div>
-        </div>
-
-        <!-- FIREWALL (GFocus) -->
-        <div class="page" id="page-gfocus">
-            <div class="panel">
-                <div class="panel-header"><h3>GFocus firewall</h3><button class="btn" onclick="loadGFocus()">Refresh</button></div>
-                <div class="panel-body">
-                    <p>The allowlist grants standing access. Foreground apps get outbound access immediately. Other visible apps qualify after three seconds. All live descendants in the same session and logon inherit access. Access renews while visible and expires 30 seconds after the last report. Learned endpoints remain available until the program exits. Windows Firewall rules from other programs, Group Policy and IPsec are removed, so this list is the only way to add an exception.</p>
-                    <p>One entry per line: <strong>gnyida</strong> (Gnyida itself), <strong>dhcp</strong> (IP address from the router), <strong>dns</strong> (name lookups), <strong>ncsi</strong> (Windows internet connectivity check), <strong>store</strong> (Microsoft Store and licensing, TCP 443, plus temporary download access on TCP 80/443 while Store is visible), <strong>ipv6</strong> (IPv6 neighbor discovery), or the full path to a program, for example <code>C:\Program Files\Mozilla Firefox\firefox.exe</code>. Lines starting with # are comments. Saving asks for Windows administrator approval.</p>
-                    <textarea id="gf-text" spellcheck="false" style="width:100%;min-height:260px;font-family:Consolas,monospace;font-size:12px" maxlength="20000"></textarea>
-                    <button type="button" class="btn btn-primary" id="gf-save" onclick="saveGFocus()">Save allowlist</button>
-                    <p id="gf-message" aria-live="polite"></p>
-                    <h4>Allowed right now</h4>
-                    <pre id="gf-status" style="white-space:pre-wrap"></pre>
-                </div>
             </div>
         </div>
 
@@ -775,8 +758,7 @@ var PAGE_LOADERS = {
     report: function() { loadReportPacks(); },
     tools: function() { refreshDiagnostics(); },
     ops: function() { loadOps(); },
-    modules: function() { loadModuleAuditor(); },
-    gfocus: function() { loadGFocus(); }
+    modules: function() { loadModuleAuditor(); }
 };
 function showPages(ids) {
     var pages = document.getElementsByClassName('page'), wanted = {}, i;
@@ -1890,34 +1872,6 @@ function remediateModule(pid, path) {
     });
 }
 
-// GFocus firewall allowlist. The service owns the file; saving goes through an elevated helper.
-function loadGFocus() {
-    apiCall('/api/gfocus', {}, function(res) {
-        var message = document.getElementById('gf-message');
-        if (!res || !res.ok) { message.textContent = (res && res.error) || 'Gnyida service unavailable.'; return; }
-        if (res.text == null) message.textContent = 'The allowlist file could not be read: ' + res.path;
-        else { document.getElementById('gf-text').value = res.text; message.textContent = res.path; }
-        var lines = res.status || [];
-        document.getElementById('gf-status').textContent = lines.length ? lines.join('\n') : 'Only the allowlist. No program is learning right now.';
-    });
-}
-function saveGFocus() {
-    var text = document.getElementById('gf-text').value;
-    if (!/^\s*gnyida\s*$/im.test(text) && !confirm('The allowlist has no "gnyida" line. Gnyida itself will be blocked from the network. Save anyway?')) return;
-    var button = document.getElementById('gf-save');
-    ensureCsrf(function(csrf) {
-        button.disabled = true;
-        document.getElementById('gf-message').textContent = 'Waiting for administrator approval…';
-        apiCall('/api/gfocus/save', { method: 'POST', headers: { 'X-CSRF-Token': csrf, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ text: text }) }, function(res) {
-            button.disabled = false;
-            if (!res || !res.ok) { document.getElementById('gf-message').textContent = (res && res.error) || 'The allowlist was not saved.'; return; }
-            document.getElementById('gf-message').textContent = 'Saved. Changes apply within a few seconds.';
-            setTimeout(loadGFocus, 3000);
-        });
-    });
-}
-
 // Offline DNS inspection and administrator-approved repair.
 var dnsInspection = null;
 function loadDnsRepair() {
@@ -1934,7 +1888,7 @@ function loadDnsRepair() {
         var select = document.getElementById('dns-adapter');
         select.innerHTML = adapters.map(function(a, i) { return '<option value="' + i + '">' + esc(a.Name) + '</option>'; }).join('');
         document.getElementById('dns-message').textContent = dnsInspection.LastResult ?
-            dnsInspection.LastResult.Operation + ': ' + dnsInspection.LastResult.Status + ' (' + dnsInspection.LastResult.StartedAt + ') — ' + dnsInspection.LastResult.Detail : dnsInspection.Scope;
+            dnsInspection.LastResult.Operation + ': ' + dnsInspection.LastResult.Status + ' (' + dnsInspection.LastResult.StartedAt + ') â€” ' + dnsInspection.LastResult.Detail : dnsInspection.Scope;
         showDnsAdapter();
     });
 }
@@ -1950,10 +1904,10 @@ function showDnsAdapter() {
     document.getElementById('dns-repair').disabled = !adapter || !adapter.Eligible || pending.length > 0;
     if (pending.length) document.getElementById('dns-detail').textContent += '\nInterrupted transaction requires explicit recovery or administrator review before another repair.';
     var recovery = pending.filter(function(r) { return r.RecoveryAvailable; });
-    document.getElementById('dns-recovery-transaction').innerHTML = recovery.map(function(r) { return '<option value="' + esc(r.Id) + '">' + esc(r.Profile + ' — ' + r.Phase + ' — ' + r.CreatedAt) + '</option>'; }).join('');
+    document.getElementById('dns-recovery-transaction').innerHTML = recovery.map(function(r) { return '<option value="' + esc(r.Id) + '">' + esc(r.Profile + ' â€” ' + r.Phase + ' â€” ' + r.CreatedAt) + '</option>'; }).join('');
     document.getElementById('dns-recover').disabled = !adapter || !adapter.Eligible || recovery.length === 0;
     var records = dnsInspection ? (dnsInspection.Transactions || []).filter(function(r) { return adapter && r.AdapterId.toLowerCase() === adapter.Id.toLowerCase() && r.Phase === 'Verified'; }) : [];
-    document.getElementById('dns-transaction').innerHTML = records.map(function(r) { return '<option value="' + esc(r.Id) + '">' + esc(r.Profile + ' — ' + r.CreatedAt) + '</option>'; }).join('');
+    document.getElementById('dns-transaction').innerHTML = records.map(function(r) { return '<option value="' + esc(r.Id) + '">' + esc(r.Profile + ' â€” ' + r.CreatedAt) + '</option>'; }).join('');
     document.getElementById('dns-restore').disabled = !adapter || !adapter.Eligible || pending.length > 0 || records.length === 0;
 }
 function approveDnsRepair(restore, recover) {
@@ -1973,7 +1927,7 @@ function approveDnsRepair(restore, recover) {
         document.getElementById('dns-repair').disabled = true;
         document.getElementById('dns-restore').disabled = true;
         document.getElementById('dns-recover').disabled = true;
-        document.getElementById('dns-message').textContent = 'Waiting for administrator approval and verified result…';
+        document.getElementById('dns-message').textContent = 'Waiting for administrator approval and verified resultâ€¦';
         apiCall(recover ? '/api/dns/recover' : restore ? '/api/dns/restore' : '/api/dns/repair', { method: 'POST',
             headers: { 'X-CSRF-Token': csrf, 'Content-Type': 'application/json' }, body: body }, function(res) {
             if (!res || !res.ok) alert((res && res.error) || 'DNS operation failed');

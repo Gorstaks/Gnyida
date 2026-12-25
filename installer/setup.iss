@@ -65,7 +65,8 @@ Type: filesandordirs; Name: "{app}\GVPN"
 Type: files; Name: "{group}\GVPN.lnk"
 ; 4.0.6 shipped only the certificate as DistrustedCertificate.reg; 4.0.7 ships the full Restrictions.reg again.
 Type: files; Name: "{app}\DistrustedCertificate.reg"
-; 4.2.3-4.2.5 shipped GFocus as a separate opt-in program. It is now built into the service and Agent.
+; 4.2.3-4.2.5 shipped GFocus as a separate opt-in program (later built into the service and Agent,
+; removed in 4.4.3). Delete leftovers from those versions.
 Type: filesandordirs; Name: "{app}\GFocus"
 
 
