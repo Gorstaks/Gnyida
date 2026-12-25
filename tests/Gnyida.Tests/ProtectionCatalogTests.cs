@@ -99,12 +99,12 @@ namespace Gnyida.Tests
             Assert.Contains("apiCall('/api/protections'", page);
         }
         [Fact]
-        public void Sidebar_HasSixTabs_AndEveryPageSectionIsReachable()
+        public void Sidebar_HasFiveTabs_AndEveryPageSectionIsReachable()
         {
             string page = Read("src", "Gnyida.Agent", "Dashboard", "dashboard.html");
             var tabs = Regex.Matches(page, @"class=""nav-item[^""]*"" data-page=""(\w+)"" data-pages=""([\w ]*)""")
                 .Cast<Match>().ToDictionary(m => m.Groups[1].Value, m => m.Groups[2].Value);
-            Assert.Equal(new[] { "protection", "activity", "help", "tools", "firewall", "about" }, tabs.Keys.ToArray());
+            Assert.Equal(new[] { "protection", "activity", "help", "tools", "about" }, tabs.Keys.ToArray());
             var toolPages = Regex.Match(page, @"var TOOL_PAGES = \{([^}]*)\}").Groups[1].Value;
             var reachable = new HashSet<string>(tabs.Values.SelectMany(v => v.Split(' ')));
             foreach (Match m in Regex.Matches(toolPages, @"'(\w+)'")) reachable.Add(m.Groups[1].Value);
