@@ -796,20 +796,89 @@ oast.pro
 canarytokens.com
 canarytokens.org
 webhookrelay.com
+requestcatcher.com
+postb.in
+ptsv2.com
+ptsv3.com
+putsreq.com
+webhook.cool
+requestinspector.com
+rbaskets.in
+dnslog.cn
+ceye.io
+burpcollaborator.net
 
+# Hosts that accept an anonymous HTTPS POST into a chat, automation or push-notification channel.
+# Exact host match; an entry starting with "." also matches every subdomain (tenant hosts).
 [webhook.commsExfilHosts]
 discord.com
 discordapp.com
+ptb.discord.com
+canary.discord.com
 api.telegram.org
 hooks.slack.com
+slack.com
+media.guilded.gg
+guilded.gg
+.webhook.office.com
+chat.googleapis.com
+webexapis.com
+hooks.zapier.com
+maker.ifttt.com
+hook.integromat.com
+hook.us1.make.com
+hook.eu1.make.com
+hook.us2.make.com
+hook.eu2.make.com
+oapi.dingtalk.com
+open.feishu.cn
+open.larksuite.com
+qyapi.weixin.qq.com
+notify-api.line.me
+api.line.me
+api.pushover.net
+api.pushbullet.com
+ntfy.sh
 
 [webhook.urlFragments]
 discord.com/api/webhooks
 discordapp.com/api/webhooks
+discord.com/api/v6/webhooks
+discord.com/api/v8/webhooks
+discord.com/api/v9/webhooks
+discord.com/api/v10/webhooks
+discordapp.com/api/v6/webhooks
+discordapp.com/api/v8/webhooks
+discordapp.com/api/v9/webhooks
+discordapp.com/api/v10/webhooks
 api.telegram.org/bot
+api.telegram.org/file/bot
 hooks.slack.com/
+slack.com/api/chat.postmessage
+slack.com/api/files.upload
 webhook.site/
 telegram-bot
+guilded.gg/webhooks
+guilded.gg/api/webhooks
+webhook.office.com/webhookb2
+outlook.office.com/webhook/
+chat.googleapis.com/v1/spaces
+webexapis.com/v1/webhooks/incoming
+hooks.zapier.com/hooks/catch
+maker.ifttt.com/trigger
+hook.integromat.com/
+hook.us1.make.com/
+hook.eu1.make.com/
+hook.us2.make.com/
+hook.eu2.make.com/
+oapi.dingtalk.com/robot/send
+open.feishu.cn/open-apis/bot
+open.larksuite.com/open-apis/bot
+qyapi.weixin.qq.com/cgi-bin/webhook
+notify-api.line.me/api/notify
+api.pushover.net/1/messages
+api.pushbullet.com/v2/pushes
+ntfy.sh/
 
 # UserlandProtocolHeuristics.CovertMeshProcessNames.
 [mesh.processNames]
@@ -912,6 +981,17 @@ Gnyida
 [credRead.sshKeySuffixes]
 "\id_rsa"
 "\id_ed25519"
+
+# Browser web-app session storage (Discord, and any site that keeps its login token in localStorage).
+# A store matches when the path holds the storage fragment AND one of the browser profile roots
+# (Chromium "User Data", WebView2 "EBWebView" - Ceprkac and other WebView2 apps - and Opera).
+[credRead.browserStorageFragments]
+"\local storage\leveldb\"
+
+[credRead.browserProfileRoots]
+"\user data\"
+"\ebwebview\"
+"\opera software\"
 
 [credRead.chatSessionStores]
 "\discord\local storage\leveldb\"

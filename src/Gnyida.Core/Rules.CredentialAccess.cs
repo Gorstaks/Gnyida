@@ -35,8 +35,10 @@ namespace Gnyida.Core
         public DetectionEvent? Evaluate(FusedTelemetryContext context)
         {
             if (context.TriggeringEvent is not FileActivityTelemetry file ||
-                file.ProcessId <= 4 || file.OperationType != "READ" ||
-                !CredentialReadTracker.IsSensitivePath(file.FilePath)) return null;
+                file.ProcessId <= 4 || file.OperationType != "READ") return null;
+            bool sessionStore = !CredentialReadTracker.IsSensitivePath(file.FilePath) &&
+                                CredentialReadTracker.IsBrowserSessionStore(file.FilePath);
+            if (!sessionStore && !CredentialReadTracker.IsSensitivePath(file.FilePath)) return null;
 
             // Pin the lifetime when available. A delayed read from a previous PID occupant
             // must not corroborate a payload in a replacement process.
@@ -66,6 +68,9 @@ namespace Gnyida.Core
                     image = null;
             }
 
+            // The owning browser reads its own web-app storage constantly; only another reader is evidence.
+            if (sessionStore && ownership == CredentialStoreOwnership.Owner) return null;
+
             var metadata = new Dictionary<string, string>
             {
                 ["SensitiveFileAccess"] = "true", ["FilePath"] = file.FilePath,
@@ -73,6 +78,7 @@ namespace Gnyida.Core
                 ["ProcessCreationTime"] = creationTime
             };
             if (owner != null) metadata["StoreOwner"] = owner.Name;
+            if (sessionStore) metadata["StoreKind"] = "BrowserSessionStorage";
             if (image != null) metadata["ImagePath"] = image;
 
             return new DetectionEvent

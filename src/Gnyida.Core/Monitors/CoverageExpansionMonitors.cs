@@ -567,6 +567,13 @@ namespace Gnyida.Core
             "MicrosoftEdge", "msedgewebview2"
         };
 
+        // Chat clients deliver files and links from strangers. None of them needs a shell or script host to run.
+        internal static readonly HashSet<string> ChatParents = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "discord", "discordptb", "discordcanary", "discorddevelopment", "slack", "telegram",
+            "whatsapp", "signal", "element", "guilded", "viber", "skype",
+        };
+
         private static readonly HashSet<string> OfficeParents = new(StringComparer.OrdinalIgnoreCase)
         {
             "winword", "excel", "powerpnt", "outlook", "msaccess", "mspub", "onenote",
@@ -638,6 +645,7 @@ namespace Gnyida.Core
                         var parentStem = Gnyida.Core.StringNet48.ReplaceIgnoreCase(parentName, ".exe", "");
                         bool fromBrowser = BrowserParents.Contains(parentStem);
                         bool fromOffice = OfficeParents.Contains(parentStem);
+                        bool fromChat = ChatParents.Contains(parentStem);
 
                         string? path = null;
                         try { path = SecurityValidation.GetProcessImagePath(pid); } catch (Exception ex) { _logger.LogDebug(ex, "[InitialAccessMonitor] ScanAsync #1 failed"); }
@@ -654,7 +662,8 @@ namespace Gnyida.Core
                                           (path.IndexOf(@"\AppData\Local\Temp\", StringComparison.OrdinalIgnoreCase) >= 0) &&
                                           LolBins.Contains(name);
 
-                        if (!(fromBrowser || fromOffice || (stagingChild && LolBins.Contains(name)) || isoContext))
+                        if (!(fromBrowser || fromOffice || (fromChat && LolBins.Contains(name)) ||
+                              (stagingChild && LolBins.Contains(name)) || isoContext))
                             continue;
 
                         // Skip signed system LOLBins spawned by Office for legitimate print/export? 
@@ -672,6 +681,12 @@ namespace Gnyida.Core
                         {
                             rule = "Initial Access: Browser Spawned LOLBin";
                             evidence = $"Browser parent '{parentName}' (PID {parentPid}) spawned '{proc.ProcessName}' (PID {pid})";
+                            conf = 0.84;
+                        }
+                        else if (fromChat && LolBins.Contains(name))
+                        {
+                            rule = "Initial Access: Chat App Spawned LOLBin";
+                            evidence = $"Chat app parent '{parentName}' (PID {parentPid}) spawned '{proc.ProcessName}' (PID {pid})";
                             conf = 0.84;
                         }
                         else if (fromOffice && LolBins.Contains(name))

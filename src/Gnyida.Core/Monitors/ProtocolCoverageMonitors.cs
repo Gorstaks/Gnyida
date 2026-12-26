@@ -59,6 +59,8 @@ namespace Gnyida.Core
             "slack", "slack-update",
             "whatsapp", "telegram", "telegram-desktop",
             "signal", "element", "wire", "viber",
+            // Desktop clients of the webhook platforms (identity still needs install path or a valid signature).
+            "guilded", "dingtalk", "feishu", "lark", "wxwork", "line", "mattermost", "rocket.chat", "zulip",
             "linphone", "microsip", "3cx", "zoiper", "bria",
             "xlite", "eyebeam", "phoner", "jitsi", "ringcentral",
             "webex", "atmgr", "ciscocollabhost",
@@ -669,7 +671,13 @@ namespace Gnyida.Core
             if (h.Length == 0) return false;
             foreach (var s in CommsExfilHosts)
             {
-                if (h.Equals(s, StringComparison.Ordinal)) return true;
+                // ".webhook.office.com" covers every tenant host (contoso.webhook.office.com) and the bare host.
+                if (s.StartsWith(".", StringComparison.Ordinal))
+                {
+                    if (h.EndsWith(s, StringComparison.Ordinal) ||
+                        h.Equals(s.Substring(1), StringComparison.Ordinal)) return true;
+                }
+                else if (h.Equals(s, StringComparison.Ordinal)) return true;
             }
             return false;
         }
@@ -1920,8 +1928,8 @@ namespace Gnyida.Core
                         "A non-browser process contacted a disposable HTTP callback host " +
                         "(disposable request-capture service). Credential-exfil sink. Kill-grade C2.",
                     UserlandProtocolHeuristics.WebhookKind.CommsPlatformAbuse =>
-                        "Script host or Temp/Downloads binary has HTTPS after Discord/Telegram/Slack bot-API DNS " +
-                        "from this PID. Official Discord/Telegram/Slack apps never emit this rule. Kill-grade C2.",
+                        "Script host or Temp/Downloads binary has HTTPS after webhook-platform DNS (chat, automation or " +
+                        "push-notification ingress) from this PID. The platforms' own apps never emit this rule. Kill-grade C2.",
                     UserlandProtocolHeuristics.WebhookKind.UrlInContent =>
                         "A webhook URL is on the command line (scripted exfil). Kill-grade C2.",
                     _ => "Webhook-shaped exfil.",

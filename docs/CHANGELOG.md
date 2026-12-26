@@ -6,6 +6,19 @@
 - The image is only classified for the PID lifetime the read was pinned to, and the lifetime is checked again after the lookup, so a reused PID is never attributed. Otherwise the read is `Unknown`.
 - Attribution only: the read stays Tier2/LogOnly, the rule name and correlation markers are unchanged, and the existing infostealer chains (credential read + C2, injected payload + read) still decide containment. No audit policy, file SACL or Security-log polling is added; the guard reuses the existing kernel file telemetry.
 
+### Added - browser web-app session storage is a credential store
+- Discord used in a browser (Chrome, Edge, Brave, Opera, Firefox, or a WebView2 app such as Ceprkac) keeps its login token in the browser's localStorage, which no store list covered. Kernel-File reads of Chromium/WebView2/Opera `Local Storage` database files and Firefox per-site `ls\data.sqlite` now produce the credential-store read, with the owner classified as above. The owning browser's own reads are dropped (it reads them constantly); any other reader is a chain leg, so a token read followed by C2 or an upload to any webhook platform from the same process completes the credential-harvest kill.
+- Kept out of the file-watcher path list, so browser writes never trigger a holder lookup.
+
+### Changed - webhook exfiltration covers every common platform
+- Besides Discord, Telegram and Slack: Microsoft Teams incoming webhooks (every `*.webhook.office.com` tenant), Google Chat, Webex, Guilded, Zapier, Make/Integromat, IFTTT, DingTalk, Feishu/Lark, WeCom, LINE, Pushover, Pushbullet, ntfy, and Slack's bot API (`slack.com`). Subdomain entries match tenant hosts only on a label boundary.
+- Discord bypasses closed: `canary.discord.com` / `ptb.discord.com` and versioned paths (`/api/v6`-`/api/v10/webhooks`) were not matched.
+- More request-capture sinks (requestcatcher, postb.in, ptsv2/3, putsreq, webhook.cool, requestinspector, rbaskets, dnslog.cn, ceye.io, burpcollaborator).
+- Tiers unchanged: a webhook URL on a command line or a script host / Temp / Downloads binary posting to a platform is kill-grade; any other unverified process is the observe-only seed that completes the credential-harvest chain with a credential-store read. The platforms' own desktop clients (now including Guilded, DingTalk, Feishu/Lark, WeCom, LINE, Mattermost, Rocket.Chat, Zulip) are identity-checked as before.
+
+### Added - chat apps as initial-access parents
+- A shell or script host started by Discord, Slack, Telegram, WhatsApp, Signal, Element, Guilded, Viber or Skype is `Initial Access: Chat App Spawned LOLBin` (Tier2), the same leg browsers and Office already had: it completes the initial-access chain with C2, injection or script abuse on the same process.
+
 ### Added - sanity checkup (built-in tool sweep that feeds correlation)
 - `SanityCheckupService` sweeps the machine about every 15 minutes (jittered) with Windows' own tools - `tasklist` for running processes and `schtasks /query /xml` for scheduled tasks - plus Run/RunOnce keys (machine and every loaded user hive), service image paths and Startup folders. It is a second opinion next to Gnyida's live monitors, meant to flush out an intruder that slipped past them.
 - Nothing is shown to the user. Findings go to both correlation engines as process-scoped Tier2/LogOnly signals; containment happens only when a composite completes with another monitor's independent leg on the same process:

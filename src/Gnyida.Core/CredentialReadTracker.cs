@@ -69,6 +69,24 @@ namespace Gnyida.Core
         private static readonly string[] SensitiveSuffixes = IndicatorCatalog.List("credRead.suffixes");
         private static readonly string[] SshKeySuffixes = IndicatorCatalog.List("credRead.sshKeySuffixes");
         private static readonly string[] ChatSessionStores = IndicatorCatalog.List("credRead.chatSessionStores");
+        private static readonly string[] BrowserStorageFragments = IndicatorCatalog.List("credRead.browserStorageFragments");
+        private static readonly string[] BrowserProfileRoots = IndicatorCatalog.List("credRead.browserProfileRoots");
+
+        /// <summary>
+        /// Browser web-app session storage: Chromium / WebView2 / Opera localStorage database files and Firefox's
+        /// per-site localStorage. Sites such as Discord keep their login token there. Kept separate from
+        /// <see cref="IsSensitivePath"/> so the file watcher (which attributes every write) does not fire on every
+        /// browser write; only Kernel-File reads are checked against it.
+        /// </summary>
+        internal static bool IsBrowserSessionStore(string? path)
+        {
+            if (string.IsNullOrEmpty(path)) return false;
+            var p = path!.Replace('/', '\\').ToLowerInvariant();
+            if (p.EndsWith(".ldb", StringComparison.Ordinal) || p.EndsWith(".log", StringComparison.Ordinal))
+                return BrowserStorageFragments.Any(f => p.Contains(f)) && BrowserProfileRoots.Any(r => p.Contains(r));
+            return p.Contains("\\mozilla\\firefox\\profiles\\") && p.Contains("\\storage\\default\\") &&
+                   p.EndsWith("\\ls\\data.sqlite", StringComparison.Ordinal);
+        }
 
         internal static bool IsSensitivePath(string path)
         {
@@ -140,7 +158,7 @@ namespace Gnyida.Core
             int end = name.IndexOf('\0');
             if (end < 0) return null;
             name = name.Substring(0, end);
-            if (!IsSensitivePath(name)) return null;
+            if (!IsSensitivePath(name) && !IsBrowserSessionStore(name)) return null;
             if (_names.Count >= Capacity) { _names.Clear(); _sensitiveKeys.Clear(); }
             _names[key] = (name, evt.Timestamp);
             _sensitiveKeys[key] = 0;
