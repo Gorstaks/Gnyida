@@ -1,13 +1,7 @@
 # Changelog
-## [4.2.3] - 2026-12-26
-### Added - Credential Store Guard (who read the browser's credential store)
-- Kernel-File reads of browser credential and session stores (`Sensitive File Access: ETW Credential Store Read`) now say whether the reader is the browser that owns the store. `Ownership` is `Owner`, `Foreign` or `Unknown`, with `StoreOwner` (Chrome, Edge, Brave, Vivaldi, Opera, Firefox, WebView2) and the reader's `ImagePath`. Foreign reads say so in the evidence, which is what infostealers and session-token theft look like.
-- A file name never proves ownership. The owner is accepted from Program Files, or from its per-user install folder only with a valid signature. `chrome.exe` in Temp or Downloads is a foreign reader even when signed.
-- The image is only classified for the PID lifetime the read was pinned to, and the lifetime is checked again after the lookup, so a reused PID is never attributed. Otherwise the read is `Unknown`.
-- Attribution only: the read stays Tier2/LogOnly, the rule name and correlation markers are unchanged, and the existing infostealer chains (credential read + C2, injected payload + read) still decide containment. No audit policy, file SACL or Security-log polling is added; the guard reuses the existing kernel file telemetry.
-
+## [4.2.4] - 2026-12-26
 ### Added - browser web-app session storage is a credential store
-- Discord used in a browser (Chrome, Edge, Brave, Opera, Firefox, or a WebView2 app such as Ceprkac) keeps its login token in the browser's localStorage, which no store list covered. Kernel-File reads of Chromium/WebView2/Opera `Local Storage` database files and Firefox per-site `ls\data.sqlite` now produce the credential-store read, with the owner classified as above. The owning browser's own reads are dropped (it reads them constantly); any other reader is a chain leg, so a token read followed by C2 or an upload to any webhook platform from the same process completes the credential-harvest kill.
+- Discord used in a browser (Chrome, Edge, Brave, Opera, Firefox, or a WebView2 app such as Ceprkac) keeps its login token in the browser's localStorage, which no store list covered. Kernel-File reads of Chromium/WebView2/Opera `Local Storage` database files and Firefox per-site `ls\data.sqlite` now produce the credential-store read, with the owner classified by Credential Store Guard (4.2.3). The owning browser's own reads are dropped (it reads them constantly); any other reader is a chain leg, so a token read followed by C2 or an upload to any webhook platform from the same process completes the credential-harvest kill.
 - Kept out of the file-watcher path list, so browser writes never trigger a holder lookup.
 
 ### Changed - webhook exfiltration covers every common platform
@@ -18,6 +12,13 @@
 
 ### Added - chat apps as initial-access parents
 - A shell or script host started by Discord, Slack, Telegram, WhatsApp, Signal, Element, Guilded, Viber or Skype is `Initial Access: Chat App Spawned LOLBin` (Tier2), the same leg browsers and Office already had: it completes the initial-access chain with C2, injection or script abuse on the same process.
+
+## [4.2.3] - 2026-12-26
+### Added - Credential Store Guard (who read the browser's credential store)
+- Kernel-File reads of browser credential and session stores (`Sensitive File Access: ETW Credential Store Read`) now say whether the reader is the browser that owns the store. `Ownership` is `Owner`, `Foreign` or `Unknown`, with `StoreOwner` (Chrome, Edge, Brave, Vivaldi, Opera, Firefox, WebView2) and the reader's `ImagePath`. Foreign reads say so in the evidence, which is what infostealers and session-token theft look like.
+- A file name never proves ownership. The owner is accepted from Program Files, or from its per-user install folder only with a valid signature. `chrome.exe` in Temp or Downloads is a foreign reader even when signed.
+- The image is only classified for the PID lifetime the read was pinned to, and the lifetime is checked again after the lookup, so a reused PID is never attributed. Otherwise the read is `Unknown`.
+- Attribution only: the read stays Tier2/LogOnly, the rule name and correlation markers are unchanged, and the existing infostealer chains (credential read + C2, injected payload + read) still decide containment. No audit policy, file SACL or Security-log polling is added; the guard reuses the existing kernel file telemetry.
 
 ### Added - sanity checkup (built-in tool sweep that feeds correlation)
 - `SanityCheckupService` sweeps the machine about every 15 minutes (jittered) with Windows' own tools - `tasklist` for running processes and `schtasks /query /xml` for scheduled tasks - plus Run/RunOnce keys (machine and every loaded user hive), service image paths and Startup folders. It is a second opinion next to Gnyida's live monitors, meant to flush out an intruder that slipped past them.
