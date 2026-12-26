@@ -25,8 +25,8 @@ namespace Gnyida.Core
     /// </summary>
     public sealed class SanityCheckupService : BackgroundService
     {
-        internal const string ScriptFileName = "SecurityCheckup.ps1";
-        internal const string FindingsFileName = "sanity-findings.jsonl";
+        internal const string ScriptName = "SecurityCheckup.ps1";
+        internal const string FindingsLogName = "sanity-findings.jsonl";
         internal static readonly TimeSpan Period = TimeSpan.FromHours(4);
         private static readonly TimeSpan StartupGrace = TimeSpan.FromMinutes(5);
         private static readonly TimeSpan CheckInterval = TimeSpan.FromMinutes(10);
@@ -47,11 +47,11 @@ namespace Gnyida.Core
             _detectionEngine = detectionEngine;
             _logger = logger;
             _dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Gnyida");
-            _scriptPath = Path.Combine(AppContext.BaseDirectory, ScriptFileName);
+            _scriptPath = Path.Combine(AppContext.BaseDirectory, ScriptName);
         }
 
         private string StatePath => Path.Combine(_dataDir, "sanity-checkup.json");
-        private string FindingsPath => Path.Combine(_dataDir, FindingsFileName);
+        private string FindingsPath => Path.Combine(_dataDir, FindingsLogName);
 
         internal static bool IsDue(DateTime? lastRunUtc, DateTime nowUtc, TimeSpan period)
             => lastRunUtc == null || nowUtc - lastRunUtc.Value >= period || lastRunUtc.Value > nowUtc;
@@ -87,7 +87,7 @@ namespace Gnyida.Core
         {
             if (!File.Exists(_scriptPath))
             {
-                _logger.LogWarning("[SanityCheckup] {Script} not found in the installation; skipping", ScriptFileName);
+                _logger.LogWarning("[SanityCheckup] {Script} not found in the installation; skipping", ScriptName);
                 return;
             }
             if (_scriptPath.IndexOf('"') >= 0 || FindingsPath.IndexOf('"') >= 0)
@@ -129,7 +129,7 @@ namespace Gnyida.Core
                 // Typical cause: Group Policy enforces AllSigned/RemoteSigned and the script is not signed.
                 // Gnyida does not work around the policy; the owner has to sign or allow the script.
                 _logger.LogWarning("[SanityCheckup] Checkup produced no output (exit code {Code}). If Group Policy enforces signed scripts, sign {Script} or allow it.",
-                    proc.ExitCode, ScriptFileName);
+                    proc.ExitCode, ScriptName);
                 return;
             }
 
