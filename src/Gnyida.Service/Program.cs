@@ -501,6 +501,7 @@ namespace Gnyida.Service
                     services.AddTransient<IDetectionRule, CampaignIocRule>();
                     services.AddTransient<IDetectionRule, UnsignedBinaryRule>();
                     services.AddTransient<IDetectionRule, IdsCommandLineRule>();
+                    services.AddTransient<IDetectionRule, RemoteDialToolRule>();
                     services.AddTransient<IDetectionRule, CampaignDetectionRule>();
                     services.AddTransient<IDetectionRule, VerdictGateRule>();
                     services.AddTransient<IDetectionRule, ClickFixDetectionRule>();
@@ -806,7 +807,8 @@ namespace Gnyida.Service
                             ("CovertMeshMonitor",               s => s.GetRequiredService<CovertMeshMonitor>()),
                             ("CovertWebhookMonitor",            s => s.GetRequiredService<CovertWebhookMonitor>()),
                             ("WinsockLspIntegrityMonitor",      s => s.GetRequiredService<WinsockLspIntegrityMonitor>()),
-                            ("VpnTunnelLeakMonitor",            s => s.GetRequiredService<VpnTunnelLeakMonitor>())
+                            ("VpnTunnelLeakMonitor",            s => s.GetRequiredService<VpnTunnelLeakMonitor>()),
+                            ("RasPhonebookMonitor",             s => s.GetRequiredService<RasPhonebookMonitor>())
                         );
                         return new MonitorGroup(
                             new MonitorGroupConfig
@@ -829,6 +831,8 @@ namespace Gnyida.Service
                     services.AddSingleton<WinsockLspIntegrityMonitor>();
                     // Observe-only VPN tunnel state / bypass monitor for hosts running a separate VPN client.
                     services.AddSingleton<VpnTunnelLeakMonitor>();
+                    // Observe-only: reports dial-up/VPN phonebook entries (rasdial/rasphone only dial these).
+                    services.AddSingleton<RasPhonebookMonitor>();
                     services.AddSingleton<AppDnsExfilMonitor>();
                     services.AddSingleton<NetworkShareMonitor>();
                     services.AddSingleton<NetworkReinfectionDetector>();

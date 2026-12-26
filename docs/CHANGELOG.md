@@ -1,4 +1,10 @@
 # Changelog
+## [4.2.8] - 2026-12-26
+### Added - dial-up/VPN and Remote Desktop client watch
+- `Remote Access: Dial-up/VPN or RDP Client Started` (`RemoteDialToolRule`): every start of `rasdial`, `rasphone`, `rasautou` or `mstsc`, with path, parent and command line. Malware uses `rasdial` to bring up its own VPN or dial-up route, and `mstsc` with a crafted `.rdp` to copy files out through drive redirection. It runs on process telemetry (ETW, WMI fallback, Prefetch for processes that already exited), so a one-second run is still reported. The tool is matched by image name, so a renamed process is still caught; a copy outside System32/SysWOW64 is named in the evidence and scored 0.70 instead of 0.50. Tier2/LogOnly.
+- `RasPhonebookMonitor` (NetworkIntegrity group, every 30 s): reads the machine-wide and per-user `rasphone.pbk`, which hold every entry `rasdial`/`rasphone` can dial. Entries present at start are reported once (`Remote Access: Dial-up/VPN Phonebook Entry Present`), later ones as `Remote Access: New Dial-up/VPN Phonebook Entry`, with server, type and device. Observe-only: it never edits a phonebook. Reads are capped at 1 MiB. Tier2/LogOnly.
+### Fixed - UDP socket-explosion exemption checked the name only
+- A process with 64 or more UDP sockets was exempt from `SocketExplosion` when its name was on the VPN list (`rasphone`, `wireguard`, `svchost`, ...), wherever it ran from. The exemption now requires the real identity: the Windows names from System32/SysWOW64, the others signed in their install folder.
 ## [4.2.7] - 2026-12-26
 ### Fixed - network detections name the process that owns the connection
 - `Outbound Whitelist: Connection to Non-Whitelisted IP` reported every hit as `SYSTEM`, PID 0, although the TCP table it reads carries the owning PID. It now reports that PID, its process name and the services it hosts (from `ServiceProcessMap`, so a shared `svchost` names e.g. `DoSvc`), with `OwningPid` and `Services` in metadata. A process that exited before the lookup is `unknown`, not `SYSTEM`. Still Tier2/LogOnly.

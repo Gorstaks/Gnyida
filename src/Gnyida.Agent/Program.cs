@@ -356,6 +356,7 @@ namespace Gnyida.Agent
                     services.AddSingleton<IDetectionRule, NanoAvBehaviorRule>();
                     services.AddTransient<IDetectionRule, UnsignedBinaryRule>();
                     services.AddTransient<IDetectionRule, IdsCommandLineRule>();
+                    services.AddTransient<IDetectionRule, RemoteDialToolRule>();
                     services.AddTransient<IDetectionRule, VerdictGateRule>();
                     services.AddTransient<IDetectionRule, ClickFixDetectionRule>();
                     services.AddTransient<IDetectionRule, NpmSupplyChainRule>();

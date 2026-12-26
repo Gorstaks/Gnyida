@@ -300,6 +300,7 @@ Organized by MonitorGroup. Each group has staggered startup, independent failure
 | `LookalikeDomainDetector` | **3.7.4.** Brand look-alike check called from `DnsQueryMonitor` (Tier2 / LogOnly) | per query |
 | `NetworkInterfaceGuard` | Removes bridges via SetupAPI, restores disabled adapters, observes IPv4/IPv6/effective DNS drift as Tier2 LogOnly; administrator-approved DNS repair is separate | 15s |
 | `VpnTunnelLeakMonitor` | **3.6.8.** Observe-only (Tier2/LogOnly, no mutation) VPN tunnel state and bypass: tunnel connected/disconnected, public IPv4 outside the tunnel, physical IPv6 next to an IPv4-only tunnel, resolvers left on physical adapters. OS state only; never reads a VPN client's user-writable log | 20s |
+| `RasPhonebookMonitor` | **4.2.8.** Observe-only (Tier2/LogOnly, never edits) dial-up/VPN phonebook watch: machine-wide and per-user `rasphone.pbk`. Reports entries present at start once, then new entries, with server, type and device. Pairs with `RemoteDialToolRule`, which reports every rasdial/rasphone/rasautou/mstsc start from process telemetry | 30s |
 | `WinsockLspIntegrityMonitor` | **v2.6.5.** Walks Winsock2 protocol/namespace catalogs; flags non-Microsoft/unsigned LSP provider DLLs, missing providers, and chain gaps. Tier1 LogOnly (never rewrites the catalog) | 10min |
 | `AppDnsExfilMonitor` | Detects non-browser processes connecting to known DoH resolvers on port 443 | 500ms |
 | `NetworkShareMonitor` | Monitors SMB shares, admin share access (C$/ADMIN$/IPC$), inbound sessions | 15s |

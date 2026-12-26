@@ -401,6 +401,11 @@ The user-session Agent must provide a Settings window (tray menu + double-click)
   tunnel connected/disconnected, public IPv4 routed outside the tunnel, physical IPv6 path with an
   IPv4-only tunnel, and resolvers left on physical adapters while a full tunnel brings its own. Uses OS
   state only, never a VPN client's user-writable log
+- `RasPhonebookMonitor` (NetworkIntegrity, 30 s, observe-only Tier2/LogOnly, never edits a phonebook):
+  reports dial-up/VPN entries in the machine-wide and per-user `rasphone.pbk`, once at start and then
+  as they appear. `RemoteDialToolRule` (Tier2/LogOnly) reports every start of rasdial, rasphone,
+  rasautou and mstsc from process telemetry, so a short dialer run is still recorded; a copy outside
+  System32/SysWOW64 is named and scored higher
 
 ### FR-19: Settings dashboard (v2.2.2)
 

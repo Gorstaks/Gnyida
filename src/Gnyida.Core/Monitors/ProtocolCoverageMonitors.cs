@@ -382,7 +382,9 @@ namespace Gnyida.Core
             if (IsSuspiciousPath(imagePath) && localPort != 53)
                 return UdpVerdictKind.SuspiciousPath;
 
-            if (socketCountForPid >= 64 && !IsVpnOrIkeProcess(processName))
+            // Identity, not name: a process merely named rasphone/wireguard/svchost outside its real
+            // install location must not be exempt from the socket-explosion verdict.
+            if (socketCountForPid >= 64 && !IsVpnOrIkeIdentity(processName, imagePath))
                 return UdpVerdictKind.SocketExplosion;
 
             return UdpVerdictKind.None;
