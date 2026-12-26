@@ -187,6 +187,152 @@ namespace Gnyida.Tests
             }
         }
 
+        // ---- browser modules and user-folder callouts ----
+
+        private const string Edge = @"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\msedgewebview2.exe";
+        private const string Planted = @"C:\Users\a\AppData\Roaming\helper\version.dll";
+
+        private static Dictionary<int, IReadOnlyList<string>> Modules(int pid, params string[] paths) =>
+            new() { [pid] = paths };
+
+        [Fact]
+        public void UnsignedUserFolderModuleInBrowserIsInjectionContext()
+        {
+            var d = Assert.Single(Evaluate(new[] { Proc(300, "msedgewebview2.exe", Edge) }, Array.Empty<AutostartEntry>(),
+                Context, path => !path.Equals(Planted, StringComparison.OrdinalIgnoreCase),
+                Modules(300, @"C:\Windows\System32\ntdll.dll", Planted)));
+            Assert.Equal(BrowserModuleRuleName, d.RuleName);
+            Assert.Equal(SignalType.ProcessInjection, d.SignalType);
+            Assert.Equal(Planted, d.Metadata["ModulePath"]);
+            Assert.DoesNotContain(@"\AppData\", d.Evidence);
+        }
+
+        [Fact]
+        public void BrowserModuleCheckIgnoresSignedSystemOwnAndNonBrowserModules()
+        {
+            var running = new[] { Proc(300, "msedgewebview2.exe", Edge) };
+            Assert.Empty(Evaluate(running, Array.Empty<AutostartEntry>(), Context, Signed, Modules(300, Planted)));       // signed
+            Assert.Empty(Evaluate(running, Array.Empty<AutostartEntry>(), Context, Unsigned,
+                Modules(300, @"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\x.dll")));                         // not user-writable
+            Assert.Empty(Evaluate(running, Array.Empty<AutostartEntry>(), Context, Unsigned,
+                Modules(300, @"C:\Program Files\Gnyida\hook.dll")));                                                        // Gnyida's own
+            Assert.Empty(Evaluate(new[] { Proc(301, "notepad.exe", @"C:\Windows\System32\notepad.exe") },
+                Array.Empty<AutostartEntry>(), Context, Unsigned, Modules(301, Planted)));                                 // not a browser
+        }
+
+        [Fact]
+        public void PerUserBrowserInstallIsNotItsOwnForeignModule()
+        {
+            var chrome = @"C:\Users\a\AppData\Local\Google\Chrome\Application\chrome.exe";
+            Assert.Empty(Evaluate(new[] { Proc(310, "chrome.exe", chrome) }, Array.Empty<AutostartEntry>(), Context,
+                path => !path.Equals(chrome, StringComparison.OrdinalIgnoreCase), Modules(310, chrome)));
+        }
+
+        [Fact]
+        public void UnsignedUserFolderProgramWithPublicConnectionIsC2Context()
+        {
+            var tool = @"C:\Users\a\Downloads\tool.exe";
+            var d = Assert.Single(Evaluate(new[] { Proc(320, "tool.exe", tool) }, Array.Empty<AutostartEntry>(), Context,
+                Unsigned, publicCallers: new HashSet<int> { 320 }));
+            Assert.Equal(UserFolderCalloutRuleName, d.RuleName);
+            Assert.Equal(SignalType.NetworkC2, d.SignalType);
+
+            Assert.Empty(Evaluate(new[] { Proc(320, "tool.exe", tool) }, Array.Empty<AutostartEntry>(), Context,
+                Signed, publicCallers: new HashSet<int> { 320 }));                                                         // signed
+            Assert.Empty(Evaluate(new[] { Proc(320, "tool.exe", tool) }, Array.Empty<AutostartEntry>(), Context,
+                Unsigned, publicCallers: new HashSet<int>()));                                                             // no connection
+            Assert.Empty(Evaluate(new[] { Proc(321, "app.exe", @"C:\Program Files\App\app.exe") },
+                Array.Empty<AutostartEntry>(), Context, Unsigned, publicCallers: new HashSet<int> { 321 }));              // not user-writable
+        }
+
+        [Fact]
+        public void PersistedSeedOutranksTheCalloutForTheSameProcess()
+        {
+            var findings = Evaluate(new[] { Proc(330, "updater.exe", Payload) }, new[] { Autostart(Payload) }, Context,
+                Unsigned, publicCallers: new HashSet<int> { 330 });
+            Assert.Equal(PersistedPayloadRuleName, Assert.Single(findings).RuleName);
+        }
+
+        [Fact]
+        public void AProcessKeepsOneKindOfFindingAcrossSweeps()
+        {
+            var memory = new Dictionary<(int Pid, long Created), string>();
+            var times = new Dictionary<int, long> { [340] = 1000 };
+            var tool = @"C:\Users\a\Downloads\tool.exe";
+            var callout = Evaluate(new[] { Proc(340, "tool.exe", tool) }, Array.Empty<AutostartEntry>(), Context, Unsigned,
+                publicCallers: new HashSet<int> { 340 });
+            var seed = Evaluate(new[] { Proc(340, "tool.exe", tool) }, new[] { Autostart(tool) }, Context, Unsigned);
+
+            Assert.Single(KeepOneKindPerProcess(callout, times, memory, new[] { 340 }));
+            Assert.Single(KeepOneKindPerProcess(callout, times, memory, new[] { 340 }));   // same kind again: kept
+            Assert.Empty(KeepOneKindPerProcess(seed, times, memory, new[] { 340 }));       // a second kind: dropped
+
+            var reused = new Dictionary<int, long> { [340] = 2000 };                       // PID reused by a new process
+            Assert.Single(KeepOneKindPerProcess(seed, reused, memory, new[] { 340 }));
+            KeepOneKindPerProcess(new List<DetectionEvent>(), reused, memory, Array.Empty<int>());
+            Assert.Empty(memory);                                                          // exited processes are forgotten
+        }
+
+        [Theory]
+        [InlineData("8.8.8.8", true)]
+        [InlineData("[2606:4700::1111]", true)]
+        [InlineData("192.168.1.1", false)]
+        [InlineData("10.0.0.5", false)]
+        [InlineData("172.20.0.1", false)]
+        [InlineData("100.64.0.1", false)]
+        [InlineData("127.0.0.1", false)]
+        [InlineData("169.254.1.1", false)]
+        [InlineData("0.0.0.0", false)]
+        [InlineData("239.255.255.250", false)]
+        [InlineData("[::1]", false)]
+        [InlineData("[fe80::1%12]", false)]
+        [InlineData("[fd00::1]", false)]
+        [InlineData("[::ffff:192.168.1.10]", false)]
+        [InlineData("[::]", false)]
+        [InlineData("*", false)]
+        [InlineData(null, false)]
+        public void PublicAddressClassification(string? address, bool expected)
+            => Assert.Equal(expected, IsPublicAddress(address));
+
+        [Fact]
+        public void MachineCrossChecksDescribeOverridesAndStoredAutoLogonPassword()
+        {
+            var notes = DescribeBrowserArgumentOverrides(new[]
+            {
+                ("machine environment", "--remote" + "-debugging-port=9222"),
+                ("user environment S-1-5-21-1", "--lang=hr"),
+                ("machine policy (app.exe)", "  "),
+            });
+            Assert.Equal(2, notes.Count);
+            Assert.Contains("Strong", notes[0]);
+            Assert.Contains("None", notes[1]);
+
+            Assert.NotNull(DescribeAutoLogon("1", hasStoredPassword: true));
+            Assert.Null(DescribeAutoLogon("1", hasStoredPassword: false));
+            Assert.Null(DescribeAutoLogon("0", hasStoredPassword: true));
+            Assert.Null(DescribeAutoLogon(null, hasStoredPassword: true));
+        }
+
+        [Fact]
+        public void NewFindingsAreObserveOnlyCorrelationFuel()
+        {
+            var findings = Evaluate(
+                new[] { Proc(350, "msedgewebview2.exe", Edge), Proc(351, "tool.exe", @"C:\Users\a\Downloads\tool.exe") },
+                Array.Empty<AutostartEntry>(), Context, Unsigned, Modules(350, Planted), new HashSet<int> { 351 });
+            Assert.Equal(2, findings.Count);
+            foreach (var d in findings)
+            {
+                ResponsePolicy.ApplyTierLaw(d);
+                Assert.Equal(DetectionTier.Tier2Indicator, d.Tier);
+                Assert.Equal(ResponseAction.LogOnly, d.AuthorizedResponse);
+                Assert.False(d.KillAuthorized);
+                Assert.False(ResponsePolicy.IsWeakObserveSeed(d));
+                Assert.False(ResponsePolicy.IsNonCorrelatingObserveNoise(d));
+                Assert.DoesNotContain(@"\Users\", d.Evidence);
+                Assert.Equal("SanityCheckup", d.Metadata["Source"]);
+            }
+        }
+
         // ---- correlation: composites need another monitor's leg ----
 
         private static async Task<DetectionEvent?> Correlate(params DetectionEvent[] signals)

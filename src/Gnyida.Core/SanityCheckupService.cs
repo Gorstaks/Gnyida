@@ -26,9 +26,22 @@ namespace Gnyida.Core
     /// <item>An unsigned process from a user-writable folder that is registered to auto-start (scheduled task, Run
     /// key, service, Startup folder). A staged local payload seed: completes the local-payload chains (encryption,
     /// credential access, defense tampering, injection) and the unsigned-binary C2 chains.</item>
+    /// <item>A browser or WebView2 process with an unsigned module loaded from a user-writable folder (DLL
+    /// side-loading or injection into the browser, T1574.002 / T1055.001). ProcessInjection: completes the
+    /// injection chains when another monitor sees this process call out or reach for credentials.</item>
+    /// <item>An unsigned program in a user-writable folder holding an established connection to a public address.
+    /// NetworkC2: completes the C2 chains when another monitor sees this process inject, read credentials or
+    /// tamper with defenses.</item>
     /// </list>
     /// Every finding is Tier2 / LogOnly. Paths stay in metadata, never in the evidence text, so they cannot satisfy
-    /// a path-substring leg of a composite by themselves. The sweep reads only; it changes nothing.
+    /// a path-substring leg of a composite by themselves. A process only ever gets one kind of sweep finding for its
+    /// lifetime, so findings from different sweeps cannot combine into a composite either. The sweep reads only; it
+    /// changes nothing.
+    /// </para>
+    /// <para>
+    /// Machine-wide cross-checks (WebView2 browser-argument overrides, a stored plaintext auto-logon password) have no
+    /// process to attribute, so they never feed correlation. They are written to the service log when they change,
+    /// as a sign that a live monitor may have missed the change.
     /// </para>
     /// </summary>
     public sealed class SanityCheckupService : BackgroundService
@@ -36,6 +49,9 @@ namespace Gnyida.Core
         internal const string PersistedUserPathProvenance = "persisted-user-path";
         internal const string MasqueradeRuleName = "Sanity Checkup: Windows Binary Name Outside Windows Directory";
         internal const string PersistedPayloadRuleName = "Sanity Checkup: Unsigned Autostart From User Folder";
+        internal const string BrowserModuleRuleName = "Sanity Checkup: Unsigned User-Folder Module In Browser";
+        internal const string UserFolderCalloutRuleName = "Sanity Checkup: Unsigned User-Folder Program With Public Connection";
+        internal const string WebView2ArgumentsVariable = "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS";
         internal static readonly TimeSpan Period = TimeSpan.FromMinutes(15);
         private static readonly TimeSpan StartupGrace = TimeSpan.FromMinutes(5);
         private const int ToolTimeoutMs = 60_000;
@@ -52,12 +68,22 @@ namespace Gnyida.Core
             "explorer.exe",
         };
 
+        // Browsers and browser hosts whose loaded modules are checked.
+        private static readonly HashSet<string> BrowserImages = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "chrome.exe", "msedge.exe", "msedgewebview2.exe", "brave.exe", "firefox.exe", "opera.exe", "vivaldi.exe",
+            "ceprkac.exe",
+        };
+
         private static readonly Regex TaskComment = new(@"<!--\s*(?<name>\\[^\r\n]*?)\s*-->", RegexOptions.CultureInvariant);
         private static readonly Regex TaskCommand = new(@"<Command>(?<cmd>[^<]*)</Command>", RegexOptions.CultureInvariant);
 
         private readonly DetectionEngine _detectionEngine;
         private readonly ILogger<SanityCheckupService> _logger;
         private readonly Random _random = new();
+        // (PID, creation time) -> the one kind of finding that process may get. Touched only by the sweep loop.
+        private readonly Dictionary<(int Pid, long Created), string> _findingKind = new();
+        private HashSet<string> _lastMachineNotes = new(StringComparer.Ordinal);
 
         public SanityCheckupService(DetectionEngine detectionEngine, ILogger<SanityCheckupService> logger)
         {
@@ -164,20 +190,119 @@ namespace Gnyida.Core
                 return signed;
             }
 
-            var findings = Evaluate(processes, autostarts, context, IsSigned);
+            var browserModules = CollectBrowserModules(processes, ct);
+            var publicCallers = CollectPublicCallers();
+
+            var findings = Evaluate(processes, autostarts, context, IsSigned, browserModules, publicCallers);
+            var created = new Dictionary<int, long>();
+            foreach (var finding in findings)
+            {
+                long time = 0;
+                try { time = WindowsProcessTreeOperations.GetCreationTime(finding.ProcessId); }
+                catch (Exception ex) { BestEffort.Debug(ex, "SanityCheckupService.CreationTime"); }
+                if (time > 0) finding.Metadata["ProcessCreationTime"] = time.ToString(CultureInfo.InvariantCulture);
+                created[finding.ProcessId] = time;
+            }
+            findings = KeepOneKindPerProcess(findings, created, _findingKind, processes.Select(p => p.Pid));
+
             foreach (var finding in findings)
             {
                 ct.ThrowIfCancellationRequested();
-                try
-                {
-                    long created = WindowsProcessTreeOperations.GetCreationTime(finding.ProcessId);
-                    if (created > 0) finding.Metadata["ProcessCreationTime"] = created.ToString(CultureInfo.InvariantCulture);
-                }
-                catch (Exception ex) { BestEffort.Debug(ex, "SanityCheckupService.CreationTime"); }
                 await _detectionEngine.EmitAsync(finding).ConfigureAwait(false);
             }
             _logger.LogDebug("[SanityCheckup] Swept {Processes} process(es), {Autostarts} autostart entr(ies); {Findings} fed to correlation",
                 processes.Count, autostarts.Count, findings.Count);
+
+            RunMachineCrossChecks();
+        }
+
+        /// <summary>Loaded module paths of each browser / WebView2 process, by PID. Unreadable processes are left out.</summary>
+        private static Dictionary<int, IReadOnlyList<string>> CollectBrowserModules(IReadOnlyList<RunningProcess> processes,
+            CancellationToken ct)
+        {
+            var map = new Dictionary<int, IReadOnlyList<string>>();
+            foreach (var process in processes)
+            {
+                ct.ThrowIfCancellationRequested();
+                var image = process.ImagePath;
+                if (process.Pid <= 4 || string.IsNullOrEmpty(image) || !BrowserImages.Contains(Path.GetFileName(image))) continue;
+                try
+                {
+                    map[process.Pid] = NativeProcessMemory.EnumModules(process.Pid)
+                        .Select(m => m.Path)
+                        .Where(p => !string.IsNullOrWhiteSpace(p))
+                        .ToList();
+                }
+                catch (Exception ex) { BestEffort.Debug(ex, "SanityCheckupService.BrowserModules"); }
+            }
+            return map;
+        }
+
+        /// <summary>PIDs holding an established TCP connection to a public address.</summary>
+        private static HashSet<int> CollectPublicCallers()
+        {
+            var pids = new HashSet<int>();
+            try
+            {
+                NativeConnectionTable.Enumerate(includeUdp: false, row =>
+                {
+                    if (row.Pid > 4 && row.IsEstablished && IsPublicAddress(row.RemoteAddress)) pids.Add(row.Pid);
+                    return true;
+                });
+            }
+            catch (Exception ex) { BestEffort.Debug(ex, "SanityCheckupService.Connections"); }
+            return pids;
+        }
+
+        private void RunMachineCrossChecks()
+        {
+            var notes = new List<string>();
+            try { notes.AddRange(DescribeBrowserArgumentOverrides(ReadBrowserArgumentOverrides())); }
+            catch (Exception ex) { BestEffort.Debug(ex, "SanityCheckupService.BrowserArguments"); }
+            try
+            {
+                using var winlogon = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon");
+                var note = DescribeAutoLogon(winlogon?.GetValue("AutoAdminLogon") as string,
+                    !string.IsNullOrEmpty(winlogon?.GetValue("DefaultPassword") as string));
+                if (note != null) notes.Add(note);
+            }
+            catch (Exception ex) { BestEffort.Debug(ex, "SanityCheckupService.AutoLogon"); }
+
+            // Logged once when a note appears, not every sweep.
+            var current = new HashSet<string>(notes, StringComparer.Ordinal);
+            foreach (var note in current)
+                if (!_lastMachineNotes.Contains(note))
+                    _logger.LogWarning("[SanityCheckup] Machine cross-check (no process to attribute, not fed to correlation): {Note}", note);
+            _lastMachineNotes = current;
+        }
+
+        /// <summary>WebView2 browser-argument overrides: the machine and per-user environment variable, and the policy key.</summary>
+        private static List<(string Source, string Value)> ReadBrowserArgumentOverrides()
+        {
+            var found = new List<(string, string)>();
+            const string policy = @"SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments";
+            ReadValues(Registry.LocalMachine, @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment", (name, value) =>
+            {
+                if (string.Equals(name, WebView2ArgumentsVariable, StringComparison.OrdinalIgnoreCase))
+                    found.Add(("machine environment", value));
+            });
+            ReadValues(Registry.LocalMachine, policy, (name, value) => found.Add(("machine policy (" + name + ")", value)));
+            try
+            {
+                foreach (var sid in Registry.Users.GetSubKeyNames())
+                {
+                    if (sid.EndsWith("_Classes", StringComparison.OrdinalIgnoreCase)) continue;
+                    ReadValues(Registry.Users, sid + @"\Environment", (name, value) =>
+                    {
+                        if (string.Equals(name, WebView2ArgumentsVariable, StringComparison.OrdinalIgnoreCase))
+                            found.Add(("user environment " + sid, value));
+                    });
+                    ReadValues(Registry.Users, sid + "\\" + policy,
+                        (name, value) => found.Add(("user policy " + sid + " (" + name + ")", value)));
+                }
+            }
+            catch (Exception ex) { BestEffort.Debug(ex, "SanityCheckupService.UserBrowserArguments"); }
+            return found;
         }
 
         private async Task<string> RunToolAsync(string tool, string arguments, CancellationToken ct)
@@ -322,7 +447,8 @@ namespace Gnyida.Core
         /// images never produce a finding.
         /// </summary>
         internal static List<DetectionEvent> Evaluate(IReadOnlyList<RunningProcess> processes,
-            IReadOnlyList<AutostartEntry> autostarts, SweepContext context, Func<string, bool> isSigned)
+            IReadOnlyList<AutostartEntry> autostarts, SweepContext context, Func<string, bool> isSigned,
+            IReadOnlyDictionary<int, IReadOnlyList<string>>? browserModules = null, ISet<int>? publicCallers = null)
         {
             var findings = new List<DetectionEvent>();
             var autostartByImage = new Dictionary<string, AutostartEntry>(StringComparer.OrdinalIgnoreCase);
@@ -352,13 +478,165 @@ namespace Gnyida.Core
                     continue; // a correctly placed system binary is never a payload candidate
                 }
 
-                if (!context.UserWritableRoots.Any(root => IsUnder(image, root))) continue;
-                if (!autostartByImage.TryGetValue(image, out var autostart)) continue;
-                if (isSigned(image)) continue;
-                findings.Add(BuildPersistedPayload(process, image, autostart));
+                bool userImage = IsUserWritable(image, context);
+                if (userImage && autostartByImage.TryGetValue(image, out var autostart) && !isSigned(image))
+                {
+                    findings.Add(BuildPersistedPayload(process, image, autostart));
+                    continue;
+                }
+
+                if (browserModules != null && BrowserImages.Contains(fileName) &&
+                    browserModules.TryGetValue(process.Pid, out var modules))
+                {
+                    var module = FirstForeignModule(modules, image, context, isSigned);
+                    if (module != null)
+                    {
+                        findings.Add(BuildBrowserModule(process, image, module));
+                        continue;
+                    }
+                }
+
+                if (userImage && publicCallers != null && publicCallers.Contains(process.Pid) && !isSigned(image))
+                    findings.Add(BuildUserFolderCallout(process, image));
             }
             return findings;
         }
+
+        /// <summary>The first unsigned module from a user-writable folder, other than the browser's own image, or null.</summary>
+        private static string? FirstForeignModule(IReadOnlyList<string> modules, string image, SweepContext context,
+            Func<string, bool> isSigned)
+        {
+            foreach (var raw in modules)
+            {
+                var module = NormalizePath(raw);
+                if (module == null || string.Equals(module, image, StringComparison.OrdinalIgnoreCase)) continue;
+                if (context.SelfDir != null && IsUnder(module, context.SelfDir)) continue;
+                if (!IsUserWritable(module, context)) continue;
+                if (!isSigned(module)) return module;
+            }
+            return null;
+        }
+
+        private static bool IsUserWritable(string path, SweepContext context) =>
+            context.UserWritableRoots.Any(root => IsUnder(path, root));
+
+        /// <summary>
+        /// Drops a finding whose process already got a different kind of sweep finding earlier in its life, so findings
+        /// from separate sweeps can never pair into a composite. Forgets processes that are no longer running.
+        /// </summary>
+        internal static List<DetectionEvent> KeepOneKindPerProcess(List<DetectionEvent> findings,
+            IReadOnlyDictionary<int, long> creationTimes, Dictionary<(int Pid, long Created), string> memory,
+            IEnumerable<int> runningPids)
+        {
+            var running = new HashSet<int>(runningPids);
+            foreach (var key in memory.Keys.Where(k => !running.Contains(k.Pid)).ToList()) memory.Remove(key);
+
+            var kept = new List<DetectionEvent>(findings.Count);
+            foreach (var finding in findings)
+            {
+                creationTimes.TryGetValue(finding.ProcessId, out long created);
+                var key = (finding.ProcessId, created);
+                if (memory.TryGetValue(key, out var kind) && !string.Equals(kind, finding.RuleName, StringComparison.Ordinal))
+                    continue;
+                memory[key] = finding.RuleName;
+                kept.Add(finding);
+            }
+            return kept;
+        }
+
+        /// <summary>True for an address outside loopback, private, link-local, unique-local, multicast and unspecified ranges.</summary>
+        internal static bool IsPublicAddress(string? address)
+        {
+            if (string.IsNullOrWhiteSpace(address)) return false;
+            var text = address!.Trim().TrimStart('[').TrimEnd(']');
+            int zone = text.IndexOf('%');
+            if (zone >= 0) text = text.Substring(0, zone);
+            if (!System.Net.IPAddress.TryParse(text, out var ip)) return false;
+            if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+            if (System.Net.IPAddress.IsLoopback(ip)) return false;
+            var b = ip.GetAddressBytes();
+            if (b.Length == 4)
+            {
+                if (b[0] == 0 || b[0] == 10 || b[0] == 127 || b[0] >= 224) return false;
+                if (b[0] == 169 && b[1] == 254) return false;
+                if (b[0] == 172 && b[1] >= 16 && b[1] <= 31) return false;
+                if (b[0] == 192 && b[1] == 168) return false;
+                if (b[0] == 100 && b[1] >= 64 && b[1] <= 127) return false; // carrier-grade NAT
+                return true;
+            }
+            if (ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || ip.IsIPv6Multicast) return false;
+            if ((b[0] & 0xFE) == 0xFC) return false; // fc00::/7 unique local
+            return !ip.Equals(System.Net.IPAddress.IPv6Any);
+        }
+
+        /// <summary>One log note per WebView2 browser-argument override, with its launch-flag risk.</summary>
+        internal static List<string> DescribeBrowserArgumentOverrides(IEnumerable<(string Source, string Value)> overrides)
+        {
+            var notes = new List<string>();
+            foreach (var (source, value) in overrides)
+            {
+                if (string.IsNullOrWhiteSpace(value)) continue;
+                var (risk, flags) = DangerousLaunchFlagHeuristics.Classify(value);
+                notes.Add("WebView2 browser arguments are overridden in " + source + " (risk " + risk +
+                          (flags.Count > 0 ? ": " + string.Join(" ", flags) : "") + "): " + value.Trim());
+            }
+            return notes;
+        }
+
+        /// <summary>A note when Windows logs on automatically with a password stored in plain text in the registry.</summary>
+        internal static string? DescribeAutoLogon(string? autoAdminLogon, bool hasStoredPassword) =>
+            string.Equals(autoAdminLogon?.Trim(), "1", StringComparison.Ordinal) && hasStoredPassword
+                ? "Automatic logon is on with a plain-text password stored in the Winlogon key."
+                : null;
+
+        private static DetectionEvent BuildBrowserModule(RunningProcess process, string image, string module) => new()
+        {
+            RuleName = BrowserModuleRuleName,
+            ProcessId = process.Pid,
+            ProcessName = process.Name,
+            Confidence = 0.6,
+            Tier = DetectionTier.Tier2Indicator,
+            AuthorizedResponse = ResponseAction.LogOnly,
+            SignalType = SignalType.ProcessInjection,
+            Evidence = $"'{Path.GetFileName(image)}' (PID {process.Pid}) has unsigned module '{Path.GetFileName(module)}' " +
+                       "loaded from a user-writable folder; paths are in metadata.",
+            Reasoning = "Browsers and WebView2 load their own signed modules. An unsigned DLL from a folder any user can " +
+                        "write to inside a browser is how side-loading and injection reach page content and sessions " +
+                        "(T1574.002 / T1055.001). Correlation context only; another monitor's leg on this process decides " +
+                        "any containment.",
+            Metadata = new Dictionary<string, string>
+            {
+                ["Source"] = "SanityCheckup",
+                ["Check"] = "BrowserForeignModule",
+                ["ImagePath"] = image,
+                ["ModulePath"] = module,
+                ["Technique"] = "T1574.002",
+            },
+        };
+
+        private static DetectionEvent BuildUserFolderCallout(RunningProcess process, string image) => new()
+        {
+            RuleName = UserFolderCalloutRuleName,
+            ProcessId = process.Pid,
+            ProcessName = process.Name,
+            Confidence = 0.5,
+            Tier = DetectionTier.Tier2Indicator,
+            AuthorizedResponse = ResponseAction.LogOnly,
+            SignalType = SignalType.NetworkC2,
+            Evidence = $"Unsigned '{Path.GetFileName(image)}' (PID {process.Pid}) from a user-writable folder holds an " +
+                       "established connection to a public address; the path is in metadata.",
+            Reasoning = "An unsigned program running from a folder any user can write to and talking to the internet is " +
+                        "what a dropped implant looks like (T1071). Many portable tools do the same, so this is " +
+                        "correlation context only; it completes a chain when another monitor sees this process inject, " +
+                        "reach for credentials or tamper with defenses.",
+            Metadata = new Dictionary<string, string>
+            {
+                ["Source"] = "SanityCheckup",
+                ["Check"] = "UserFolderPublicConnection",
+                ["ImagePath"] = image,
+                ["Technique"] = "T1071",
+            },
+        };
 
         private static DetectionEvent BuildMasquerade(RunningProcess process, string image, string fileName) => new()
         {

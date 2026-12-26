@@ -1,4 +1,16 @@
 # Changelog
+## [4.2.5] - 2026-12-26
+### Added - sanity checkup looks inside browsers and at user-folder programs on the internet
+- `Sanity Checkup: Unsigned User-Folder Module In Browser` (ProcessInjection): a Chrome, Edge, WebView2 (including Ceprkac), Brave, Firefox, Opera or Vivaldi process with an unsigned module loaded from a user-writable folder (DLL side-loading or injection, T1574.002 / T1055.001). The browser's own image is never its own finding, so per-user installs are fine. It completes the injection chains when another monitor sees the same process call out or read credentials.
+- `Sanity Checkup: Unsigned User-Folder Program With Public Connection` (NetworkC2): an unsigned program in a user-writable folder holding an established TCP connection to a public address. Loopback, private, link-local, carrier-grade NAT, unique-local and multicast peers are ignored. It completes the C2 chains when another monitor sees the same process inject, read credentials or tamper with defenses.
+- Both are Tier2/LogOnly with paths in metadata only, like the 4.2.3 checks. Precedence per process is masquerade, then persisted payload, then browser module, then public connection.
+- A process now keeps one kind of sweep finding for its whole life (keyed by PID and creation time), so findings from different sweeps can never pair into a composite on their own. Exited processes are forgotten.
+
+### Added - machine-wide cross-checks (service log only)
+- WebView2 browser-argument overrides (`WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS` in the machine or any user environment, and the `AdditionalBrowserArguments` policy key), with the launch-flag risk of the value.
+- Automatic logon with a plain-text password stored in the Winlogon key. The password is never read into the log.
+- These have no process to attribute, so they never feed correlation. Each note is logged once when it appears, as a sign that a live monitor may have missed the change.
+
 ## [4.2.4] - 2026-12-26
 ### Added - browser web-app session storage is a credential store
 - Discord used in a browser (Chrome, Edge, Brave, Opera, Firefox, or a WebView2 app such as Ceprkac) keeps its login token in the browser's localStorage, which no store list covered. Kernel-File reads of Chromium/WebView2/Opera `Local Storage` database files and Firefox per-site `ls\data.sqlite` now produce the credential-store read, with the owner classified by Credential Store Guard (4.2.3). The owning browser's own reads are dropped (it reads them constantly); any other reader is a chain leg, so a token read followed by C2 or an upload to any webhook platform from the same process completes the credential-harvest kill.
