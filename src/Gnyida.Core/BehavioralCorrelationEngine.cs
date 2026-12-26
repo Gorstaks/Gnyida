@@ -157,7 +157,9 @@ namespace Gnyida.Core
                 (s.Metadata != null && s.Metadata.TryGetValue("Provenance", out var prov) &&
                  (string.Equals(prov, "unexpected-late-load", StringComparison.OrdinalIgnoreCase) ||
                   string.Equals(prov, "dormant-dropped-payload", StringComparison.OrdinalIgnoreCase) ||
-                  string.Equals(prov, "com-hijack", StringComparison.OrdinalIgnoreCase))));
+                  string.Equals(prov, "com-hijack", StringComparison.OrdinalIgnoreCase) ||
+                  // Sanity checkup: an unsigned process from a user-writable folder that is registered to auto-start.
+                  string.Equals(prov, SanityCheckupService.PersistedUserPathProvenance, StringComparison.OrdinalIgnoreCase))));
 
             if (hasLocalPayloadSeed)
             {

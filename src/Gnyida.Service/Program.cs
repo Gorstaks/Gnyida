@@ -573,8 +573,8 @@ namespace Gnyida.Service
                     // v2.0: signed correlation rule packs -> PluginRegistry
                     services.AddHostedService<RulePackLoader>();
                     services.AddHostedService<ScheduledScanService>();
-                    // 4.2.3: read-only hardening audit about every 4 hours; reports drift only (Tier2, LogOnly).
-                    services.AddHostedService<PeriodicHostCheckupService>();
+                    // 4.2.3: sanity checkup - built-in tool sweep every ~15 min; feeds correlation only (Tier2, LogOnly).
+                    services.AddHostedService<SanityCheckupService>();
 
                     // 
                     // v1.4.4: Monitor Groups - replaces flat AddHostedService registrations.

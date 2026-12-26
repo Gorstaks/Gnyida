@@ -6,10 +6,13 @@
 - The image is only classified for the PID lifetime the read was pinned to, and the lifetime is checked again after the lookup, so a reused PID is never attributed. Otherwise the read is `Unknown`.
 - Attribution only: the read stays Tier2/LogOnly, the rule name and correlation markers are unchanged, and the existing infostealer chains (credential read + C2, injected payload + read) still decide containment. No audit policy, file SACL or Security-log polling is added; the guard reuses the existing kernel file telemetry.
 
-### Added - periodic host checkup
-- `PeriodicHostCheckupService` runs the read-only hardening audit (`SecurityAuditService`) about every 4 hours (jittered) and reports drift: `Host Checkup: Protection Weakened` when a setting the previous checkup found configured no longer matches the baseline, and `Host Checkup: Hardening Gap` the first time a check needs review. Known gaps and unreadable settings are not repeated.
-- The last result is kept in `%ProgramData%\Gnyida\host-checkup.json`, so a restart neither re-reports known gaps nor misses a change made while the service was stopped.
-- Findings are context only (Tier2, LogOnly, no terminal family, weak observe seed): they never fill a kill chain. Native C#; no script is launched.
+### Added - sanity checkup (built-in tool sweep that feeds correlation)
+- `SanityCheckupService` sweeps the machine about every 15 minutes (jittered) with Windows' own tools - `tasklist` for running processes and `schtasks /query /xml` for scheduled tasks - plus Run/RunOnce keys (machine and every loaded user hive), service image paths and Startup folders. It is a second opinion next to Gnyida's live monitors, meant to flush out an intruder that slipped past them.
+- Nothing is shown to the user. Findings go to both correlation engines as process-scoped Tier2/LogOnly signals; containment happens only when a composite completes with another monitor's independent leg on the same process:
+  - `Sanity Checkup: Windows Binary Name Outside Windows Directory` (svchost, lsass, csrss, ... running from anywhere but the Windows directory; SecurityEvasion) completes the fileless, evasion and local-payload chains.
+  - `Sanity Checkup: Unsigned Autostart From User Folder` (an unsigned process from a user-writable folder that a task, Run key, service or Startup entry starts) is a staged local payload seed (`Provenance = persisted-user-path`): it completes the local-payload chains (encryption, credential access, defense tampering, injection) and the unsigned-binary C2 chains.
+- Never solo authority: at most one finding per process per sweep, so two sweep findings cannot combine into a composite; paths stay in metadata, never in the evidence text, so they cannot satisfy a path-substring composite leg; signed, unresolvable and Gnyida's own images never produce a finding.
+- Tools run from the system directory with constant arguments and a bounded read; a missing tool on a stripped image just yields nothing. No script is shipped or launched.
 
 ## [4.2.2] - 2026-12-21
 ### Fixed
