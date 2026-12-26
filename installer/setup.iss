@@ -43,6 +43,9 @@ Source: "assets\disclaimer.txt"; DestDir: "{app}"; DestName: "DISCLAIMER.txt"; F
 ; install in CurStepChanged, after the shield task is applied. Elevated processes are exempt (PolicyScope=1),
 ; so installers run what they extract to %TEMP%; non-elevated scripts are refused before they start.
 Source: "assets\Restrictions.reg"; DestDir: "{app}"; Flags: ignoreversion
+; Read-only host checkup run hidden by Gnyida.Service about every four hours (SanityCheckupService).
+; It runs elevated (SYSTEM), which the script lockdown above exempts. It only looks; it changes nothing.
+Source: "assets\SecurityCheckup.ps1"; DestDir: "{app}"; Flags: ignoreversion
 ; uninsrestartdelete: if a file is still locked at uninstall, Windows removes it at the next restart
 ; instead of leaving the executable behind.
 Source: "..\publish\service\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs uninsrestartdelete

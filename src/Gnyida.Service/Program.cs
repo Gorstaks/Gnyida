@@ -573,6 +573,8 @@ namespace Gnyida.Service
                     // v2.0: signed correlation rule packs -> PluginRegistry
                     services.AddHostedService<RulePackLoader>();
                     services.AddHostedService<ScheduledScanService>();
+                    // 4.2.3: invisible, read-only host checkup (SecurityCheckup.ps1) about every 4 hours.
+                    services.AddHostedService<SanityCheckupService>();
 
                     // 
                     // v1.4.4: Monitor Groups - replaces flat AddHostedService registrations.
@@ -752,7 +754,8 @@ namespace Gnyida.Service
                             ("BuiltinAdminGuard",               s => s.GetRequiredService<BuiltinAdminGuard>()),
                             ("RemoteLogonHardeningGuard",       s => s.GetRequiredService<RemoteLogonHardeningGuard>()),
                             ("RemoteSessionGuard",              s => s.GetRequiredService<RemoteSessionGuard>()),
-                            ("TokenPrivilegeAuditMonitor",      s => s.GetRequiredService<TokenPrivilegeAuditMonitor>())
+                            ("TokenPrivilegeAuditMonitor",      s => s.GetRequiredService<TokenPrivilegeAuditMonitor>()),
+                            ("CredentialStoreGuard",            s => s.GetRequiredService<CredentialStoreGuard>())
                         );
                         return new MonitorGroup(
                             new MonitorGroupConfig
@@ -780,6 +783,7 @@ namespace Gnyida.Service
                     services.AddSingleton<RemoteLogonHardeningGuard>();
                     services.AddSingleton<RemoteSessionGuard>();
                     services.AddSingleton<TokenPrivilegeAuditMonitor>();
+                    services.AddSingleton<CredentialStoreGuard>();
 
                     //  Group 4: Network Integrity 
                     // Starts after credential group (6s). Monitors network-layer attacks.
