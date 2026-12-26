@@ -1,4 +1,7 @@
 # Changelog
+## [4.2.6] - 2026-12-26
+### Fixed - installer applied the script lockdown even when Script Kiddie Shield was not selected
+- Setup imported `Restrictions.reg` (Safer rules blocking `.cmd`, `.bat`, `.ps1`, `.vbs` and other script types outside Windows and Program Files, WSH off, Constrained Language Mode, AllSigned, Office macros) on every install. It, and the script viewer copy it needs, are now applied only when the Script Kiddie Shield task is selected. Existing installs keep their current policy until it is removed (uninstall, or delete `HKLM\SOFTWARE\Policies\Microsoft\Windows\Safer`).
 ## [4.2.5] - 2026-12-26
 ### Added - sanity checkup looks inside browsers and at user-folder programs on the internet
 - `Sanity Checkup: Unsigned User-Folder Module In Browser` (ProcessInjection): a Chrome, Edge, WebView2 (including Ceprkac), Brave, Firefox, Opera or Vivaldi process with an unsigned module loaded from a user-writable folder (DLL side-loading or injection, T1574.002 / T1055.001). The browser's own image is never its own finding, so per-user installs are fine. It completes the injection chains when another monitor sees the same process call out or read credentials.

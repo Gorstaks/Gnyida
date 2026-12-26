@@ -363,10 +363,13 @@ begin
     end;
 
     ApplyScriptKiddieShieldSelection();
-    // After the shield task: a removed Gnyida-managed shield reverts its policy, and the lockdown below
-    // must still end up in place.
-    EnsureScriptViewer();
-    ImportRestrictions();
+    // The script lockdown (Safer rules etc.) is applied only when the Script Kiddie Shield task is
+    // selected. Importing it after the shield task keeps it in place if the shield step reverted policy.
+    if WizardIsTaskSelected('scriptkiddieshield') then
+    begin
+      EnsureScriptViewer();
+      ImportRestrictions();
+    end;
   end;
 end;
 
