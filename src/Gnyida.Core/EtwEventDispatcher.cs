@@ -30,7 +30,6 @@ namespace Gnyida.Core
         private readonly ProcessAncestryCache _ancestryCache;
         private readonly BehavioralBaselineService? _baseline;
         private readonly DllUnloadEngine? _dllUnloadEngine;
-        private readonly CrossFilesystemExecutionMonitor? _crossFilesystem;
         private readonly ILogger<EtwEventDispatcher> _logger;
         private readonly CredentialReadTracker _credentialReads = new();
         private readonly UdpDatagramCoalescer _udpFlows = new();
@@ -93,10 +92,8 @@ namespace Gnyida.Core
             ProcessAncestryCache ancestryCache,
             ILogger<EtwEventDispatcher> logger,
             BehavioralBaselineService? baseline = null,
-            DllUnloadEngine? dllUnloadEngine = null,
-            CrossFilesystemExecutionMonitor? crossFilesystem = null)
+            DllUnloadEngine? dllUnloadEngine = null)
         {
-            _crossFilesystem = crossFilesystem;
             _fusionEngine = fusionEngine;
             _detectionEngine = detectionEngine;
             _ancestryCache = ancestryCache;
@@ -199,7 +196,7 @@ namespace Gnyida.Core
             string name = "";
             try { name = _ancestryCache.GetProcessInfo(pid).name; } catch (Exception ex) { /* ImageLoad is enough */ _logger.LogDebug(ex, "[EtwEventDispatcher] HandleImageLoad failed"); }
 
-            _ = _dllUnloadEngine.NotifyMappedModuleAsync(pid, name, path, imageBase, imageSize);
+            _ = _dllUnloadEngine.NotifyMappedModuleAsync(pid, name, path);
         }
 
         private EtwProcessStartStageTimings? HandleProcessStart(EtwRawEvent evt)
@@ -257,14 +254,6 @@ namespace Gnyida.Core
             phaseStarted = Stopwatch.GetTimestamp();
             _detectionEngine.SubmitTelemetry(context);
             detectionSubmitMs = ElapsedMilliseconds(phaseStarted);
-
-            // Network share / WSL / container execution (Tier2 observe). Off the ETW worker: the
-            // signature check on a network path can block.
-            if (_crossFilesystem != null && !string.IsNullOrEmpty(imagePath))
-            {
-                var crossFs = _crossFilesystem;
-                _ = Task.Run(() => crossFs.AnalyzeProcessCreation(imagePath, pid, parentName, CancellationToken.None));
-            }
 
             if (!string.IsNullOrEmpty(imagePath) &&
                 !imagePath.StartsWith(@"\\", StringComparison.Ordinal) &&

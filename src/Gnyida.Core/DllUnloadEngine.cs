@@ -20,10 +20,8 @@ namespace Gnyida.Core
     /// the loader cannot bind them. Never kill a process from a disk plant alone (0.5.3).
     /// Games skipped for handle safety only. Never terminate lsass/csrss/DISM/NTLite.
     ///
-    /// ARCHITECTURE NOTE (4.3.4): the primary response is in-memory unload
-    /// (<see cref="NativeProcessMemory.TryUnloadModuleAsync"/>: FreeLibrary APC, execute-strip
-    /// fallback). Process-tree containment runs only when an unload cannot be verified.
-    /// Atomic disk quarantine follows for hostile (non foreign-path) modules.
+    /// ARCHITECTURE NOTE (v2.3.7): Remote foreign module response uses standard EDR
+    /// Process Containment (KillProcessTree) and atomic disk quarantine.
     /// </summary>
     public sealed class DllUnloadEngine : IDisposable
     {
@@ -175,8 +173,7 @@ namespace Gnyida.Core
         /// <summary>
         /// ETW ImageLoad path: identity-check one mapped PE without EnumModules of the whole process.
         /// </summary>
-        public Task NotifyMappedModuleAsync(int processId, string? processName, string? modulePath,
-            ulong imageBase = 0, uint imageSize = 0)
+        public Task NotifyMappedModuleAsync(int processId, string? processName, string? modulePath)
         {
             if (processId <= 4 || string.IsNullOrEmpty(modulePath))
                 return Task.CompletedTask;
@@ -226,9 +223,8 @@ namespace Gnyida.Core
                     return MaybeEmitUnexpectedLateLoadAsync(processId, processName, imagePath, modulePath!, cache, inStartup);
                 }
 
-                var observedBase = new IntPtr(unchecked((long)imageBase));
                 if (IsReviewOnlyIdentity(verdict))
-                    return UnloadForeignModuleAsync(processId, processName ?? "", modulePath!, observedBase, imageSize);
+                    return EmitIdentityReviewAsync(processId, processName ?? "", modulePath!);
                 if (IsSelfExtractedInstallerModule(verdict, processId, imagePath, modulePath))
                     return EmitSelfExtractedReviewAsync(processId, processName ?? "", modulePath!);
                 // The ImageLoad event is the proof of load. Pass the module in directly: the
@@ -236,8 +232,7 @@ namespace Gnyida.Core
                 // inspectable, module already unmapped). Not forceRemediate - that would let a
                 // disk plant next to the exe kill the host without a proven load (0.5.3).
                 return ScanProcessAsync(processId, processName ?? "", allowRemediateOnProvenLoad: true,
-                    forceRemediate: false, observedHostileModule: modulePath,
-                    observedBase: observedBase, observedSize: imageSize);
+                    forceRemediate: false, observedHostileModule: modulePath);
             }
             catch (Exception ex)
             {
@@ -556,9 +551,7 @@ namespace Gnyida.Core
             string processName,
             bool allowRemediateOnProvenLoad,
             bool forceRemediate = false,
-            string? observedHostileModule = null,
-            IntPtr observedBase = default,
-            uint observedSize = 0)
+            string? observedHostileModule = null)
         {
             var result = new DllUnloadResult { ProcessId = processId, ProcessName = processName ?? "" };
             if (processId <= 4) return result;
@@ -621,9 +614,7 @@ namespace Gnyida.Core
                         if (verdict.Allowed) continue;
                         if (IsReviewOnlyIdentity(verdict))
                         {
-                            // Foreign module: unloaded from memory, host not killed, file not quarantined.
-                            await UnloadForeignModuleAsync(processId, name!, mod.Path, mod.Base, (uint)Math.Max(0, mod.Size))
-                                .ConfigureAwait(false);
+                            await EmitIdentityReviewAsync(processId, name!, mod.Path).ConfigureAwait(false);
                             continue;
                         }
                         if (IsSelfExtractedInstallerModule(verdict, processId, imagePath, mod.Path))
@@ -639,9 +630,7 @@ namespace Gnyida.Core
                 if (!string.IsNullOrEmpty(observedHostileModule) &&
                     !hostileLoaded.Any(h => string.Equals(h.Path, observedHostileModule, StringComparison.OrdinalIgnoreCase)))
                 {
-                    // ETW ImageLoad supplies the mapped base even before the loader lists the module.
-                    hostileLoaded.Add((observedHostileModule!, observedBase,
-                        (int)Math.Min(observedSize, (uint)int.MaxValue)));
+                    hostileLoaded.Add((observedHostileModule!, IntPtr.Zero, 0));
                 }
 
                 // Proven malicious behavior: process loaded hostile DLL(s)
@@ -697,26 +686,7 @@ namespace Gnyida.Core
                 if (pathsToQuarantine.Count == 0) return result;
 
                 result.DetectedDlls.AddRange(pathsToQuarantine);
-
-                // Primary response: unload every hostile mapped module from memory (FreeLibrary APC,
-                // execute-strip fallback). The host survives when every module is verified gone or
-                // neutered; it is terminated only when an unload cannot be verified.
-                bool allUnloaded = hostileLoaded.Count > 0;
-                foreach (var (modPath, modBase, modSize) in hostileLoaded)
-                {
-                    var outcome = NativeProcessMemory.ModuleUnloadOutcome.NotAttempted;
-                    IntPtr baseToUnload = modBase != IntPtr.Zero ? modBase : FindModuleBase(processId, modPath);
-                    if (baseToUnload != IntPtr.Zero)
-                        outcome = await NativeProcessMemory.TryUnloadModuleAsync(processId, baseToUnload, modSize)
-                            .ConfigureAwait(false);
-                    result.RecordUnloadOutcome(modPath, outcome);
-                    if (outcome != NativeProcessMemory.ModuleUnloadOutcome.Unloaded &&
-                        outcome != NativeProcessMemory.ModuleUnloadOutcome.Neutered)
-                        allUnloaded = false;
-                }
-
-                if (!allUnloaded || forceRemediate)
-                    result.Containment = HardeningModule.SafeKillProcessTree(processId, originalCreationTime);
+                result.Containment = HardeningModule.SafeKillProcessTree(processId, originalCreationTime);
                 // A refused/failed protected-process kill must never fall back to an unchecked kill.
                 foreach (var dllPath in pathsToQuarantine)
                 {
@@ -741,14 +711,12 @@ namespace Gnyida.Core
                 await _detectionEngine.EmitAsync(new DetectionEvent
                 {
                     RecordedExecution = result.CreateExecutionReceipt(),
-                    RuleName = !result.Success ? "DLL Injection: Foreign Module Containment Incomplete"
-                        : result.Containment == null ? "DLL Injection: Foreign Module Unloaded"
-                        : "DLL Injection: Foreign Module Remediated",
+                    RuleName = result.Success ? "DLL Injection: Foreign Module Remediated"
+                        : "DLL Injection: Foreign Module Containment Incomplete",
                     Evidence = $"Process '{name}' (PID {processId}) loaded hostile DLL(s): " +
                                string.Join(", ", result.DetectedDlls) + ". " + result.ContainmentSummary,
                     Reasoning = "A mapped module failed path+signer identity. " +
-                                "It was unloaded from memory first (FreeLibrary APC, execute-strip fallback); the process tree " +
-                                "was terminated only if an unload could not be verified. Disk quarantine was attempted independently; " +
+                                "Process-tree termination and disk quarantine were attempted independently; " +
                                 "reported outcomes describe verified effects, not inferred success (T1055 / T1574.001).",
                     Confidence = 0.95,
                     Tier = DetectionTier.Tier1Behavioral,
@@ -767,74 +735,6 @@ namespace Gnyida.Core
                 _logger.LogWarning(ex, "[DllUnloadEngine] ScanProcess failed for PID {Pid}", processId);
                 return result;
             }
-        }
-
-        /// <summary>Base address of <paramref name="modulePath"/> in <paramref name="processId"/>, or zero.</summary>
-        private static IntPtr FindModuleBase(int processId, string modulePath)
-        {
-            foreach (var mod in NativeProcessMemory.EnumModules(processId))
-                if (string.Equals(mod.Path, modulePath, StringComparison.OrdinalIgnoreCase))
-                    return mod.Base;
-            return IntPtr.Zero;
-        }
-
-        /// <summary>
-        /// Foreign-path module with unverified publisher (not a writable drop or sideload plant):
-        /// unloaded from memory the moment it is seen. The host is never killed and the file is never
-        /// quarantined on this verdict (3.4.6: location alone does not prove an attack on disk).
-        /// When the unload cannot be done or verified, the Tier2 review event is emitted instead.
-        /// </summary>
-        private async Task UnloadForeignModuleAsync(int pid, string name, string path, IntPtr moduleBase, uint size)
-        {
-            string? imagePath = SecurityValidation.GetProcessImagePath(pid);
-            bool mayMutate = !string.IsNullOrEmpty(imagePath) &&
-                             AlwaysOnPolicies.MayUnloadDllsFrom(pid, imagePath) &&
-                             !IsOsServicingProcess(name, imagePath) &&
-                             !(ProtectedProcessNames.Contains(name) && IsProtectedPath(imagePath));
-            var outcome = NativeProcessMemory.ModuleUnloadOutcome.NotAttempted;
-            if (mayMutate && TryConsumeRateLimit())
-            {
-                IntPtr b = moduleBase != IntPtr.Zero ? moduleBase : FindModuleBase(pid, path);
-                if (b != IntPtr.Zero)
-                    outcome = await NativeProcessMemory.TryUnloadModuleAsync(pid, b, size).ConfigureAwait(false);
-            }
-
-            if (outcome != NativeProcessMemory.ModuleUnloadOutcome.Unloaded &&
-                outcome != NativeProcessMemory.ModuleUnloadOutcome.Neutered)
-            {
-                _logger.LogWarning("[DllUnloadEngine] PID {Pid} ({Name}): foreign module {Path} not unloaded ({Outcome})",
-                    pid, name, path, outcome);
-                await EmitIdentityReviewAsync(pid, name, path).ConfigureAwait(false);
-                return;
-            }
-
-            _logger.LogInformation("[DllUnloadEngine] PID {Pid} ({Name}): foreign module {Path} {Outcome}",
-                pid, name, path, outcome);
-            long created = WindowsProcessTreeOperations.GetCreationTime(pid);
-            await _detectionEngine.EmitAsync(new DetectionEvent
-            {
-                RuleName = "DLL Injection: Foreign Module Unloaded",
-                Evidence = $"Process '{name}' (PID {pid}) mapped a module from outside its application directory with no " +
-                           $"trusted publisher: {path}. Outcome: {outcome} (process left running, file left on disk).",
-                Reasoning = "Module identity unload is permanent: a mapped module that fails path+signer identity is removed " +
-                            "from memory (FreeLibrary APC; execute-strip if FreeLibrary cannot be verified). T1055.001.",
-                Confidence = 0.9,
-                Tier = DetectionTier.Tier1Behavioral,
-                AuthorizedResponse = ResponseAction.LogOnly, // outcome report; the unload already happened
-                ProcessName = name,
-                ProcessId = pid,
-                SignalType = SignalType.ProcessInjection,
-                Metadata = new Dictionary<string, string>
-                {
-                    ["ModulePath"] = path,
-                    ["UnloadOutcome"] = outcome.ToString(),
-                    ["Verdict"] = "foreign-path",
-                    ["ProcessCreationTime"] = created.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    ["DllUnloadExempt"] = "true",
-                    ["PermanentRule"] = "ModuleIdentityUnload",
-                    ["AlwaysOnPolicy"] = "DllUnload"
-                }
-            }).ConfigureAwait(false);
         }
 
         private async Task EmitHijackPlantQuarantinedAsync(

@@ -42,6 +42,7 @@ namespace Gnyida.Core
         public LocalFirewallPolicyService(IWindowsFirewallPolicyBridge bridge, FirewallPolicyStatus status,
             ILogger<LocalFirewallPolicyService> logger, DnsRepairService? dnsPolicy = null)
         { _bridge = bridge; _status = status; _logger = logger; _dnsPolicy = dnsPolicy; }
+
         protected override Task ExecuteAsync(CancellationToken ct) => Task.Run(() => RunAsync(ct), ct);
         private async Task RunAsync(CancellationToken ct)
         {

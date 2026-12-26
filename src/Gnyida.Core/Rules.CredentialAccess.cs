@@ -201,8 +201,7 @@ namespace Gnyida.Core
 
         private static readonly HashSet<string> BrowserProcesses = new(StringComparer.OrdinalIgnoreCase)
         {
-            "chrome", "msedge", "msedgewebview2", "brave", "vivaldi", "opera", "chromium", "firefox",
-            "ceprkac"
+            "chrome", "msedge", "msedgewebview2", "brave", "vivaldi", "opera", "chromium", "firefox"
         };
 
         public DetectionEvent? Evaluate(FusedTelemetryContext context)

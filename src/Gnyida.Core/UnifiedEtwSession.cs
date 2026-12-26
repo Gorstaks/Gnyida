@@ -62,7 +62,7 @@ namespace Gnyida.Core
         internal string DescribeDispatchDropProducers() => _dispatcher?.DescribeDropProducers() ?? "";
         public long EventsDropped => Interlocked.Read(ref _eventsDropped);
 
-        private readonly string SessionName = "GnyidaUnifiedTrace";
+        private const string SessionName = "GnyidaUnifiedTrace";
         private const long INVALID_PROCESSTRACE_HANDLE = -1; // INVALID_PROCESSTRACE_HANDLE on x64
 
         // ETW constants
@@ -321,13 +321,14 @@ namespace Gnyida.Core
                 EnableProvider(Providers.KernelFile);
                 EnableProvider(Providers.KernelRegistry);
                 EnableProvider(Providers.DnsClient);
-                // Capture stacks to classify return frames against loaded modules.
+                // Threat-Intelligence: request captured call stacks so the dispatcher can
+                // classify return frames against loaded modules (unbacked-frame detection).
                 EnableProvider(Providers.ThreatIntelligence, captureStack: true);
                 EnableProvider(Providers.PowerShell);
                 EnableProvider(Providers.Firewall);
                 EnableProvider(Providers.TaskScheduler);
-                EnableProvider(Providers.WmiActivity);
                 EnableProvider(Providers.KernelNetwork);
+                EnableProvider(Providers.WmiActivity);
 
                 // Native callbacks only copy bounded payloads; rule evaluation cannot block ProcessTrace.
                 _dispatcher = new PartitionedEtwDispatcher(ex =>

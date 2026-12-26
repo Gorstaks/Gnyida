@@ -180,14 +180,7 @@ namespace Gnyida.Core
                 TryStopNamedService(WatchdogServiceName, waitMs: 4000);
                 TryStopService(waitMs: 8000);
                 RequireFirewallServicesStopped();
-                // The retired GFocus default-deny would otherwise outlive Gnyida and leave the
-                // machine offline. These only delete; they never install a filter.
-                GFocusCleanup.RemoveBaseline();
-                GFocusCleanup.RemoveWindowsFirewallRules();
-                GFocusCleanup.DeleteAllowlistFile();
                 new WindowsFirewallPolicyBridge().RunAsync("Restore", System.Threading.CancellationToken.None).GetAwaiter().GetResult();
-                // GFocus deleted Windows Firewall's own rules; put back Windows' default policy and rules.
-                GFocusCleanup.RestoreWindowsDefaults();
                 TryDeleteNamedService(WatchdogServiceName);
                 TryDeleteService();
                 new SelfNetworkIsolation(new WindowsSelfNetworkFirewall(), AppDomain.CurrentDomain.BaseDirectory).Remove();

@@ -1888,7 +1888,7 @@ function loadDnsRepair() {
         var select = document.getElementById('dns-adapter');
         select.innerHTML = adapters.map(function(a, i) { return '<option value="' + i + '">' + esc(a.Name) + '</option>'; }).join('');
         document.getElementById('dns-message').textContent = dnsInspection.LastResult ?
-            dnsInspection.LastResult.Operation + ': ' + dnsInspection.LastResult.Status + ' (' + dnsInspection.LastResult.StartedAt + ') â€” ' + dnsInspection.LastResult.Detail : dnsInspection.Scope;
+            dnsInspection.LastResult.Operation + ': ' + dnsInspection.LastResult.Status + ' (' + dnsInspection.LastResult.StartedAt + ') — ' + dnsInspection.LastResult.Detail : dnsInspection.Scope;
         showDnsAdapter();
     });
 }
@@ -1904,10 +1904,10 @@ function showDnsAdapter() {
     document.getElementById('dns-repair').disabled = !adapter || !adapter.Eligible || pending.length > 0;
     if (pending.length) document.getElementById('dns-detail').textContent += '\nInterrupted transaction requires explicit recovery or administrator review before another repair.';
     var recovery = pending.filter(function(r) { return r.RecoveryAvailable; });
-    document.getElementById('dns-recovery-transaction').innerHTML = recovery.map(function(r) { return '<option value="' + esc(r.Id) + '">' + esc(r.Profile + ' â€” ' + r.Phase + ' â€” ' + r.CreatedAt) + '</option>'; }).join('');
+    document.getElementById('dns-recovery-transaction').innerHTML = recovery.map(function(r) { return '<option value="' + esc(r.Id) + '">' + esc(r.Profile + ' — ' + r.Phase + ' — ' + r.CreatedAt) + '</option>'; }).join('');
     document.getElementById('dns-recover').disabled = !adapter || !adapter.Eligible || recovery.length === 0;
     var records = dnsInspection ? (dnsInspection.Transactions || []).filter(function(r) { return adapter && r.AdapterId.toLowerCase() === adapter.Id.toLowerCase() && r.Phase === 'Verified'; }) : [];
-    document.getElementById('dns-transaction').innerHTML = records.map(function(r) { return '<option value="' + esc(r.Id) + '">' + esc(r.Profile + ' â€” ' + r.CreatedAt) + '</option>'; }).join('');
+    document.getElementById('dns-transaction').innerHTML = records.map(function(r) { return '<option value="' + esc(r.Id) + '">' + esc(r.Profile + ' — ' + r.CreatedAt) + '</option>'; }).join('');
     document.getElementById('dns-restore').disabled = !adapter || !adapter.Eligible || pending.length > 0 || records.length === 0;
 }
 function approveDnsRepair(restore, recover) {
@@ -1927,7 +1927,7 @@ function approveDnsRepair(restore, recover) {
         document.getElementById('dns-repair').disabled = true;
         document.getElementById('dns-restore').disabled = true;
         document.getElementById('dns-recover').disabled = true;
-        document.getElementById('dns-message').textContent = 'Waiting for administrator approval and verified resultâ€¦';
+        document.getElementById('dns-message').textContent = 'Waiting for administrator approval and verified result…';
         apiCall(recover ? '/api/dns/recover' : restore ? '/api/dns/restore' : '/api/dns/repair', { method: 'POST',
             headers: { 'X-CSRF-Token': csrf, 'Content-Type': 'application/json' }, body: body }, function(res) {
             if (!res || !res.ok) alert((res && res.error) || 'DNS operation failed');

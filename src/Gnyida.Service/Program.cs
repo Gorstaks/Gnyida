@@ -557,9 +557,7 @@ namespace Gnyida.Service
                     services.AddSingleton<AppNetworkPolicyMonitor>();
 
                     // Startup & Health (always start immediately, outside groups)
-                    services.AddHostedService<SanityCheckupService>();
-                    services.AddHostedService<CredentialStoreGuard>();
-services.AddHostedService<StartupSelfTest>();
+                    services.AddHostedService<StartupSelfTest>();
                     services.AddHostedService<GnyidaHealthCheck>();
                     // One-shot upgrade cleanup: force-delete pre-1.8.8 *.gnyida_verdict pollution
                     services.AddHostedService<LegacyVerdictSidecarPurgeService>();
@@ -572,11 +570,6 @@ services.AddHostedService<StartupSelfTest>();
                     services.AddHostedService<OpsMetricsPublisher>();
                     // v2.0: authenticated Service<->Agent named pipe (RT-HIGH-4)
                     services.AddHostedService<ServiceAgentIpcHost>();
-                    // One-shot upgrade cleanup: remove the retired GFocus persistent network
-                    // baseline so upgraded machines are not left behind a default deny.
-                    services.AddHostedService<GFocusCleanupService>();
-                    // Keeps BFE, Windows Firewall and the services they need enabled and running.
-                    services.AddHostedService<FirewallDependencyGuard>();
                     // v2.0: signed correlation rule packs -> PluginRegistry
                     services.AddHostedService<RulePackLoader>();
                     services.AddHostedService<ScheduledScanService>();
@@ -638,7 +631,6 @@ services.AddHostedService<StartupSelfTest>();
                     services.AddSingleton<DriverLoadMonitor>();
                     services.AddSingleton<MinifilterMonitor>();
                     services.AddSingleton<FeodoC2Monitor>();
-                    services.AddSingleton<ConnectionReputationMonitor>();
                     services.AddSingleton<ExploitProtectionHardener>();
 
                     //  Group 2: Core Detection 
@@ -685,8 +677,7 @@ services.AddHostedService<StartupSelfTest>();
                             ("MotwBypassMonitor",            s => s.GetRequiredService<MotwBypassMonitor>()),
                             ("ContainerIsolationTamperMonitor", s => s.GetRequiredService<ContainerIsolationTamperMonitor>()),
                             ("WpadProxyMonitor",             s => s.GetRequiredService<WpadProxyMonitor>()),
-                            ("SensitiveFileAccessMonitor",   s => s.GetRequiredService<SensitiveFileAccessMonitor>()),
-                            ("CrossFilesystemExecutionMonitor", s => s.GetRequiredService<CrossFilesystemExecutionMonitor>())
+                            ("SensitiveFileAccessMonitor",   s => s.GetRequiredService<SensitiveFileAccessMonitor>())
                         );
                         return new MonitorGroup(
                             new MonitorGroupConfig
@@ -744,7 +735,6 @@ services.AddHostedService<StartupSelfTest>();
                     services.AddSingleton<MotwBypassMonitor>();
                     services.AddSingleton<ContainerIsolationTamperMonitor>();
                     services.AddSingleton<WpadProxyMonitor>();
-                    services.AddSingleton<CrossFilesystemExecutionMonitor>();
                     services.AddSingleton<SensitiveFileAccessMonitor>();
 
                     //  Group 3: Credential Protection 
@@ -880,7 +870,6 @@ services.AddHostedService<StartupSelfTest>();
                             ("DriverLoadMonitor",               s => s.GetRequiredService<DriverLoadMonitor>()),
                             ("MinifilterMonitor",               s => s.GetRequiredService<MinifilterMonitor>()),
                             ("FeodoC2Monitor",                  s => s.GetRequiredService<FeodoC2Monitor>()),
-                            ("ConnectionReputationMonitor",     s => s.GetRequiredService<ConnectionReputationMonitor>()),
                             ("ExploitProtectionHardener",       s => s.GetRequiredService<ExploitProtectionHardener>()),
                             ("GpuProcessMonitor",               s => s.GetRequiredService<GpuProcessMonitor>()),
                             ("WmiProviderIntegrityMonitor",     s => s.GetRequiredService<WmiProviderIntegrityMonitor>()),

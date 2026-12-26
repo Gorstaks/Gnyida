@@ -429,7 +429,7 @@ namespace Gnyida.Core
             return input.Replace(oldValue, newValue);
         }
 
-        public static bool Contains(this string haystack, string needle, StringComparison comparison)
+        public static bool Contains(string haystack, string needle, StringComparison comparison)
             => haystack?.IndexOf(needle, comparison) >= 0;
 
         public static bool Contains(string haystack, char c)

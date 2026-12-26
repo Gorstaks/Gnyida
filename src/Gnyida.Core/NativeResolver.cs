@@ -24,24 +24,6 @@ namespace Gnyida.Core
         public static extern int VirtualQueryEx(IntPtr hProcess, IntPtr lpAddress,
             out NativeProcessMemory.MEMORY_BASIC_INFORMATION lpBuffer, int dwLength);
 
-        // In-memory module unload (DllUnloadEngine): FreeLibrary queued as an APC on the
-        // target's threads, then execute-strip of the image pages as the fallback.
-        [DllImport("kernel32.dll", SetLastError = true)]
-        public static extern IntPtr OpenThread(uint dwDesiredAccess, bool bInheritHandle, int dwThreadId);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        public static extern uint QueueUserAPC(IntPtr pfnAPC, IntPtr hThread, IntPtr dwData);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        public static extern bool VirtualProtectEx(IntPtr hProcess, IntPtr lpAddress,
-            UIntPtr dwSize, uint flNewProtect, out uint lpflOldProtect);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        public static extern bool IsWow64Process(IntPtr hProcess, out bool wow64Process);
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        public static extern IntPtr GetCurrentProcess();
-
         [DllImport("kernel32.dll", SetLastError = true)]
         public static extern bool DuplicateHandle(IntPtr hSourceProcessHandle, IntPtr hSourceHandle,
             IntPtr hTargetProcessHandle, out IntPtr lpTargetHandle,

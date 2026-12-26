@@ -194,41 +194,21 @@ namespace Gnyida.Core
             }
         }
 
-        private bool? _lastSacNotEnforcing;
-        /// <summary>Static posture: alert on the transition into the disabled state, not every scan.</summary>
-        internal static bool ShouldAlertPosture(bool? lastDisabled, bool disabled) => disabled && lastDisabled != true;
-        /// <summary>
-        /// The single posture detection shape this check emits. Tier2 / LogOnly with posture attribution
-        /// (no campaign/CVE legs, weak observe seed) - a configuration snapshot, never an exploit signal.
-        /// </summary>
-        internal static DetectionEvent BuildSmartAppControlPostureEvent() => new DetectionEvent
-        {
-            RuleName = "Posture: Smart App Control Not Enforcing",
-            Evidence = "VerifiedAndReputablePolicyState is 0; Smart App Control is not configured to enforce.",
-            Reasoning = "Windows configuration or an administrator can produce this state. A snapshot does not establish a change, tampering or a campaign. Observe only.",
-            Confidence = 0.62,
-            Tier = DetectionTier.Tier2Indicator,
-            AuthorizedResponse = ResponseAction.LogOnly,
-            ProcessName = "SYSTEM",
-            ProcessId = 0,
-            SignalType = SignalType.AntiTamper,
-            Metadata = new Dictionary<string, string>
-            {
-                ["Attribution"] = "Unknown; configuration snapshot only",
-                ["WeakObserveSeed"] = "true",
-            }
-        };
         private async Task CheckSmartAppControlAsync(CancellationToken ct)
         {
             try
             {
                 using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\CI\Policy");
                 var val = key?.GetValue("VerifiedAndReputablePolicyState");
-                if (val is not int i) return;
-                bool notEnforcing = i == 0;
-                if (ShouldAlertPosture(_lastSacNotEnforcing, notEnforcing))
-                    await _detectionEngine.EmitAsync(BuildSmartAppControlPostureEvent()).ConfigureAwait(false);
-                _lastSacNotEnforcing = notEnforcing;
+                if (val is int i && i == 0)
+                {
+                    await EmitAsync(
+                        "Posture: Smart App Control Not Enforcing",
+                        "VerifiedAndReputablePolicyState is 0; Smart App Control is not configured to enforce.",
+                        "Windows configuration or an administrator can produce this state. A snapshot does not establish a change, tampering or a campaign. Observe only.",
+                        0.62, DetectionTier.Tier2Indicator, ResponseAction.LogOnly,
+                        "SYSTEM", 0, null, SignalType.AntiTamper, weak: true).ConfigureAwait(false);
+                }
             }
             catch (Exception ex) { _logger.LogDebug(ex, "[DreamJobCampaignMonitor] CheckSmartAppControlAsync failed"); }
         }
@@ -713,7 +693,6 @@ namespace Gnyida.Core
         private readonly DetectionEngine _detectionEngine;
         private readonly ILogger<ClfsExploitationMonitor> _logger;
         private readonly HashSet<string> _alerted = new(StringComparer.OrdinalIgnoreCase);
-        private int? _lastAlertedAuthMode;
         private static readonly TimeSpan ScanInterval = TimeSpan.FromSeconds(30);
         private static readonly TimeSpan AlertCooldown = TimeSpan.FromMinutes(20);
 
@@ -795,9 +774,6 @@ namespace Gnyida.Core
         /// mitigation exists to stop). Modes 0 (enforce) and 1 (learning) are the shipped states.
         /// </summary>
         internal static bool IsAuthenticationMitigationDisabled(int? mode) => mode == 2 || mode == 3;
-        /// <summary>Static posture: alert when the disabled mode value changes, not on every scan.</summary>
-        internal static bool ShouldAlertAuthMode(int? lastAlertedMode, int? mode) =>
-            IsAuthenticationMitigationDisabled(mode) && lastAlertedMode != mode;
         internal static int? ReadAuthenticationMode()
         {
             using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\CLFS\Authentication");
@@ -813,14 +789,8 @@ namespace Gnyida.Core
                 _logger.LogDebug(ex, "[ClfsExploitationMonitor] CLFS authentication mode unreadable");
                 return Task.CompletedTask;
             }
-            if (!IsAuthenticationMitigationDisabled(mode))
-            {
-                _lastAlertedAuthMode = null; // mitigation restored: a later disable is a fresh observation
-                return Task.CompletedTask;
-            }
-            // Static posture: alert when the disabled mode value changes, not on every scan.
-            if (!ShouldAlertAuthMode(_lastAlertedAuthMode, mode)) return Task.CompletedTask;
-            _lastAlertedAuthMode = mode;
+            if (!IsAuthenticationMitigationDisabled(mode)) return Task.CompletedTask;
+            if (!ShouldAlert("clfs-auth-mode:" + mode)) return Task.CompletedTask;
             // Posture only: the rule name deliberately avoids the "CLFS" token and carries no CVE
             // metadata, so the correlation engine does not treat it as an exploit-attempt leg.
             return _detectionEngine.EmitAsync(new DetectionEvent

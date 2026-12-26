@@ -10,10 +10,6 @@ namespace Gnyida.Core
     public sealed class DllUnloadResult
     {
         private readonly Dictionary<string, DllFileOutcome> _files = new(StringComparer.OrdinalIgnoreCase);
-        private readonly Dictionary<string, NativeProcessMemory.ModuleUnloadOutcome> _unloads = new(StringComparer.OrdinalIgnoreCase);
-        internal IReadOnlyDictionary<string, NativeProcessMemory.ModuleUnloadOutcome> UnloadOutcomes => _unloads;
-        internal void RecordUnloadOutcome(string path, NativeProcessMemory.ModuleUnloadOutcome outcome) => _unloads[path] = outcome;
-        private string UnloadSummary => string.Join(",", _unloads.Select(u => u.Value.ToString()));
         public int ProcessId { get; set; }
         public string ProcessName { get; set; } = "";
         public List<string> DetectedDlls { get; } = new();
@@ -31,7 +27,7 @@ namespace Gnyida.Core
             DetectedDlls.All(path => _files.ContainsKey(path)) &&
             _files.Values.All(v => v == DllFileOutcome.Quarantined || v == DllFileOutcome.AlreadyAbsent) &&
             AllContainments.All(c => c.Success);
-        public string ContainmentSummary => $"Unload=[{UnloadSummary}]; HostContained={HostContained}; " +
+        public string ContainmentSummary => $"HostContained={HostContained}; " +
             $"quarantined={QuarantinedDlls.Count}; alreadyAbsent={AbsentDlls.Count}; " +
             $"deferred={DeferredDlls.Count}; failed={FailedDlls.Count}; " +
             $"processOutcomes={JsonSerializer.Serialize(AllContainments.ToArray())}";
@@ -46,11 +42,6 @@ namespace Gnyida.Core
                 CompletedAt = DateTimeOffset.UtcNow, Reason = ContainmentSummary
             };
             foreach (var tree in AllContainments) receipt.AddProcessTree(tree);
-            foreach (var unload in _unloads)
-                receipt.Add("ModuleUnload", unload.Key,
-                    unload.Value is NativeProcessMemory.ModuleUnloadOutcome.Unloaded or NativeProcessMemory.ModuleUnloadOutcome.Neutered
-                        ? ResponseExecutionStatus.Verified : ResponseExecutionStatus.Failed,
-                    unload.Value.ToString());
             if (_files.Count == 0)
                 receipt.Add("DllQuarantine", ProcessId.ToString(), ResponseExecutionStatus.Failed, "No file-remediation receipt was recorded.");
             foreach (var file in _files)
@@ -75,7 +66,6 @@ namespace Gnyida.Core
         {
             ["ImagePath"] = imagePath,
             ["SideloadedDlls"] = string.Join(";", DetectedDlls),
-            ["UnloadOutcomes"] = JsonSerializer.Serialize(_unloads.ToDictionary(u => u.Key, u => u.Value.ToString())),
             ["HostContained"] = HostContained.ToString(),
             ["ProcessContainment"] = JsonSerializer.Serialize(AllContainments.ToArray()),
             ["QuarantinedDlls"] = JsonSerializer.Serialize(QuarantinedDlls),

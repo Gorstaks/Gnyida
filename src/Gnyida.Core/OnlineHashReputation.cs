@@ -11,12 +11,9 @@ using Microsoft.Extensions.Logging;
 namespace Gnyida.Core
 {
     /// <summary>
-    /// Keyless hash reputation for execution-time or explicit on-demand analysis (file-arrival
-    /// watchers remain metadata-only):
-    /// - Team Cymru Malware Hash Registry (DNS API) supplies the known-malware verdict (<see cref="HashVerdict.Unsafe"/>),
-    ///   which drives at-rest file containment only, never a process kill.
-    /// - CIRCL hashlookup supplies known-file context (<see cref="HashVerdict.Known"/>), never trust.
-    /// Anything else, including any failure, is <see cref="HashVerdict.Unknown"/>.
+    /// Optional fixed-endpoint CIRCL known-file context. This is not a malware verdict
+    /// service. Callers invoke it only for execution-time or explicit on-demand analysis;
+    /// file-arrival watchers must remain metadata-only.
     /// </summary>
     public sealed class OnlineHashReputation : IDisposable
     {
@@ -48,8 +45,8 @@ namespace Gnyida.Core
         {
             Enabled = true,
             HashOnly = true,
-            Source = "Team Cymru Malware Hash Registry (DNS) + CIRCL hashlookup",
-            Scope = "Known-malware verdict (MHR, file containment only) and known-file context (CIRCL, no trust)",
+            Source = "CIRCL hashlookup",
+            Scope = "Exact known-file context only; not a malware verdict",
             State = Volatile.Read(ref _state),
             CacheEntries = _cache.Count,
             MaxRequestsPerMinute
@@ -93,32 +90,11 @@ namespace Gnyida.Core
             HashVerdict verdict = HashVerdict.Unknown;
             try
             {
-                // 1. Team Cymru Malware Hash Registry (keyless DNS API): the malware verdict.
-                int? avHits = null;
-                try
-                {
-                    avHits = await QueryMalwareHashRegistryAsync(hash, ct).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
-                catch (Exception ex)
-                {
-                    _logger.LogDebug(ex, "Team Cymru MHR unavailable; no malware verdict inferred");
-                }
-                if (avHits is int pct && IsMalwareVerdict(pct))
-                {
-                    verdict = HashVerdict.Unsafe;
-                    Volatile.Write(ref _state, $"Team Cymru MHR: known malware ({pct}% AV detection)");
-                    _logger.LogWarning("[HashReputation] {Hash} is known malware in Team Cymru MHR ({Pct}% AV detection)", hash, pct);
-                }
-                else
-                {
-                    // 2. CIRCL hashlookup: known-file context only.
-                    string? body = await GetBoundedAsync(CirclLookup + hash, ct).ConfigureAwait(false);
-                    if (body != null && IsExactCirclMatch(body, hash)) verdict = HashVerdict.Known;
-                    Volatile.Write(ref _state, verdict == HashVerdict.Known
-                        ? "Exact known-file match; not a clean verdict"
-                        : "No exact known-file match; malware status unknown");
-                }
+                string? body = await GetBoundedAsync(CirclLookup + hash, ct).ConfigureAwait(false);
+                if (body != null && IsExactCirclMatch(body, hash)) verdict = HashVerdict.Known;
+                Volatile.Write(ref _state, verdict == HashVerdict.Known
+                    ? "Exact known-file match; not a clean verdict"
+                    : "No exact known-file match; malware status unknown");
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex)
@@ -129,100 +105,8 @@ namespace Gnyida.Core
             finally { _queries.Release(); }
 
             if (_cache.Count >= 4096) _cache.Clear();
-            _cache[hash] = (verdict, DateTimeOffset.UtcNow.AddMinutes(verdict == HashVerdict.Unknown ? 1 : 15));
+            _cache[hash] = (verdict, DateTimeOffset.UtcNow.AddMinutes(verdict == HashVerdict.Known ? 15 : 1));
             return verdict;
-        }
-
-        // ---------------------------------------------------------------------------------
-        // Team Cymru Malware Hash Registry (https://hash.cymru.com/docs_dns). Keyless DNS API:
-        // TXT <sha256 first 32>.<sha256 last 32>.hash.cymru.com -> "<unix epoch> <AV hit %>",
-        // NXDOMAIN when the hash is not known malware. Queried through the Windows DNS client
-        // (DnsQuery_W), so it follows the configured resolvers / NRPT / DoH and needs no new
-        // firewall exception. Only the hash leaves the machine. Free for non-commercial use.
-        // ---------------------------------------------------------------------------------
-        internal const string MhrZone = "hash.cymru.com";
-        /// <summary>Lowest AV detection percentage treated as malware. MHR lists a hash only when its own
-        /// analysis classified it as malware; the floor keeps single-engine outliers out of file containment.</summary>
-        internal const int MinAvHitPercent = 10;
-        private static readonly TimeSpan MhrTimeout = TimeSpan.FromSeconds(5);
-
-        /// <summary>Test seam: TXT resolver. Null result = not listed (NXDOMAIN).</summary>
-        internal Func<string, string?> TxtResolver { get; set; } = ResolveTxt;
-
-        internal static bool IsMalwareVerdict(int avHitPercent) => avHitPercent >= MinAvHitPercent && avHitPercent <= 100;
-
-        internal static string MhrQueryName(string sha256) =>
-            sha256.Substring(0, 32) + "." + sha256.Substring(32, 32) + "." + MhrZone;
-
-        /// <summary>Parses "&lt;epoch&gt; &lt;percent&gt;". Returns null when the record is malformed.</summary>
-        internal static int? ParseMhrTxt(string? txt)
-        {
-            if (string.IsNullOrWhiteSpace(txt)) return null;
-            var parts = txt!.Trim().Trim('"').Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length < 2) return null;
-            if (!long.TryParse(parts[0], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out _))
-                return null;
-            if (!int.TryParse(parts[1], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int pct))
-                return null;
-            return pct is >= 0 and <= 100 ? pct : null;
-        }
-
-        /// <summary>AV hit percentage when MHR lists the hash as malware; null when not listed or unavailable.</summary>
-        private async Task<int?> QueryMalwareHashRegistryAsync(string sha256, CancellationToken ct)
-        {
-            string name = MhrQueryName(sha256);
-            var resolver = TxtResolver;
-            var lookup = Task.Run(() => resolver(name), ct);
-            var finished = await Task.WhenAny(lookup, Task.Delay(MhrTimeout, ct)).ConfigureAwait(false);
-            ct.ThrowIfCancellationRequested();
-            if (finished != lookup) return null;
-            return ParseMhrTxt(await lookup.ConfigureAwait(false));
-        }
-
-        private const ushort DnsTypeText = 0x0010;
-        private const uint DnsQueryStandard = 0x0;
-        private const int DnsFreeRecordList = 1;
-        private const int DnsErrorNameError = 9003; // DNS_ERROR_RCODE_NAME_ERROR (NXDOMAIN)
-
-        [System.Runtime.InteropServices.DllImport("dnsapi.dll", EntryPoint = "DnsQuery_W", CharSet = System.Runtime.InteropServices.CharSet.Unicode, ExactSpelling = true)]
-        private static extern int DnsQuery(string name, ushort type, uint options, IntPtr extra, out IntPtr results, IntPtr reserved);
-
-        [System.Runtime.InteropServices.DllImport("dnsapi.dll", ExactSpelling = true)]
-        private static extern void DnsRecordListFree(IntPtr recordList, int freeType);
-
-        /// <summary>First TXT string for <paramref name="name"/>, or null (NXDOMAIN / no TXT record / error).</summary>
-        private static string? ResolveTxt(string name)
-        {
-            int status = DnsQuery(name, DnsTypeText, DnsQueryStandard, IntPtr.Zero, out IntPtr list, IntPtr.Zero);
-            if (status != 0 || list == IntPtr.Zero)
-            {
-                // NXDOMAIN (DNS_ERROR_RCODE_NAME_ERROR) means "not known malware"; other errors are "unavailable".
-                // Both are null here: absence is never a clean verdict.
-                if (list != IntPtr.Zero) DnsRecordListFree(list, DnsFreeRecordList);
-                return null;
-            }
-            try
-            {
-                // DNS_RECORD: pNext, pName, wType, wDataLength, Flags, dwTtl, dwReserved, then Data.
-                int dataOffset = 2 * IntPtr.Size + 16;
-                for (IntPtr rec = list; rec != IntPtr.Zero; rec = System.Runtime.InteropServices.Marshal.ReadIntPtr(rec, 0))
-                {
-                    ushort type = unchecked((ushort)System.Runtime.InteropServices.Marshal.ReadInt16(rec, 2 * IntPtr.Size));
-                    if (type != DnsTypeText) continue;
-                    // DNS_TXT_DATA: DWORD dwStringCount, then PWSTR pStringArray[] (pointer-aligned).
-                    int count = System.Runtime.InteropServices.Marshal.ReadInt32(rec, dataOffset);
-                    if (count < 1) continue;
-                    IntPtr str = System.Runtime.InteropServices.Marshal.ReadIntPtr(rec, dataOffset + IntPtr.Size);
-                    if (str == IntPtr.Zero) continue;
-                    string? value = System.Runtime.InteropServices.Marshal.PtrToStringUni(str);
-                    if (!string.IsNullOrEmpty(value) && value!.Length <= 256) return value;
-                }
-                return null;
-            }
-            finally
-            {
-                DnsRecordListFree(list, DnsFreeRecordList);
-            }
         }
 
         internal static bool IsExactCirclMatch(string body, string hash)
