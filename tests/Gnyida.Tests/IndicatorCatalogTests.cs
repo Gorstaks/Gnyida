@@ -28,7 +28,6 @@ namespace Gnyida.Tests
                 "campaign.dreamJob.cmdline", "campaign.dreamJob.domains", "campaign.dreamJob.ips", "campaign.text",
                 "campaignIoc.domainPatterns", "coercion.remoteAccessTools", "coercion.sessionTheftExtra",
                 "coercion.surveillanceExtra", "credAccess.dumpTools", "credRead.chatSessionStores", "credRead.sshKeySuffixes",
-                "credentialStore.chromiumProfileFiles", "credentialStore.firefoxFiles",
                 "credRead.suffixes", "edrKiller.fileNames", "edrKiller.names", "fileRep.suspiciousImports",
                 "fragment.credentialHarvest", "incident.attackKeywords", "lpe.toolNames", "mesh.processNames",
                 "ml.downloadTokens", "ml.iexTokens", "ml.lolbinTokens", "namedPipe.knownBadPatterns",

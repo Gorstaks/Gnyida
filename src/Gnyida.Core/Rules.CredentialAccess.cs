@@ -9,12 +9,28 @@ namespace Gnyida.Core
     public sealed class SensitiveStoreReadRule : IDetectionRule
     {
         public string Name => "SensitiveStoreReadRule";
+        private const int MaxCachedSignatures = 256;
         private readonly Func<int, long> _creationTime;
+        private readonly Func<int, string?> _imagePath;
+        private readonly Func<string, bool> _isSigned;
+        private readonly string[] _trustedRoots;
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _signatures =
+            new(StringComparer.OrdinalIgnoreCase);
 
         public SensitiveStoreReadRule() : this(WindowsProcessTreeOperations.GetCreationTime) { }
 
         internal SensitiveStoreReadRule(Func<int, long> creationTime)
-            => _creationTime = creationTime ?? throw new ArgumentNullException(nameof(creationTime));
+            : this(creationTime, SecurityValidation.GetProcessImagePath,
+                path => SecurityValidation.VerifyAuthenticodeSignature(path), CredentialStoreOwners.MachineTrustedRoots()) { }
+
+        internal SensitiveStoreReadRule(Func<int, long> creationTime, Func<int, string?> imagePath,
+            Func<string, bool> isSigned, string[] trustedRoots)
+        {
+            _creationTime = creationTime ?? throw new ArgumentNullException(nameof(creationTime));
+            _imagePath = imagePath ?? throw new ArgumentNullException(nameof(imagePath));
+            _isSigned = isSigned ?? throw new ArgumentNullException(nameof(isSigned));
+            _trustedRoots = trustedRoots ?? throw new ArgumentNullException(nameof(trustedRoots));
+        }
 
         public DetectionEvent? Evaluate(FusedTelemetryContext context)
         {
@@ -33,6 +49,32 @@ namespace Gnyida.Core
             }
             catch (Exception ex) { /* Unavailable identity retains the existing observe-only read path. */ BestEffort.Debug(ex, "SensitiveStoreReadRule.Evaluate()"); }
 
+            // Credential Store Guard: who read the store, relative to the browser that owns it. Attribution
+            // only. Ownership never changes tier, response or the correlation markers below; the infostealer
+            // chains keep deciding containment.
+            var owner = CredentialStoreOwners.FindOwner(file.FilePath);
+            var ownership = CredentialStoreOwnership.Unknown;
+            string? image = null;
+            if (owner != null && creationTime.Length > 0) // the image must belong to the pinned lifetime
+            {
+                try { image = _imagePath(file.ProcessId); }
+                catch (Exception ex) { BestEffort.Debug(ex, "SensitiveStoreReadRule.ImagePath"); }
+                // Re-pin after the image lookup: a PID reused in between must not be classified.
+                if (image != null && SameLifetime(file.ProcessId, creationTime))
+                    ownership = CredentialStoreOwners.Classify(owner, image, IsSignedCached, _trustedRoots);
+                else
+                    image = null;
+            }
+
+            var metadata = new Dictionary<string, string>
+            {
+                ["SensitiveFileAccess"] = "true", ["FilePath"] = file.FilePath,
+                ["AccessSource"] = "KernelFileRead", ["Ownership"] = ownership.ToString(),
+                ["ProcessCreationTime"] = creationTime
+            };
+            if (owner != null) metadata["StoreOwner"] = owner.Name;
+            if (image != null) metadata["ImagePath"] = image;
+
             return new DetectionEvent
             {
                 RuleName = "Sensitive File Access: ETW Credential Store Read",
@@ -40,16 +82,44 @@ namespace Gnyida.Core
                 Timestamp = file.Timestamp, Confidence = 0.60,
                 Tier = DetectionTier.Tier2Indicator, AuthorizedResponse = ResponseAction.LogOnly,
                 SignalType = SignalType.Generic,
-                Evidence = $"Kernel-File Read event attributed to PID {file.ProcessId}; target path is in FilePath metadata.",
+                Evidence = BuildEvidence(file.ProcessId, ownership, owner, image),
                 Reasoning = "A credential/session store read was observed. Legitimate browsers and backup tools " +
                     "also read these files. This alone never authorizes containment; independent C2 or memory-inspected PE payload evidence is required.",
-                Metadata = new Dictionary<string, string>
-                {
-                    ["SensitiveFileAccess"] = "true", ["FilePath"] = file.FilePath,
-                    ["AccessSource"] = "KernelFileRead", ["Ownership"] = "Unknown",
-                    ["ProcessCreationTime"] = creationTime
-                }
+                Metadata = metadata
             };
+        }
+
+        private bool SameLifetime(int pid, string creationTime)
+        {
+            try
+            {
+                return _creationTime(pid).ToString(System.Globalization.CultureInfo.InvariantCulture) == creationTime;
+            }
+            catch (Exception ex) { BestEffort.Debug(ex, "SensitiveStoreReadRule.SameLifetime"); return false; }
+        }
+
+        private bool IsSignedCached(string path)
+        {
+            if (_signatures.TryGetValue(path, out var cached)) return cached;
+            bool signed = _isSigned(path);
+            if (_signatures.Count >= MaxCachedSignatures) _signatures.Clear();
+            _signatures[path] = signed;
+            return signed;
+        }
+
+        internal static string BuildEvidence(int pid, CredentialStoreOwnership ownership,
+            CredentialStoreOwners.StoreOwner? owner, string? image)
+        {
+            const string Prefix = "Kernel-File Read event attributed to PID ";
+            switch (ownership)
+            {
+                case CredentialStoreOwnership.Owner:
+                    return $"{Prefix}{pid}: {owner!.Name} read its own store ('{image}'); target path is in FilePath metadata.";
+                case CredentialStoreOwnership.Foreign:
+                    return $"{Prefix}{pid}: '{image}' read a {owner!.Name} store it does not own (foreign reader); target path is in FilePath metadata.";
+                default:
+                    return $"{Prefix}{pid}; target path is in FilePath metadata.";
+            }
         }
     }
 

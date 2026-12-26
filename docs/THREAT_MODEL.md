@@ -308,8 +308,6 @@ New detection capabilities (code existed in 2.1.8; **wired in 2.2.0**):
 | DecoyPipeMonitor | Retired in 3.7.4: creating C2-default pipe names looked like a beacon to AV behavior shields. `NamedPipeMonitor` covers real pipes | n/a |
 | KernelModuleAuditMonitor | NtQuerySystemInformation detects stealth BYOVD loads; logs pre-existing RTCore64/WinRing0 | Already having kernel control to hide from NtQSI |
 | TokenPrivilegeAuditMonitor | SeDebugPrivilege/SeImpersonate from user-writable paths | Running from a non-user-writable path (Program Files) |
-| CredentialStoreGuard (4.2.3) | Non-browser read of browser cookie/login/key stores (session and OAuth token theft) via audit SACL + Security 4663 | Admin who clears the SACL/audit policy between self-heals (5 min); a validly signed binary renamed to the browser's name inside a per-user browser install folder; third-party AV or backup tools reading the stores are reported unless they are Defender |
-| SanityCheckupService (4.2.3) | Periodic read-only host checkup (persistence, masquerade, hand-mapped PE in memory, C2 pipes, Defender exclusions, and more) | An implant that hides from the built-in tools the script uses; a SYSTEM-level attacker who edits `SecurityCheckup.ps1` in the install folder (admin-only) |
 
 ### Phase A coverage expansion (v2.1.0)
 

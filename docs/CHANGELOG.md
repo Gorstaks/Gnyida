@@ -1,20 +1,15 @@
 # Changelog
-## [4.2.3] - 2026-12-24
-### Added - Credential Store Guard (browser session/token theft tripwire)
-- Modern takeovers rarely drop a suspicious exe: they read the browser's credential stores (Cookies, Login Data, Local State, logins.json, key4.db) from a process that is not the browser, and walk out with session cookies and OAuth tokens. New `CredentialStoreGuard` (CredentialProtection group) plants audit SACLs (Everyone, Success, read/write/append) on the credential stores of Chrome, Edge, Brave, Vivaldi, Firefox and WebView2-based browsers (Ceprkac), re-checks them every 5 minutes so a store the browser replaces is audited again, enables File System auditing (`auditpol` by subcategory GUID, so it works in any language), and classifies the accessor of every Security 4663 event for those files. The owning browser, the search indexer, Defender and Gnyida itself are allowed. Any other process emits `Credential Store: Foreign Reader` (Tier1, TokenTheft family; `ResponsePolicy` decides any action). Userland only: the OS auditing does the watching, and everything fails soft on stripped images.
-- Adversarial allowlist: no rule trusts a file name alone. The owning browser is allowed under Program Files, or in its per-user install folder only with a valid signature. The indexer needs System32 and a signature. Defender needs its platform folder or Program Files and a signature. A `chrome.exe` dropped in Temp is a foreign reader even when signed. Third-party AV and backup tools are reported (not allowed) unless they are Defender.
-- Tests: `CredentialStoreGuardTests` (store-family classification, store-file recognition, accessor allowlist separating the owning browser from a thief, event decoding).
-- `protections.json` lists the new monitor (`ProtectionCatalogTests` requires an entry per registered monitor).
+## [4.2.3] - 2026-12-26
+### Added - Credential Store Guard (who read the browser's credential store)
+- Kernel-File reads of browser credential and session stores (`Sensitive File Access: ETW Credential Store Read`) now say whether the reader is the browser that owns the store. `Ownership` is `Owner`, `Foreign` or `Unknown`, with `StoreOwner` (Chrome, Edge, Brave, Vivaldi, Opera, Firefox, WebView2) and the reader's `ImagePath`. Foreign reads say so in the evidence, which is what infostealers and session-token theft look like.
+- A file name never proves ownership. The owner is accepted from Program Files, or from its per-user install folder only with a valid signature. `chrome.exe` in Temp or Downloads is a foreign reader even when signed.
+- The image is only classified for the PID lifetime the read was pinned to, and the lifetime is checked again after the lookup, so a reused PID is never attributed. Otherwise the read is `Unknown`.
+- Attribution only: the read stays Tier2/LogOnly, the rule name and correlation markers are unchanged, and the existing infostealer chains (credential read + C2, injected payload + read) still decide containment. No audit policy, file SACL or Security-log polling is added; the guard reuses the existing kernel file telemetry.
 
-### Added - invisible periodic host checkup
-- `SanityCheckupService` ships `SecurityCheckup.ps1` inside the installation and runs it hidden about every 4 hours (jittered, 15 minute limit, below-normal priority). The script only looks: 26 sections of built-in-tool checks (sessions, listeners, debug channels, capture devices, dangerous command lines, browser integrity, rogue root certs, proxy/hosts, persistence incl. WMI/IFEO/AppInit/services/tasks, login history, Defender, drivers, DNS, account basics, fresh drops, screen recorders and remote-access tools, defense config, sharing, recent changes, Office/script safety, telemetry policy, elite hiding spots (COM hijack, LSA packages, credential providers, CLR profiler, NRPT, Defender exclusions), process masquerade, LOLBin abuse, reflective memory implants, and dirty tricks (unquoted paths, autologon, RDP shadowing, WPAD, C2 pipes, kill switches, phantom processes, hidden ADS)). Built-in tools first, raw fallbacks on debloated Windows; output uses cmdlets only so it still reports under Constrained Language Mode (sections that need .NET or COM are skipped there).
-- Findings flow to the correlation engine via `sanity-findings.jsonl` and the pure mapper `TryMapFinding`: `AuthorizedResponse` is ALWAYS LogOnly, a finding without a typed TerminalFamily (or below high severity) is demoted to Tier2 and marked a weak observe seed, and the rule name is built from the sanitized section only, so nothing from the script is ever solo kill-grade; chain confirmation decides composite kills exactly as for any other monitor.
-- The service runs elevated (SYSTEM), which the script lockdown (`Restrictions.reg`, PolicyScope=1) exempts. If execution is blocked anyway (no output, non-zero exit) it logs a warning and does not work around the policy.
-- Installer: `SecurityCheckup.ps1` is copied to `{app}` (`installer/assets`).
-- Tests: `SanityCheckupServiceTests` (field mapping, family parsing, LogOnly contract, tier demotion, malformed-line skipping).
-
-### Notes
-- Restored after the 4.2.2 rollback of an earlier 4.4.x line. Renumbered 4.2.3 to keep the one-patch-per-release rule; the 4.4.2-4.4.7 releases do not exist in this history.
+### Added - periodic host checkup
+- `PeriodicHostCheckupService` runs the read-only hardening audit (`SecurityAuditService`) about every 4 hours (jittered) and reports drift: `Host Checkup: Protection Weakened` when a setting the previous checkup found configured no longer matches the baseline, and `Host Checkup: Hardening Gap` the first time a check needs review. Known gaps and unreadable settings are not repeated.
+- The last result is kept in `%ProgramData%\Gnyida\host-checkup.json`, so a restart neither re-reports known gaps nor misses a change made while the service was stopped.
+- Findings are context only (Tier2, LogOnly, no terminal family, weak observe seed): they never fill a kill chain. Native C#; no script is launched.
 
 ## [4.2.2] - 2026-12-21
 ### Fixed
