@@ -923,9 +923,60 @@ namespace Gnyida.Core
 
         private const string FirewallRuleName = "Gnyida-OutboundWhitelist-Block";
 
-        public OutboundConnectionWhitelist(DetectionEngine de, GnyidaConfig config, ILogger<OutboundConnectionWhitelist> l)
+        private readonly ServiceProcessMap _serviceMap;
+
+        public OutboundConnectionWhitelist(DetectionEngine de, GnyidaConfig config, ServiceProcessMap serviceMap, ILogger<OutboundConnectionWhitelist> l)
         {
-            _detectionEngine = de; _config = config; _logger = l;
+            _detectionEngine = de; _config = config; _serviceMap = serviceMap; _logger = l;
+        }
+
+        /// <summary>
+        /// Builds the Tier2 detection for one non-allow-listed connection, attributed to the PID that owns the
+        /// socket (from the TCP table) and the services that PID hosts. Earlier releases reported every hit as
+        /// "SYSTEM"/PID 0, which hid the owner. Pure (InternalsVisibleTo Gnyida.Tests).
+        /// </summary>
+        internal static DetectionEvent BuildDetection(string remoteEndpoint, string remoteIp, int pid,
+            string? processName, IReadOnlyList<string> services)
+        {
+            string name = string.IsNullOrWhiteSpace(processName) ? "unknown" : processName!;
+            string owner = services.Count > 0
+                ? $"'{name}' (PID {pid}, services: {string.Join(", ", services)})"
+                : $"'{name}' (PID {pid})";
+            var metadata = new Dictionary<string, string>
+            {
+                ["RemoteIP"] = remoteIp,
+                ["TargetIP"] = remoteIp,
+                ["OwningPid"] = pid.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            };
+            if (services.Count > 0) metadata["Services"] = string.Join(",", services);
+            return new DetectionEvent
+            {
+                RuleName = "Outbound Whitelist: Connection to Non-Whitelisted IP",
+                Evidence = $"Established TCP connection to {remoteEndpoint} by {owner} - IP not in allowed subnets",
+                Reasoning = "An outbound connection was established to an IP address not in the configured " +
+                            "whitelist of allowed subnets. This may indicate implant C2 communication, " +
+                            "data exfiltration, or unauthorized network activity.",
+                Confidence = 0.65, Tier = DetectionTier.Tier2Indicator,
+                AuthorizedResponse = ResponseAction.LogOnly,
+                ProcessName = name, ProcessId = pid,
+                Metadata = metadata
+            };
+        }
+
+        private string? TryGetProcessName(int pid)
+        {
+            if (pid <= 4) return pid == 4 ? "System" : null;
+            try
+            {
+                using var p = Process.GetProcessById(pid);
+                return p.ProcessName;
+            }
+            catch (Exception ex)
+            {
+                // The process can exit between the table read and this lookup.
+                _logger.LogDebug(ex, "[OutboundConnectionWhitelist] Process name lookup failed for PID {Pid}", pid);
+                return null;
+            }
         }
 
         protected override async Task ExecuteAsync(CancellationToken ct)
@@ -980,37 +1031,27 @@ namespace Gnyida.Core
                 // Native TCP table instead of "netstat -n -p TCP": the state word is localized in netstat output,
                 // so "ESTABLISHED" was never found on a non-English Windows. Collect first, emit after: the visitor
                 // cannot await.
-                var candidates = new List<(string Endpoint, string RemoteIp)>();
+                var candidates = new List<(string Endpoint, string RemoteIp, int Pid)>();
                 NativeConnectionTable.Enumerate(includeUdp: false, row =>
                 {
                     if (!row.IsEstablished || row.IsIpv6) return true; // the allow-list is IPv4 subnets
                     if (!IPAddress.TryParse(row.RemoteAddress, out var remoteIp)) return true;
                     if (IsAllowed(remoteIp)) return true;
                     if (_alertedIps.ContainsKey(row.RemoteAddress)) return true;
-                    candidates.Add((row.RemoteAddress + ":" + row.RemotePort, row.RemoteAddress));
+                    candidates.Add((row.RemoteAddress + ":" + row.RemotePort, row.RemoteAddress, row.Pid));
                     return candidates.Count < 256; // bounded per scan
                 });
-                foreach (var (remoteEndpoint, remoteIpStr) in candidates)
+                if (candidates.Count > 0)
+                    _serviceMap.Refresh(ct: ct);
+                foreach (var (remoteEndpoint, remoteIpStr, pid) in candidates)
                 {
                     if (ct.IsCancellationRequested) return;
                     if (_alertedIps.ContainsKey(remoteIpStr)) continue;
                     _alertedIps[remoteIpStr] = DateTime.UtcNow;
-                    await _detectionEngine.EmitAsync(new DetectionEvent
-                    {
-                        RuleName = "Outbound Whitelist: Connection to Non-Whitelisted IP",
-                        Evidence = $"Established TCP connection to {remoteEndpoint} - IP not in allowed subnets",
-                        Reasoning = "An outbound connection was established to an IP address not in the configured " +
-                                    "whitelist of allowed subnets. This may indicate implant C2 communication, " +
-                                    "data exfiltration, or unauthorized network activity.",
-                        Confidence = 0.65, Tier = DetectionTier.Tier2Indicator,
-                        AuthorizedResponse = ResponseAction.LogOnly,
-                        ProcessName = "SYSTEM", ProcessId = 0,
-                        Metadata = new Dictionary<string, string>
-                        {
-                            ["RemoteIP"] = remoteIpStr,
-                            ["TargetIP"] = remoteIpStr
-                        }
-                    });
+                    IReadOnlyList<string> services = _serviceMap.TryGetServicesForPid(pid, out var hosted)
+                        ? hosted : Array.Empty<string>();
+                    await _detectionEngine.EmitAsync(
+                        BuildDetection(remoteEndpoint, remoteIpStr, pid, TryGetProcessName(pid), services));
                 }
             }
             catch (Exception ex) { _logger.LogDebug(ex, "[OutboundConnectionWhitelist] Scan error"); }

@@ -629,22 +629,47 @@ namespace Gnyida.Core
             catch (Exception ex) { /* ETW callback must never throw */ _logger.LogDebug(ex, "[EtwEventDispatcher] OnKernelNetworkEvent failed"); }
         }
 
+        /// <summary>Bytes of the TcpIp IPv4 payload this parser reads: PID(4) size(4) daddr(4) saddr(4) dport(2).</summary>
+        internal const int TcpIpv4MinPayload = 18;
+
+        /// <summary>
+        /// Parses a Kernel-Network TcpIp/Connect or TcpIp/Accept IPv4 payload
+        /// (TcpIp_TypeGroup: PID(4) size(4) daddr(4) saddr(4) dport(2) sport(2) ...).
+        /// Earlier releases read the port at offset 12, which is the first half of saddr, and used only
+        /// the header PID, which Kernel-Network often reports as 0. Like the UDP path, the payload PID is
+        /// used when the header PID is 0-4, and a real header PID is never replaced.
+        /// Returns false for short payloads and for unspecified or loopback peers.
+        /// Pure (InternalsVisibleTo Gnyida.Tests).
+        /// </summary>
+        internal static bool TryParseTcpIpv4(byte[] payload, int headerPid,
+            out int pid, out string remoteAddress, out ushort remotePort)
+        {
+            pid = headerPid; remoteAddress = ""; remotePort = 0;
+            if (payload == null || payload.Length < TcpIpv4MinPayload) return false;
+
+            if (pid <= 4)
+            {
+                int payloadPid = BitConverter.ToInt32(payload, 0);
+                if (payloadPid > 4) pid = payloadPid;
+            }
+
+            byte b1 = payload[8], b2 = payload[9], b3 = payload[10], b4 = payload[11];
+            if ((b1 | b2 | b3 | b4) == 0) return false;            // 0.0.0.0
+            if (b1 == 127) return false;                            // loopback
+            remoteAddress = b1 + "." + b2 + "." + b3 + "." + b4;
+            remotePort = (ushort)((payload[16] << 8) | payload[17]); // network byte order
+            return true;
+        }
+
         private void HandleTcpNetworkEvent(EtwRawEvent evt)
         {
-            int pid = evt.ProcessId;
+            if (evt.UserDataLength < TcpIpv4MinPayload) return;
+            var payload = new byte[TcpIpv4MinPayload];
+            Marshal.Copy(evt.UserData, payload, 0, TcpIpv4MinPayload);
+            if (!TryParseTcpIpv4(payload, evt.ProcessId, out int pid, out string remoteAddr, out ushort remotePort))
+                return;
+
             string processName = ResolveEtwProcessName(pid);
-
-            // Layout (simplified): localAddr(4) + localPort(2) + remoteAddr(4) + remotePort(2)
-            byte b1 = Marshal.ReadByte(evt.UserData, 8);
-            byte b2 = Marshal.ReadByte(evt.UserData, 9);
-            byte b3 = Marshal.ReadByte(evt.UserData, 10);
-            byte b4 = Marshal.ReadByte(evt.UserData, 11);
-            string remoteAddr = $"{b1}.{b2}.{b3}.{b4}";
-
-            ushort remotePort = (ushort)Marshal.ReadInt16(evt.UserData, 12);
-            remotePort = (ushort)((remotePort >> 8) | (remotePort << 8));
-
-            if (remoteAddr == "0.0.0.0" || remoteAddr == "127.0.0.1") return;
 
             var telemetry = new NetworkTelemetry
             {

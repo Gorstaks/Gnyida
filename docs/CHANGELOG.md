@@ -1,4 +1,8 @@
 # Changelog
+## [4.2.7] - 2026-12-26
+### Fixed - network detections name the process that owns the connection
+- `Outbound Whitelist: Connection to Non-Whitelisted IP` reported every hit as `SYSTEM`, PID 0, although the TCP table it reads carries the owning PID. It now reports that PID, its process name and the services it hosts (from `ServiceProcessMap`, so a shared `svchost` names e.g. `DoSvc`), with `OwningPid` and `Services` in metadata. A process that exited before the lookup is `unknown`, not `SYSTEM`. Still Tier2/LogOnly.
+- Kernel-Network ETW TCP connect/accept events read the remote port from offset 12, which is the first half of the local address, so every ETW TCP event carried a wrong port. The port is now read from offset 16 (TcpIp_TypeGroup `PID size daddr saddr dport sport`). When the event header reports PID 0-4, the payload PID is used, as the UDP path already did, so short-lived connections are attributed to their process instead of PID 0. A real header PID is never replaced. Peers in `127.0.0.0/8` and `0.0.0.0` are dropped as before (previously only `127.0.0.1`).
 ## [4.2.6] - 2026-12-26
 ### Fixed - installer applied the script lockdown even when Script Kiddie Shield was not selected
 - Setup imported `Restrictions.reg` (Safer rules blocking `.cmd`, `.bat`, `.ps1`, `.vbs` and other script types outside Windows and Program Files, WSH off, Constrained Language Mode, AllSigned, Office macros) on every install. It, and the script viewer copy it needs, are now applied only when the Script Kiddie Shield task is selected. Existing installs keep their current policy until it is removed (uninstall, or delete `HKLM\SOFTWARE\Policies\Microsoft\Windows\Safer`).
