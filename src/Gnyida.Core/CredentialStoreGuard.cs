@@ -43,7 +43,9 @@ namespace Gnyida.Core
 
         // "Audit File System" subcategory GUID (locale independent).
         private const string FileSystemAuditArgs = "/set /subcategory:\"{0CCE921D-69AE-11D9-BED3-505054503030}\" /success:enable";
-        private const FileSystemRights AuditedRights =
+        // static readonly, not const: a const of this forwarded enum makes coverlet's Mono.Cecil rewrite recurse
+        // through the AccessControl type forwards until the stack overflows (CI test step dies before VSTest).
+        private static readonly FileSystemRights AuditedRights =
             FileSystemRights.ReadData | FileSystemRights.WriteData | FileSystemRights.AppendData;
         private const uint ReadWriteAppendMask = 0x1 | 0x2 | 0x4;
         private const int MaxEventsPerPoll = 1000;
