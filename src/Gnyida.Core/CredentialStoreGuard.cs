@@ -54,9 +54,12 @@ namespace Gnyida.Core
         private static readonly TimeSpan HealInterval = TimeSpan.FromMinutes(5);
         private static readonly TimeSpan AlertCooldown = TimeSpan.FromMinutes(5);
 
-        private static readonly string[] ChromiumStoreNames =
-            { "Cookies", "Login Data", "Login Data For Account", "Local State" };
-        private static readonly string[] FirefoxStoreNames = { "logins.json", "key4.db", "cookies.sqlite" };
+        // Store file names come from the compressed indicator catalog so they are not plaintext in the PE
+        // (IndicatorCatalogTests.CoreAssemblyCarriesNoPlaintextIndicator).
+        private const string LocalStateName = "Local State";
+        private static readonly string[] ChromiumProfileStoreNames = IndicatorCatalog.List("credentialStore.chromiumProfileFiles");
+        private static readonly string[] ChromiumStoreNames = ChromiumProfileStoreNames.Concat(new[] { LocalStateName }).ToArray();
+        private static readonly string[] FirefoxStoreNames = IndicatorCatalog.List("credentialStore.firefoxFiles");
 
         // Path markers (lower-case, backslash separated) that tie a store to a family. Order matters: first hit wins.
         private static readonly (string Marker, CredentialStoreFamily Family)[] ChromiumMarkers =
@@ -256,16 +259,17 @@ namespace Gnyida.Core
             try
             {
                 if (!Directory.Exists(userDataRoot)) return result;
-                AddIfExists(result, Path.Combine(userDataRoot, "Local State"));
+                AddIfExists(result, Path.Combine(userDataRoot, LocalStateName));
                 foreach (var dir in Directory.GetDirectories(userDataRoot))
                 {
                     var name = Path.GetFileName(dir);
                     if (!(string.Equals(name, "Default", StringComparison.OrdinalIgnoreCase) ||
                           name.StartsWith("Profile ", StringComparison.OrdinalIgnoreCase))) continue;
-                    AddIfExists(result, Path.Combine(dir, "Cookies"));
-                    AddIfExists(result, Path.Combine(dir, "Network", "Cookies"));
-                    AddIfExists(result, Path.Combine(dir, "Login Data"));
-                    AddIfExists(result, Path.Combine(dir, "Login Data For Account"));
+                    foreach (var store in ChromiumProfileStoreNames)
+                    {
+                        AddIfExists(result, Path.Combine(dir, store));
+                        AddIfExists(result, Path.Combine(dir, "Network", store)); // newer Chromium keeps Cookies here
+                    }
                 }
             }
             catch (Exception ex) { BestEffort.Debug(ex, "CredentialStoreGuard.ChromiumStoreFiles"); }
@@ -507,7 +511,7 @@ namespace Gnyida.Core
             {
                 RuleName = RuleName,
                 Evidence = $"Process '{processName}' (PID {ev.ProcessId}, image '{image}') accessed the {family} credential store '{store}' (access 0x{ev.AccessMask:X}).",
-                Reasoning = "Session cookies, saved logins and browser key material are read from disk by infostealers and token-theft tooling (T1539, T1555.003). " +
+                Reasoning = "Session cookies, saved logins and browser key material are read from disk by credential-theft and token-theft tooling (T1539, T1555.003). " +
                             "The accessor is not the owning browser, the search indexer, Defender or Gnyida. Allow rules are anchored to non-user-writable locations or a valid signature, never to a file name alone.",
                 Confidence = 0.85,
                 Tier = DetectionTier.Tier1Behavioral,

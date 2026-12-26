@@ -928,6 +928,19 @@ Edge|Microsoft\Edge\User Data\Default\Network\Cookies|msedge|session theft
 [browserGuard.firefoxLoginsFile]
 logins.json
 
+# CredentialStoreGuard: Chromium per-profile credential store file names (exact file names).
+# "Local State" sits one level up, in the User Data root, and stays in code.
+[credentialStore.chromiumProfileFiles]
+Cookies
+Login Data
+Login Data For Account
+
+# CredentialStoreGuard: Firefox per-profile credential store file names (exact file names).
+[credentialStore.firefoxFiles]
+logins.json
+key4.db
+cookies.sqlite
+
 # RatArtifactInspector: both reported KGB RAT markers must appear (UTF-8 or UTF-16).
 # As C# literals these made Gnyida.Core.dll itself carry the exact marker pair.
 [ratArtifact.kgbMarkers]
