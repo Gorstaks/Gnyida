@@ -11,18 +11,21 @@ namespace Gnyida.Core
         Guessing,
         /// <summary>Failures across many accounts from one source: password spraying or default-credential lists.</summary>
         Spray,
-        /// <summary>A success from a source that just failed against the same account: the guess worked.</summary>
-        Compromise
+        /// <summary>A success from a source that just failed against the same account: possible compromise.</summary>
+        Compromise,
+        Sustained
     }
     /// <summary>One remote logon result, already decoded from the Security log.</summary>
     public readonly struct LogonObservation
     {
-        public LogonObservation(DateTime timeUtc, string source, string account, bool success, bool unknownAccount = false)
+        public LogonObservation(DateTime timeUtc, string source, string account, bool success, bool unknownAccount = false, bool passwordEvidence = true)
         {
             TimeUtc = timeUtc; Source = source ?? ""; Account = account ?? ""; Success = success; UnknownAccount = unknownAccount;
+            PasswordEvidence = !success && !unknownAccount && passwordEvidence;
         }
         /// <summary>The failure named an account that does not exist (status 0xC0000064, or Kerberos client-not-found).</summary>
         public bool UnknownAccount { get; }
+        public bool PasswordEvidence { get; }
         public DateTime TimeUtc { get; }
         public string Source { get; }
         public string Account { get; }
@@ -58,7 +61,11 @@ namespace Gnyida.Core
         public const int UnknownAccountThreshold = 4;
         private sealed class SourceState
         {
-            public readonly Queue<(DateTime Time, string Account, bool Unknown)> Failures = new();
+            public readonly Queue<(DateTime Time, string Account, bool Unknown, bool PasswordEvidence)> Failures = new();
+            // At most one sample per minute, retained separately from response evidence.
+            public readonly Queue<(DateTime Time, string Account)> Samples = new();
+            public DateTime LastSample;
+            public DateTime LastSustained;
             public DateTime LastSeen;
             public DateTime LastGuessing = DateTime.MinValue;
             public DateTime LastSpray = DateTime.MinValue;
@@ -90,10 +97,11 @@ namespace Gnyida.Core
             if (string.IsNullOrWhiteSpace(raw)) return "";
             var text = raw!.Trim();
             if (text == "-") return "";
-            if (text.StartsWith("::ffff:", StringComparison.OrdinalIgnoreCase)) text = text.Substring(7);
+
             int pct = text.IndexOf('%');
             if (pct > 0) text = text.Substring(0, pct);
             if (!IPAddress.TryParse(text, out var ip)) return "";
+            if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
             if (IPAddress.IsLoopback(ip) || IPAddress.Any.Equals(ip) || IPAddress.IPv6Any.Equals(ip)) return "";
             return ip.ToString();
         }
@@ -111,28 +119,54 @@ namespace Gnyida.Core
                     state = new SourceState();
                     _sources[source] = state;
                 }
+                if (obs.TimeUtc < state.LastSeen) return new BruteForceVerdict { Source = source };
                 state.LastSeen = obs.TimeUtc;
                 Prune(state, obs.TimeUtc);
                 if (obs.Success)
                 {
-                    int priorFailures = state.Failures.Count;
-                    bool sameAccount = state.Failures.Any(f => string.Equals(f.Account, account, StringComparison.OrdinalIgnoreCase));
-                    if (account.Length > 0 && sameAccount && priorFailures >= _compromiseFailures &&
+                    // A shared gateway can represent unrelated users. Consume this account's
+                    // evidence on every success so separate typo sequences never accumulate.
+                    int matches = 0;
+                    for (int i = state.Failures.Count; i > 0; i--)
+                    {
+                        var f = state.Failures.Dequeue();
+                        if (!string.Equals(f.Account, account, StringComparison.OrdinalIgnoreCase))
+                            state.Failures.Enqueue(f);
+                        else if (f.PasswordEvidence) matches++;
+                    }
+                    if (account.Length > 0 && matches >= _compromiseFailures &&
                         (!state.LastCompromise.TryGetValue(account, out var last) || obs.TimeUtc - last >= _cooldown))
                     {
                         state.LastCompromise[account] = obs.TimeUtc;
-                        return Verdict(BruteForceKind.Compromise, source, account, state);
+                        return new BruteForceVerdict { Kind = BruteForceKind.Compromise, Source = source,
+                            Account = account, Failures = matches, DistinctAccounts = 1, WindowSeconds = (int)_window.TotalSeconds };
                     }
                     return new BruteForceVerdict { Kind = BruteForceKind.None, Source = source };
                 }
                 if (state.Failures.Count >= MaxEventsPerSource) state.Failures.Dequeue();
-                state.Failures.Enqueue((obs.TimeUtc, account, obs.UnknownAccount));
+                state.Failures.Enqueue((obs.TimeUtc, account, obs.UnknownAccount, obs.PasswordEvidence));
                 // Several different accounts that do not exist is a far stronger sign than the same count of typos:
                 // default-credential lists try names such as root, oracle or admin on hosts that have none of them.
                 bool unknownSpray = state.Failures.Where(f => f.Unknown).Select(f => f.Account)
                     .Distinct(StringComparer.OrdinalIgnoreCase).Count() >= UnknownAccountThreshold;
+                while (state.Samples.Count > 0 && obs.TimeUtc - state.Samples.Peek().Time > TimeSpan.FromHours(1))
+                    state.Samples.Dequeue();
+                if (obs.TimeUtc - state.LastSample >= TimeSpan.FromMinutes(1))
+                {
+                    state.Samples.Enqueue((obs.TimeUtc, account));
+                    state.LastSample = obs.TimeUtc;
+                }
                 if (state.Failures.Count < _failureThreshold && !unknownSpray)
-                    return new BruteForceVerdict { Kind = BruteForceKind.None, Source = source };
+                {
+                    if (state.Samples.Count >= 12 && obs.TimeUtc - state.LastSustained >= TimeSpan.FromHours(1))
+                    {
+                        state.LastSustained = obs.TimeUtc;
+                        return new BruteForceVerdict { Kind = BruteForceKind.Sustained, Source = source,
+                            Failures = state.Samples.Count, WindowSeconds = 3600,
+                            DistinctAccounts = state.Samples.Select(x => x.Account).Distinct(StringComparer.OrdinalIgnoreCase).Count() };
+                    }
+                    return new BruteForceVerdict { Source = source };
+                }
                 int distinct = state.Failures.Select(f => f.Account).Distinct(StringComparer.OrdinalIgnoreCase).Count();
                 if (distinct >= _sprayAccounts || unknownSpray)
                 {

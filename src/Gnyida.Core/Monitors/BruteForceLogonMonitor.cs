@@ -19,7 +19,7 @@ namespace Gnyida.Core
     /// similar services over the network.
     ///
     /// Tiers:
-    ///   - Guessing / Spray: Tier2, LogOnly. A burst of failures is a signal, not proof: a person with a stale saved
+    ///   - Guessing / Spray / Sustained: Tier2, LogOnly. A burst of failures is a signal, not proof: a person with a stale saved
     ///     password or a misconfigured service produces the same lines.
     ///   - Compromise: a success from a source that failed against the same account several times in the window.
     ///     Tier1 with <see cref="ResponseAction.NetworkIsolate"/> when active response is on. The response engine
@@ -35,7 +35,7 @@ namespace Gnyida.Core
         private readonly DetectionEngine _detectionEngine;
         private readonly GnyidaConfig _config;
         private readonly ILogger<BruteForceLogonMonitor> _logger;
-        private readonly BruteForceTracker _tracker = new();
+        private BruteForceTracker _tracker = new();
         private long _lastRecordId;
         public BruteForceLogonMonitor(DetectionEngine detectionEngine, GnyidaConfig config, ILogger<BruteForceLogonMonitor> logger)
         {
@@ -71,25 +71,46 @@ namespace Gnyida.Core
                 catch (OperationCanceledException) { break; }
             }
         }
+        internal static bool LogRestarted(long cursor, long newest) => newest > 0 && newest < cursor;
+
         private async Task PollAsync(CancellationToken ct)
         {
+            if (_lastRecordId > 0)
+            {
+                var latest = new EventLogQuery("Security", PathType.LogName, "*") { ReverseDirection = true };
+                using var tail = new EventLogReader(latest);
+                using var newest = tail.ReadEvent();
+                if (LogRestarted(_lastRecordId, newest?.RecordId ?? 0))
+                {
+                    _logger.LogWarning("Security log record numbers restarted. Clearing remote logon history.");
+                    _lastRecordId = 0;
+                    _tracker = new BruteForceTracker();
+                }
+            }
+            // Filter before applying the batch limit so overlapping polls cannot
+            // spend their entire budget rereading records already processed.
+            var cursor = _lastRecordId.ToString(CultureInfo.InvariantCulture);
             var query = new EventLogQuery("Security", PathType.LogName,
-                "*[System[(EventID=4625 or EventID=4771 or EventID=4624) and TimeCreated[timediff(@SystemTime) <= 30000]]]");
+                $"*[System[EventRecordID > {cursor} and (EventID=4625 or EventID=4771 or EventID=4624) and TimeCreated[timediff(@SystemTime) <= 30000]]]");
             var observations = new List<LogonObservation>();
             using (var reader = new EventLogReader(query))
             {
                 EventRecord? record;
                 int read = 0;
-                while ((record = reader.ReadEvent()) != null && read++ < MaxEventsPerPoll)
+                while (read++ < MaxEventsPerPoll && (record = reader.ReadEvent()) != null)
                 {
-                    ct.ThrowIfCancellationRequested();
                     using (record)
                     {
+                        ct.ThrowIfCancellationRequested();
                         long id = record.RecordId ?? 0;
                         if (id != 0 && id <= _lastRecordId) continue;
                         if (id > _lastRecordId) _lastRecordId = id;
-                        var obs = ParseLogon(record.ToXml());
-                        if (obs.HasValue) observations.Add(obs.Value);
+                        try
+                        {
+                            var obs = ParseLogon(record.ToXml());
+                            if (obs.HasValue) observations.Add(obs.Value);
+                        }
+                        catch (XmlException ex) { _logger.LogWarning(ex, "Invalid Security event {RecordId}", id); }
                     }
                 }
             }
@@ -140,14 +161,27 @@ namespace Gnyida.Core
             if (success && (account.Equals("ANONYMOUS LOGON", StringComparison.OrdinalIgnoreCase))) return null;
             var source = BruteForceTracker.NormalizeSource(Get("IpAddress"));
             if (source.Length == 0) return null;
-            DateTime time = DateTime.TryParse(system?.Element(ns + "TimeCreated")?.Attribute("SystemTime")?.Value,
-                CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var parsed)
-                ? parsed : DateTime.UtcNow;
-            // 4625 SubStatus 0xC0000064 and Kerberos 4771 Status 0x6 both mean "no such account".
-            bool unknown = !success && (id == 4625
-                ? string.Equals(Get("SubStatus"), "0xC0000064", StringComparison.OrdinalIgnoreCase)
-                : string.Equals(Get("Status"), "0x6", StringComparison.OrdinalIgnoreCase));
-            return new LogonObservation(time, source, account, success, unknown);
+            if (!DateTime.TryParse(system?.Element(ns + "TimeCreated")?.Attribute("SystemTime")?.Value,
+                CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var time))
+                return null;
+            bool unknown = false, passwordEvidence = false;
+            if (!success)
+            {
+                string code = Get("Status");
+                var sub = Get("SubStatus");
+                if (id == 4625 && sub.Length > 0 && sub != "-" && sub.TrimStart('0', 'x', 'X').Length > 0)
+                    code = sub;
+                if (code.Length > 0)
+                {
+                    if (code.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) code = code.Substring(2);
+                    if (!uint.TryParse(code, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var value)) return null;
+                    passwordEvidence = id == 4625 ? value == 0xC000006A : value == 0x18;
+                    unknown = id == 4625 ? value == 0xC0000064 : value == 6;
+                    if (!unknown && (id == 4771 ? value != 0x18 : value != 0xC000006A && value != 0xC000006D))
+                        return null;
+                }
+            }
+            return new LogonObservation(time, source, account, success, unknown, passwordEvidence);
         }
         private Task EmitAsync(BruteForceVerdict v)
         {
@@ -165,7 +199,7 @@ namespace Gnyida.Core
             {
                 metadata["Account"] = v.Account;
                 metadata["TargetIP"] = v.Source;
-                var action = _config.ActiveResponse ? ResponseAction.NetworkIsolate : ResponseAction.LogOnly;
+                var action = _config.ActiveResponse && !isPrivate ? ResponseAction.NetworkIsolate : ResponseAction.LogOnly;
                 _logger.LogWarning("[BruteForceLogonMonitor] Logon succeeded for {Account} from {Source} after {Failures} failures (response={Action})",
                     v.Account, v.Source, v.Failures, action);
                 return _detectionEngine.EmitAsync(new DetectionEvent
@@ -181,12 +215,14 @@ namespace Gnyida.Core
                     Evidence = $"Remote logon for '{v.Account}' succeeded from {v.Source} after {v.Failures} failed logons in {v.WindowSeconds} s " +
                                $"({v.DistinctAccounts} account(s) tried). " +
                                (isPrivate ? "The source is a private address: reported, not firewalled." : "Public source: the response engine may firewall this address."),
-                    Reasoning = "A source that fails repeatedly against an account and then succeeds has found a working password (MITRE T1110). " +
+                    Reasoning = "A source that fails repeatedly against an account and then succeeds may have guessed a password or corrected a typing error (MITRE T1110). " +
                                 "The address is the peer the target's network stack saw, not proof of who is behind it.",
                     Metadata = metadata
                 });
             }
-            string rule = v.Kind == BruteForceKind.Spray
+            string rule = v.Kind == BruteForceKind.Sustained
+                ? "Credential Attack: Sustained Remote Logon Failures"
+                : v.Kind == BruteForceKind.Spray
                 ? "Credential Attack: Password Spray Against Remote Logon"
                 : "Credential Attack: Remote Logon Guessing Burst";
             _logger.LogWarning("[BruteForceLogonMonitor] {Kind} from {Source}: {Failures} failures, {Accounts} account(s) in {Window} s",

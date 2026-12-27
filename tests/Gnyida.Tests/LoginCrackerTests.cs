@@ -139,11 +139,12 @@ namespace Gnyida.Tests
             Assert.Equal(BruteForceKind.None, ok.Kind);
         }
         [Fact]
-        public void FailuresOutsideWindow_DoNotAccumulate()
+        public void FailuresOutsideBurstWindow_OnlyProduceOneSustainedObservation()
         {
             var t = new BruteForceTracker();
             var kinds = Enumerable.Range(0, 20).Select(i => Fail(t, "203.0.113.9", "admin", i * 60).Kind).ToList();
-            Assert.All(kinds, k => Assert.Equal(BruteForceKind.None, k));
+            Assert.Single(kinds, k => k == BruteForceKind.Sustained);
+            Assert.All(kinds, k => Assert.True(k == BruteForceKind.None || k == BruteForceKind.Sustained));
         }
         [Fact]
         public void FewDifferentNonexistentAccounts_AreSprayEvenBelowFailureThreshold()
@@ -196,6 +197,105 @@ namespace Gnyida.Tests
             for (int i = 0; i < BruteForceTracker.MaxSources + 500; i++)
                 Fail(t, $"10.{(i >> 16) & 255}.{(i >> 8) & 255}.{i & 255}", "admin", 0);
             Assert.True(t.TrackedSources <= BruteForceTracker.MaxSources);
+        }
+        [Fact]
+        public void SharedGateway_DoesNotCombineUsersOrReuseTypos()
+        {
+            var t = new BruteForceTracker();
+            const string ip = "198.51.100.10";
+            for (int i = 0; i < 6; i++) Fail(t, ip, "other", i);
+            for (int round = 0; round < 2; round++)
+            {
+                for (int i = 0; i < 4; i++) Fail(t, ip, "user", 10 + round * 10 + i);
+                Assert.Equal(BruteForceKind.None, t.Observe(new LogonObservation(T0.AddSeconds(15 + round * 10), ip, "USER", true)).Kind);
+            }
+            var hit = t.Observe(new LogonObservation(T0.AddSeconds(30), ip, "other", true));
+            Assert.Equal(BruteForceKind.Compromise, hit.Kind);
+            Assert.Equal(6, hit.Failures);
+            Assert.Equal(1, hit.DistinctAccounts);
+        }
+
+        [Fact]
+        public void UnknownAccountsOrLateSuccess_CannotAuthorizeResponse()
+        {
+            var t = new BruteForceTracker();
+            const string ip = "198.51.100.11";
+            for (int i = 0; i < 6; i++)
+                t.Observe(new LogonObservation(T0.AddSeconds(i), ip, "missing", false, true));
+            Assert.Equal(BruteForceKind.None, t.Observe(new LogonObservation(T0.AddSeconds(8), ip, "missing", true)).Kind);
+            for (int i = 10; i < 15; i++) Fail(t, ip, "user", i);
+            Assert.Equal(BruteForceKind.None, t.Observe(new LogonObservation(T0.AddSeconds(9), ip, "user", true)).Kind);
+        }
+
+        [Fact]
+        public void SustainedFailures_AreSampledOncePerMinuteAndStaySeparateFromResponse()
+        {
+            var t = new BruteForceTracker();
+            const string ip = "198.51.100.12";
+            for (int i = 0; i < 11; i++)
+            {
+                Assert.Equal(BruteForceKind.None, Fail(t, ip, "user", i * 180).Kind);
+                Assert.Equal(BruteForceKind.None, Fail(t, ip, "user", i * 180 + 1).Kind);
+            }
+            var hit = Fail(t, ip, "user", 1980);
+            Assert.Equal(BruteForceKind.Sustained, hit.Kind);
+            Assert.Equal(12, hit.Failures);
+            Assert.Equal(3600, hit.WindowSeconds);
+            Assert.Equal(BruteForceKind.None, t.Observe(new LogonObservation(T0.AddSeconds(1981), ip, "user", true)).Kind);
+            Assert.Equal(BruteForceKind.None, Fail(t, ip, "user", 2160).Kind);
+            Assert.Equal(BruteForceKind.None, Fail(t, ip, "user", 6000).Kind);
+        }
+
+        [Theory]
+        [InlineData(4625, "0xc000006d", "0xc0000071", false)]
+        [InlineData(4625, "0xc0000234", "0x0", false)]
+        [InlineData(4625, "0xc000006d", "0xc000006a", true)]
+        [InlineData(4771, "0x25", "", false)]
+        [InlineData(4771, "0x0018", "", true)]
+        public void Decoder_SeparatesPasswordEvidenceFromPolicyFailures(int id, string status, string sub, bool expected)
+        {
+            var xml = Xml(id, "3", "user", "198.51.100.12").Replace("</EventData>",
+                $"<Data Name='Status'>{status}</Data><Data Name='SubStatus'>{sub}</Data></EventData>");
+            Assert.Equal(expected, BruteForceLogonMonitor.ParseLogon(xml).HasValue);
+        }
+
+        [Fact]
+        public void IPv6MappedAddresses_AreCanonicalAndCannotHideLoopback()
+        {
+            Assert.Equal("203.0.113.5", BruteForceTracker.NormalizeSource("::ffff:cb00:7105"));
+            Assert.Empty(BruteForceTracker.NormalizeSource("::ffff:7f00:1"));
+        }
+        [Fact]
+        public void MissingStatus_CanWarnButCannotAuthorizeIsolation()
+        {
+            var t = new BruteForceTracker();
+            var failure = BruteForceLogonMonitor.ParseLogon(Xml(4625, "3", "user", "198.51.100.10"))!.Value;
+            var success = BruteForceLogonMonitor.ParseLogon(Xml(4624, "3", "user", "198.51.100.10"))!.Value;
+            for (int i = 0; i < 9; i++) t.Observe(failure);
+            Assert.Equal(BruteForceKind.Guessing, t.Observe(failure).Kind);
+            Assert.Equal(BruteForceKind.None, t.Observe(success).Kind);
+        }
+
+        [Theory]
+        [InlineData(0, 100, false)]
+        [InlineData(50, 50, false)]
+        [InlineData(50, 51, false)]
+        [InlineData(50, 1, true)]
+        public void SecurityLogRecordNumberRestart_ResetsHistory(long cursor, long newest, bool expected)
+            => Assert.Equal(expected, BruteForceLogonMonitor.LogRestarted(cursor, newest));
+        [Theory]
+        [InlineData(4625, "0xc000006a", BruteForceKind.Compromise)]
+        [InlineData(4771, "0x18", BruteForceKind.Compromise)]
+        [InlineData(4625, "0xc000006d", BruteForceKind.None)]
+        public void DecoderToTracker_RequiresSpecificEvidence(int id, string status, BruteForceKind expected)
+        {
+            var tracker = new BruteForceTracker();
+            var xml = Xml(id, "3", "USER", "::ffff:cb00:7105").Replace("</EventData>",
+                $"<Data Name='Status'>{status}</Data></EventData>");
+            var failure = BruteForceLogonMonitor.ParseLogon(xml)!.Value;
+            for (int i = 0; i < 5; i++) tracker.Observe(failure);
+            var success = BruteForceLogonMonitor.ParseLogon(Xml(4624, "3", "user", "203.0.113.5"))!.Value;
+            Assert.Equal(expected, tracker.Observe(success).Kind);
         }
         // ---- Security event decoder ----
         private static string Xml(int id, string logonType, string account, string ip, bool kerberos = false)

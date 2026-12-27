@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.3.4] - 2026-12-27
+- Added a log-only warning for sustained failed remote sign-ins and clarified dashboard response limits.
+- Required account-specific password evidence before a successful login can trigger isolation. Separated unrelated users, unknown accounts and generic failures.
+- Filtered previously read Security records before applying the poll limit and reset correlation when record numbers restart.
+- Added regression tests for shared addresses, corrected typos, Windows status codes, mapped IPv6 addresses and slower patterns.
+
 ## [4.3.3] - 2026-12-27
 Extended protection to the other attack tools shipped with Kali Linux.
 - **Tool families:** command lines for Medusa, Ncrack, Patator, NetExec, Kerbrute, DNS, ICMP and HTTP tunnels, LLMNR and ARP poisoners, and pass-the-hash clients stop the process when both the tool name and its attack arguments match. Scanners, offline password crackers, packet tools and payload generators are only logged.

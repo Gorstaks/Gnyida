@@ -6,13 +6,17 @@ That can stop an attack. A mistake can also close a legitimate program, lose uns
 
 [Download Gnyida](https://github.com/Gorstaks/Gnyida/releases/latest) · [What it can and cannot stop](docs/CAPABILITY_MATRIX.md) · [What changed](docs/CHANGELOG.md)
 
+## What a sign-in warning means
+
+A burst of failed logins or repeated failures over an hour produces a warning. A stale saved password can look the same. Check the user and device before assuming an attack. A successful sign-in after repeated password failures for that user can lead to a public IP block. Shared addresses can affect other people. [See the evidence required and what Windows can miss](docs/CAPABILITY_MATRIX.md#remote-sign-in-evidence).
+
 ## Before you install
 
 - You need Windows 10 or 11, 64-bit, .NET Framework 4.8 and administrator access. The installer adds a background service, a watchdog that restarts it, a tray app and scheduled checks for Windows security fixes.
 - Gnyida changes firewall and security policies. That can affect remote access, shared folders and older applications. Test it on a spare PC first. On a work computer, ask the administrator.
 - **Leave password rotation and script blocking unchecked unless you understand the consequences.** Rotation temporarily leaves a blank password at startup and can lock you out of encrypted data. Script blocking can break installers and maintenance tools.
 - Keep your antivirus and a separate backup. Gnyida can miss attacks. There is no independent evidence here that it can replace your antivirus or recover every encrypted file.
-- Version 4.3.1 is **unsigned**. Windows may show an unknown publisher warning. See [how to check the download](SIGNING.md).
+- This build is **unsigned**. Windows may show an unknown publisher warning. See [how to check the download](SIGNING.md).
 
 
 ## Where to look
