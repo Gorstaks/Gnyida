@@ -569,3 +569,19 @@ test('recovery commands use the CSRF header and only a selected version', () => 
   assert.equal(calls[0].opts.headers['X-CSRF-Token'],'nonce');
   assert.equal(calls[0].url,'/api/document-versions?command=recover&id=abc');
 });
+
+test('Tools > Diagnostics loads recovery and metrics, Activity loads incident history', () => {
+  const pages = Array.from(htmlSource.matchAll(/class="page(?: active)?" id="(page-[^"]+)"/g), m => ({id:m[1]}));
+  const calls = [];
+  const ctx = vm.createContext({document:{getElementsByClassName: name => name === 'page' ? pages : []}});
+  for (const name of ['loadEventHistory','loadQuarantine','refreshDiagnostics','loadOps','versionRequest']) {
+    ctx[name] = () => calls.push(name);
+  }
+  vm.runInContext(htmlSource.slice(htmlSource.indexOf('var TOOL_PAGES ='),htmlSource.indexOf('function openDefenderOffline')),ctx);
+  ctx.selectTool('diag');
+  assert.ok(pages.find(p => p.id === 'page-ops').className.includes('active'));
+  assert.deepEqual(calls,['refreshDiagnostics','loadOps','versionRequest']);
+  ctx.showPages(htmlSource.match(/data-page="activity" data-pages="([^"]+)"/)[1].split(' '));
+  assert.ok(pages.find(p => p.id === 'page-events').className.includes('active'));
+  assert.ok(calls.includes('loadEventHistory'));
+});

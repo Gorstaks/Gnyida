@@ -6,17 +6,17 @@ Open Activity and select Refresh snapshot to read up to 200 persisted events fro
 
 Grouping uses a five-minute window, positive process IDs, process names when available and reported parent IDs. Conflicting process creation times split records even when the name matches. PID reuse, missing parents, incomplete history and delayed records can split or combine activity. A verified receipt only confirms its requested action. Independently review affected accounts and persistence before concluding an incident is resolved.
 
-Operations shows collection checks and changes in queue drops, native ETW losses, dispatch drops and callback failures. The first reading and counter resets show totals. Missing counters are unknown. The existing queue P95 and correlation P50 reflect different pipeline stages. The Activity list redraws at most five times per second during WebSocket bursts.
+**Tools → Diagnostics** shows collection checks and changes in queue drops, native ETW losses, dispatch drops and callback failures. The first reading and counter resets show totals. Missing counters are unknown. The existing queue P95 and correlation P50 reflect different pipeline stages. The Activity list redraws at most five times per second during WebSocket bursts.
 
 ## Scheduled copies in the Agent
 
-Open Operations and choose Copy now or Enable daily copies. Enabling starts a copy immediately. The Agent checks every 15 minutes while running and copies again once the latest version is at least 24 hours old. Turn off disables future scheduled copies and retains previous ones. A full vault stops new copies without deleting old versions. Keep the original file names when moving older versions to independent storage.
+Open **Tools → Diagnostics** and choose Copy now or Enable daily copies. Enabling starts a copy immediately. The Agent checks every 15 minutes while running and copies again once the latest version is at least 24 hours old. Turn off disables future scheduled copies and retains previous ones. A full vault stops new copies without deleting old versions. Keep the original file names when moving older versions to independent storage.
 
 The source is the current user's local Documents directory. Supported extensions match the portable tool below. Linked children are skipped and a linked source directory is refused. Each version holds up to 2,000 files and 64 MiB of document data. A failed copy can leave a temporary file. The seven-version vault is %LOCALAPPDATA%\\GnyidaDocumentVersions, outside the installer cleanup directories. Each record uses Windows DPAPI for the current user. This does not prevent deletion by malware running under that account. Loss of profile keys can make these files unrecoverable.
 
 Choose a version predating the incident and select Recover to new folder. The Agent checks all records and the final count before recovering plaintext into a new Review folder inside the vault. Recovery requires free space beyond the vault limit. An interrupted restore can leave partial files. Verify contents before use. The portable ZIP workflow below is separate.
 
-Operations also displays counts from the service's existing automatic process, path, relationship and destination learning. The portable inventory adds a point-in-time comparison for services, startup items, applications and tasks.
+**Tools → Diagnostics** also displays counts from the service's existing automatic process, path, relationship and destination learning. The portable inventory adds a point-in-time comparison for services, startup items, applications and tasks.
 
 ## Portable inventory and machine baseline
 

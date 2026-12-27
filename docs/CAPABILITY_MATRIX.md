@@ -29,12 +29,12 @@ malware and false-positive testing is still required before claiming product par
 | Tamper resistance / evidence | Visible service, protected IPC, local audit and incident evidence | Userland cannot guarantee survival against SYSTEM/kernel compromise. No self-hiding or kernel self-defense. |
 | Identity / social engineering | Local authentication/event observations where auditing is available | No domain-wide ticket validation, cloud token revocation, phone/SMS scam prevention or guaranteed MFA protection. These need external authority or infrastructure. |
 | Incident review | Activity reads the current log or five rotations, groups by process and reported parent, and exports evidence | Up to 200 records from the last 4 MiB per log. Five-minute groups are tentative. Conflicting creation times separate lifetimes. |
-| Baselines | Operations shows counts of learned processes, paths, relationships and destinations. Portable inventory compares service, startup, task and application snapshots. | Snapshot changes are log-only. Transient activity and missing permissions limit comparisons. |
+| Baselines | **Tools → Diagnostics** shows counts of learned processes, paths, relationships and destinations. Portable inventory compares service, startup, task and application snapshots. | Snapshot changes are log-only. Transient activity and missing permissions limit comparisons. |
 | Scheduled document copies | Opt-in Agent copies of local Documents while signed in. Current-user DPAPI encryption, verification and separate-folder recovery. | 64 MiB and 2,000 supported files per version. Linked children are skipped. Seven versions stop new copies until space is made. The vault survives uninstall. |
 | Portable recovery | User-selected folder, manual ZIP versions, SHA-256 verification, incident cutoff and separate recovery directory | Archives are unencrypted. Store receipts separately. File timestamps can be altered. |
 
 ## Validation limits
 
-Operations shows changes in queue drops, native ETW losses, dispatch drops and callback failures. Missing counters remain unknown. Replay results and resource samples measure synthetic inputs. Real-world false positives, missed events, reboot behavior and compatibility across Windows configurations require separate testing.
+**Tools → Diagnostics** shows changes in queue drops, native ETW losses, dispatch drops and callback failures. Missing counters remain unknown. Replay results and resource samples measure synthetic inputs. Real-world false positives, missed events, reboot behavior and compatibility across Windows configurations require separate testing.
 
 See [historical coverage studies](https://github.com/Gorstaks/Gnyida/tree/97eb4c6347c306d23023031eb410a308d2a92bfe/docs) for the earlier per-feature notes.

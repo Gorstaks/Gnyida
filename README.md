@@ -7,7 +7,7 @@ Gnyida is a user-mode endpoint detection and response tool for Windows 10 and 11
 ## Start here
 
 1. Test the installer on a disposable machine. Verify the download against the release checksums and review the signing status. Password rotation and script lockdown are optional and can disrupt existing software.
-2. Open Operations to check actual collection and loss counters. Review Activity for process timelines, evidence and recorded response outcomes.
+2. Open **Tools → Diagnostics** to check actual collection and loss counters. Review Activity for process timelines, evidence and recorded response outcomes.
 3. Enable daily document copies only if wanted. The local vault stops after seven versions. Keep independent offline backups.
 
 ## Documentation
