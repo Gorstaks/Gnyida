@@ -404,6 +404,46 @@ api.telegram.org/bot
 hooks.slack.com
 webhook.site
 interact.sh
+Invoke-ReflectivePEInjection
+Invoke-Shellcode
+Invoke-TokenManipulation
+Invoke-CredentialInjection
+Get-GPPPassword
+Invoke-Kerberoast
+Invoke-PowerShellTcp
+Invoke-PowerShellUdp
+Invoke-Inveigh
+Invoke-NinjaCopy
+Invoke-Mimikittenz
+powercat
+Powercat
+invoke-reflectivepeinjection
+invoke-shellcode
+invoke-tokenmanipulation
+invoke-credentialinjection
+get-gpppassword
+invoke-kerberoast
+invoke-powershelltcp
+invoke-powershelludp
+invoke-inveigh
+invoke-ninjacopy
+invoke-mimikittenz
+Invoke-DllInjection
+Get-Keystrokes
+Get-TimedScreenshot
+Out-EncryptedScript
+Invoke-WmiCommand
+Get-VaultCredential
+Invoke-PsUACme
+Do-Exfiltration
+Invoke-CredentialsPhish
+Gupt-Backdoor
+Invoke-ADSBackdoor
+Get-WLAN-Keys
+Invoke-PoshRatHttp
+Invoke-Portscan
+Invoke-BruteForce
+Invoke-SMBExec
 
 # WslMonitor.SuspiciousPatterns.
 [wsl.suspiciousPatterns]
@@ -967,6 +1007,30 @@ Amsi
 Mimi
 sekurlsa
 Gnyida
+Invoke-ReflectivePEInjection
+Invoke-Shellcode
+Invoke-TokenManipulation
+Invoke-CredentialInjection
+Get-GPPPassword
+Invoke-Kerberoast
+Invoke-PowerShellTcp
+Invoke-PowerShellUdp
+Invoke-Inveigh
+Invoke-NinjaCopy
+Invoke-Mimikittenz
+powercat
+Powercat
+invoke-reflectivepeinjection
+invoke-shellcode
+invoke-tokenmanipulation
+invoke-credentialinjection
+get-gpppassword
+invoke-kerberoast
+invoke-powershelltcp
+invoke-powershelludp
+invoke-inveigh
+invoke-ninjacopy
+invoke-mimikittenz
 
 # CredentialReadTracker.IsSensitivePath (lower-case; EndsWith / Contains, ordinal).
 [credRead.suffixes]
@@ -1105,3 +1169,159 @@ telnets
 vmauthd
 vnc
 xmpp
+# OffensiveToolkitRule: "stem => tier~family~technique~label~regex" (stem is the lower-case executable name without extension).
+# tier: T1 = kill when the regex matches (needs a kill-grade family: C2, CRED or REV); T2 = observation only.
+# family: C2 = C2Beacon, CRED = CredentialDump, REV = ReverseShell, NONE = none.
+# regex: the attack shape on the command line, or "-" for a name-only observation. The stem "*" applies to every process.
+[offensiveTools.entries]
+# --- Online login crackers other than Hydra ---
+medusa => T1~CRED~T1110.001~Online login cracker~(?=.*\s-[hH]\s*\S)(?=.*\s-[uU]\s*\S)(?=.*\s-[pP]\s*\S)(?=.*\s-M\s*\S)
+ncrack => T1~CRED~T1110.001~Online login cracker~(?=.*\s-[uU]\s*\S)(?=.*\s(?:-P|--pass)\s*\S)
+patator => T1~CRED~T1110.001~Online login cracker~(?=.*\b(?:ssh|ftp|telnet|smtp|smb|imap|pop|mssql|mysql|oracle|pgsql|vnc|ldap|rlogin|snmp|dns|http|tcp|unzip)_(?:login|fuzz|enum)\b)(?=.*\b(?:host|user|password|login)=)
+netexec => T1~CRED~T1110.003~Online login cracker~(?=.*\s(?:smb|winrm|ssh|ldap|ftp|rdp|vnc|mssql|wmi|nfs)\s)(?=.*\s-[uU]\s*\S)(?=.*\s(?:-[pPH]|--hash|--pass)\s*\S)
+nxc => T1~CRED~T1110.003~Online login cracker~(?=.*\s(?:smb|winrm|ssh|ldap|ftp|rdp|vnc|mssql|wmi|nfs)\s)(?=.*\s-[uU]\s*\S)(?=.*\s(?:-[pPH]|--hash|--pass)\s*\S)
+thc-pptp-bruter => T1~CRED~T1110.001~Online login cracker~(?=.*\s-u\s*\S)(?=.*\s-w\s*\S)
+kerbrute => T1~CRED~T1110.003~Kerberos login cracker~\b(?:passwordspray|userenum|bruteuser|bruteforce)\b
+crowbar => T1~CRED~T1110.001~Online login cracker~(?=.*\s-b\s*(?:rdp|sshkey|vnc|openvpn)\b)(?=.*\s-[sS]\s*\S)(?=.*\s-[uU]\s*\S)
+brutespray => T1~CRED~T1110.001~Online login cracker~\s-f\s*\S+\.(?:gnmap|xml|nessus)
+svcrack => T2~NONE~T1110.001~SIP login cracker~-
+svwar => T2~NONE~T1087~SIP extension scanner~-
+svmap => T2~NONE~T1046~SIP scanner~-
+sipvicious => T2~NONE~T1110.001~SIP attack suite~-
+sqldict => T2~NONE~T1110.001~SQL login dictionary tool~-
+# --- Tunnels and pivoting ---
+iodine => T1~C2~T1572~DNS tunnel client~\s-P\s*\S|\s-f\s
+iodined => T1~C2~T1572~DNS tunnel server~\s-P\s*\S|\s-f\s
+dns2tcp => T1~C2~T1572~DNS tunnel~\s-[zf]\s*\S
+dns2tcpc => T1~C2~T1572~DNS tunnel client~\s-z\s*\S
+dns2tcpd => T1~C2~T1572~DNS tunnel server~\s-f\s*\S
+ptunnel => T1~C2~T1095~ICMP tunnel~\s-(?:da|dp|lp|p)\s*\S
+ptunnel-ng => T1~C2~T1095~ICMP tunnel~\s-(?:da|dp|lp|p)\s*\S
+proxytunnel => T1~C2~T1090~HTTP proxy tunnel~\s-d\s*\S+:\d+
+udptunnel => T1~C2~T1572~UDP tunnel~\s-[sc]\s*\S
+pwnat => T1~C2~T1090~NAT traversal tunnel~\s-[cs](?:\s|$)
+ssf => T1~C2~T1572~Secure socket funnel~\s-p\s*\d+
+ssfd => T1~C2~T1572~Secure socket funnel~\s-p\s*\d+
+plink => T2~NONE~T1572~SSH tunnel client~\s-(?:R|D)\s*\S
+miredo => T2~NONE~T1572~Teredo tunnel daemon~-
+sslh => T2~NONE~T1572~Protocol multiplexer~-
+proxychains => T2~NONE~T1090~Proxy chaining~-
+proxychains4 => T2~NONE~T1090~Proxy chaining~-
+proxychains-ng => T2~NONE~T1090~Proxy chaining~-
+sbd => T1~REV~T1059~Encrypted netcat clone shell~\s-e\s*\S|\s-l\s+-p|\s-k\s*\S
+dbd => T1~REV~T1059~Netcat clone shell~\s-e\s*\S|\s-l\s+-p|\s-k\s*\S
+# --- Spoofing, poisoning and interception ---
+responder => T1~CRED~T1557.001~LLMNR and NBT-NS poisoning~\s-I\s*\S|\s--interface
+inveigh => T1~CRED~T1557.001~LLMNR and NBT-NS poisoning~\s-?(?:LLMNR|NBNS|mDNS|DNS)\s+[YyNn]\b|\s-SpooferIP|\s-ConsoleOutput
+bettercap => T1~CRED~T1557~Network interception~\s-(?:iface|eval|caplet|autostart)\b|(?:arp|dns|dhcp6)\.spoof|net\.sniff
+ettercap => T1~CRED~T1557.002~ARP spoofing~\s-M\s*\S|\s--mitm
+arpspoof => T1~CRED~T1557.002~ARP spoofing~\s-t\s*\S|\d+\.\d+\.\d+\.\d+
+sslsplit => T1~CRED~T1557~TLS interception proxy~\s-k\s*\S|\s-c\s*\S
+dsniff => T2~NONE~T1040~Network password sniffer~-
+dnsspoof => T2~NONE~T1557~DNS spoofing~-
+macof => T2~NONE~T1498~Switch table flooder~-
+urlsnarf => T2~NONE~T1040~Network password sniffer~-
+mailsnarf => T2~NONE~T1040~Network password sniffer~-
+msgsnarf => T2~NONE~T1040~Network password sniffer~-
+filesnarf => T2~NONE~T1040~Network password sniffer~-
+webspy => T2~NONE~T1040~Network password sniffer~-
+sslsniff => T2~NONE~T1557~TLS interception~-
+dnschef => T2~NONE~T1557~DNS spoofing proxy~-
+mitmproxy => T2~NONE~T1557~Intercepting proxy~-
+mitmdump => T2~NONE~T1557~Intercepting proxy~-
+mitmweb => T2~NONE~T1557~Intercepting proxy~-
+tcpreplay => T2~NONE~T1498~Packet replay~-
+isr-evilgrade => T2~NONE~T1557~Update hijacking~-
+evilgrade => T2~NONE~T1557~Update hijacking~-
+fiked => T2~NONE~T1557~IKE aggressive-mode attacker~-
+rebind => T2~NONE~T1557~DNS rebinding~-
+driftnet => T2~NONE~T1040~Image sniffer~-
+hexinject => T2~NONE~T1557~Packet injector~-
+sniffjoke => T2~NONE~T1557~Packet injector~-
+ferret-sidejack => T2~NONE~T1539~Session sidejacking~-
+hamster-sidejack => T2~NONE~T1539~Session sidejacking~-
+macchanger => T2~NONE~T1036~MAC address changer~-
+# --- Pass the hash and offline credential extraction ---
+pth-winexe => T1~CRED~T1550.002~Pass-the-hash~%[0-9A-Fa-f]{32}
+pth-smbclient => T1~CRED~T1550.002~Pass-the-hash~%[0-9A-Fa-f]{32}
+pth-wmic => T1~CRED~T1550.002~Pass-the-hash~%[0-9A-Fa-f]{32}
+pth-wmis => T1~CRED~T1550.002~Pass-the-hash~%[0-9A-Fa-f]{32}
+pth-rpcclient => T1~CRED~T1550.002~Pass-the-hash~%[0-9A-Fa-f]{32}
+pth-net => T1~CRED~T1550.002~Pass-the-hash~%[0-9A-Fa-f]{32}
+pth-curl => T1~CRED~T1550.002~Pass-the-hash~%[0-9A-Fa-f]{32}
+pth-sqsh => T1~CRED~T1550.002~Pass-the-hash~%[0-9A-Fa-f]{32}
+pth-xfreerdp => T1~CRED~T1550.002~Pass-the-hash~/pth:[0-9A-Fa-f]{32}
+xfreerdp => T1~CRED~T1550.002~Pass-the-hash over RDP~/pth:[0-9A-Fa-f]{32}
+xfreerdp3 => T1~CRED~T1550.002~Pass-the-hash over RDP~/pth:[0-9A-Fa-f]{32}
+wlfreerdp => T1~CRED~T1550.002~Pass-the-hash over RDP~/pth:[0-9A-Fa-f]{32}
+sdl-freerdp => T1~CRED~T1550.002~Pass-the-hash over RDP~/pth:[0-9A-Fa-f]{32}
+samdump2 => T2~NONE~T1003.002~Offline SAM hash extractor~-
+pwdump => T2~NONE~T1003.002~Offline hash extractor~-
+cachedump => T2~NONE~T1003.005~Cached credential extractor~-
+chntpw => T2~NONE~T1003.002~Offline password editor~-
+cmospwd => T2~NONE~T1003~BIOS password extractor~-
+gpp-decrypt => T2~NONE~T1552.006~Group Policy password decryptor~-
+* => T2~CRED~T1550.002~Pass-the-hash material on a command line~\b[0-9a-fA-F]{32}:[0-9a-fA-F]{32}\b|\s-hashes\s+\S|\s/ntlm:[0-9a-fA-F]{32}
+# --- Offline password crackers (harmless to this PC; on it they mean someone holds hashes) ---
+hashcat => T2~NONE~T1110.002~Offline hash cracker~\s-m\s*\d|\s-a\s*\d|\s--hash-type
+hashcat64 => T2~NONE~T1110.002~Offline hash cracker~\s-m\s*\d|\s-a\s*\d|\s--hash-type
+oclhashcat => T2~NONE~T1110.002~Offline hash cracker~\s-m\s*\d|\s-a\s*\d|\s--hash-type
+john => T2~NONE~T1110.002~Offline hash cracker~--(?:wordlist|format|incremental|show|rules)\b
+john64 => T2~NONE~T1110.002~Offline hash cracker~--(?:wordlist|format|incremental|show|rules)\b
+ophcrack => T2~NONE~T1110.002~Offline hash cracker~-
+ophcrack-cli => T2~NONE~T1110.002~Offline hash cracker~-
+rcrack => T2~NONE~T1110.002~Rainbow table cracker~-
+rcracki_mt => T2~NONE~T1110.002~Rainbow table cracker~-
+rcracki-mt => T2~NONE~T1110.002~Rainbow table cracker~-
+rtgen => T2~NONE~T1110.002~Rainbow table generator~-
+crunch => T2~NONE~T1110~Wordlist generator~\s\d+\s+\d+(?:\s|$)
+cewl => T2~NONE~T1110~Wordlist generator~\s-[dmw]\s*\S|https?://
+maskprocessor => T2~NONE~T1110~Wordlist generator~-
+mp64 => T2~NONE~T1110~Wordlist generator~-
+statsprocessor => T2~NONE~T1110~Wordlist generator~-
+sp64 => T2~NONE~T1110~Wordlist generator~-
+pdfcrack => T2~NONE~T1110.002~Document password cracker~-
+fcrackzip => T2~NONE~T1110.002~Archive password cracker~-
+rarcrack => T2~NONE~T1110.002~Archive password cracker~-
+truecrack => T2~NONE~T1110.002~Volume password cracker~-
+sucrack => T2~NONE~T1110.001~Local su password cracker~-
+crackle => T2~NONE~T1110~Bluetooth key cracker~-
+# --- Scanning and enumeration ---
+nmap => T2~NONE~T1046~Network port scanner~\s-s[STUAFXNWMVCIOLY]|\s-p-|\s-p\s*[\d,-]+|\s-A\b|\s-O\b|\s--script|\s-Pn|\s-T[0-5]\b|\d+\.\d+\.\d+\.\d+/\d+
+zenmap => T2~NONE~T1046~Network port scanner~-
+masscan => T2~NONE~T1046~Mass port scanner~-
+zmap => T2~NONE~T1046~Mass port scanner~-
+unicornscan => T2~NONE~T1046~Network port scanner~-
+hping3 => T2~NONE~T1046~Packet crafting scanner~-
+onesixtyone => T2~NONE~T1046~SNMP scanner~-
+snmpcheck => T2~NONE~T1046~SNMP enumerator~-
+snmp-check => T2~NONE~T1046~SNMP enumerator~-
+enum4linux => T2~NONE~T1087~Windows and Samba enumerator~-
+enum4linux-ng => T2~NONE~T1087~Windows and Samba enumerator~-
+smbmap => T2~NONE~T1135~SMB share enumerator~-
+polenum => T2~NONE~T1201~Password policy enumerator~-
+smtp-user-enum => T2~NONE~T1087~SMTP user enumerator~-
+dnsrecon => T2~NONE~T1590~DNS enumerator~-
+dnsenum => T2~NONE~T1590~DNS enumerator~-
+dnsmap => T2~NONE~T1590~DNS enumerator~-
+ike-scan => T2~NONE~T1046~IKE scanner~-
+nbtscan => T2~NONE~T1018~NetBIOS scanner~-
+netdiscover => T2~NONE~T1018~ARP network discovery~-
+braa => T2~NONE~T1046~SNMP scanner~-
+firewalk => T2~NONE~T1046~Firewall rule scanner~-
+0trace => T2~NONE~T1046~Hidden traceroute~-
+intrace => T2~NONE~T1046~Hidden traceroute~-
+# --- Payload generators, crypters, web shells and frameworks ---
+weevely => T2~NONE~T1505.003~Web shell backdoor client~-
+shellter => T2~NONE~T1027~Payload crypter~-
+hyperion => T2~NONE~T1027~Payload crypter~-
+veil => T2~NONE~T1027~Payload generator~-
+veil-evasion => T2~NONE~T1027~Payload generator~-
+msfpc => T2~NONE~T1587.001~Payload generator~-
+shellnoob => T2~NONE~T1587.001~Shellcode writer~-
+termineter => T2~NONE~T1210~Smart meter exploit framework~-
+setoolkit => T2~NONE~T1566~Social engineering toolkit~-
+armitage => T2~NONE~T1210~Exploit framework front end~-
+beef-xss => T2~NONE~T1189~Browser exploitation framework~-
+windows-privesc-check => T2~NONE~T1068~Privilege escalation checker~-
+windows-privesc-check2 => T2~NONE~T1068~Privilege escalation checker~-

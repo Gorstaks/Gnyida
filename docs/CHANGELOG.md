@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.3.3] - 2026-12-27
+Extended protection to the other attack tools shipped with Kali Linux.
+- **Tool families:** command lines for Medusa, Ncrack, Patator, NetExec, Kerbrute, DNS, ICMP and HTTP tunnels, LLMNR and ARP poisoners, and pass-the-hash clients stop the process when both the tool name and its attack arguments match. Scanners, offline password crackers, packet tools and payload generators are only logged.
+- **Port scans:** an address that probes many closed ports in a minute is logged from Windows Firewall drop events. It is observation only.
+- **PowerShell frameworks:** PowerSploit, Nishang and PowerCat function names are matched in script-block logs. The unmistakable ones stop the process.
+- **Privacy:** these detections never copy the command line into the log, because it can hold passwords and hashes.
 ## [4.3.2] - 2026-12-27
 Added defenses against online password-guessing tools such as THC Hydra.
 - **Command line:** a process whose command line has the shape of a login cracker (login source, password source and a service target) is stopped. A tool name alone is only logged, so unrelated software that shares a name is not affected.

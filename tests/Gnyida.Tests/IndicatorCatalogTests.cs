@@ -30,7 +30,7 @@ namespace Gnyida.Tests
                 "coercion.surveillanceExtra", "credAccess.dumpTools", "credRead.browserProfileRoots", "credRead.browserStorageFragments", "credRead.chatSessionStores", "credRead.sshKeySuffixes",
                 "credRead.suffixes", "edrKiller.fileNames", "edrKiller.names", "fileRep.suspiciousImports",
                 "fragment.credentialHarvest", "incident.attackKeywords", "loginCracker.ambiguousTools", "loginCracker.helperTools", "loginCracker.services", "loginCracker.tools",
-                "lpe.toolNames", "mesh.processNames",
+                "lpe.toolNames", "mesh.processNames", "offensiveTools.entries",
                 "ml.downloadTokens", "ml.iexTokens", "ml.lolbinTokens", "namedPipe.knownBadPatterns",
                 "privEsc.uacBypassPatterns", "ratArtifact.kgbMarkers", "remoteAccess.implantNames",
                 "reverseShell.clickFixMarkers", "reverseShell.payloadMarkers", "rpcLateral.toolPatterns",

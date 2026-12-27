@@ -499,6 +499,7 @@ namespace Gnyida.Service
                     services.AddTransient<IDetectionRule, PrivilegeEscalationRule>();
                     services.AddTransient<IDetectionRule, AttackToolsRule>();
                     services.AddTransient<IDetectionRule, LoginCrackerRule>();
+                    services.AddTransient<IDetectionRule, OffensiveToolkitRule>();
                     services.AddTransient<IDetectionRule, CampaignIocRule>();
                     services.AddTransient<IDetectionRule, UnsignedBinaryRule>();
                     services.AddTransient<IDetectionRule, IdsCommandLineRule>();

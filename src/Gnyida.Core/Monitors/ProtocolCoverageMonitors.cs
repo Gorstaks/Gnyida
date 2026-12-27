@@ -1185,6 +1185,7 @@ namespace Gnyida.Core
         private readonly ContextBus? _bus;
         private readonly HashSet<string> _alerted = new(StringComparer.OrdinalIgnoreCase);
         private readonly ConcurrentDictionary<int, int> _dropBurst = new();
+        private readonly PortScanTracker _scans = new();
         private DateTime _dropWindowStart = DateTime.UtcNow;
 
         private IntPtr _engine;
@@ -1326,6 +1327,14 @@ namespace Gnyida.Core
 
         private void HandleParsed(FwpmNative.ParsedNetEvent ev)
         {
+            // Unsolicited inbound probes of closed ports are dropped with no owning application. Many different local
+            // ports from one remote address is a scan. Local ports in the ephemeral range are outbound source ports.
+            if (ev.EventType == UserlandProtocolHeuristics.WfpTypeClassifyDrop && ev.Pid <= 4 &&
+                (ev.IpProtocol == 6 || ev.IpProtocol == 17) && ev.LocalPort > 0 && ev.LocalPort < 49152)
+            {
+                var scan = _scans.Observe(ev.RemoteAddress, ev.LocalPort, DateTime.UtcNow);
+                if (scan != null) _ = EmitScanAsync(scan);
+            }
             var (name, path) = string.IsNullOrEmpty(ev.AppPath)
                 ? ProtocolProcessLookup.Resolve(ev.Pid, _ancestry)
                 : (ProtocolProcessLookup.NameFromPath(ev.AppPath), ev.AppPath);
@@ -1382,6 +1391,33 @@ namespace Gnyida.Core
             _ = EmitWfpAsync(kind, name, path, ev);
         }
 
+        private Task EmitScanAsync(PortScanVerdict scan)
+        {
+            _logger.LogWarning("[WfpNetEventMonitor] Port scan from {Source}: {Ports} ports ({Low}-{High}) in {Window} s",
+                scan.Source, scan.DistinctPorts, scan.LowPort, scan.HighPort, scan.WindowSeconds);
+            return _detectionEngine.EmitAsync(new DetectionEvent
+            {
+                RuleName = "Recon: Inbound Port Scan",
+                ProcessName = "SYSTEM",
+                ProcessId = 0,
+                SignalType = SignalType.Generic, // an observation: never classified as a terminal outcome
+                Confidence = 0.60,
+                Tier = DetectionTier.Tier2Indicator,
+                AuthorizedResponse = ResponseAction.LogOnly,
+                Evidence = $"{scan.Source} probed {scan.DistinctPorts} different local ports (lowest {scan.LowPort}, highest {scan.HighPort}) " +
+                           $"in {scan.WindowSeconds} s; {scan.Packets} packets were dropped by the firewall.",
+                Reasoning = "One address touching many closed ports in a short time is how port scanners such as nmap, masscan and hping3 map a host " +
+                            "before an attack (MITRE T1046). A scan alone harms nothing and a network inventory tool does the same, so this is observation only. " +
+                            "The address is what the firewall saw, not proof of who is behind it.",
+                Metadata = new Dictionary<string, string>
+                {
+                    ["SourceAddress"] = scan.Source,
+                    ["DistinctPorts"] = scan.DistinctPorts.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["WindowSeconds"] = scan.WindowSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["Technique"] = "T1046"
+                }
+            });
+        }
         private async Task EmitWfpAsync(
             UserlandProtocolHeuristics.WfpVerdictKind kind,
             string name, string? path, FwpmNative.ParsedNetEvent ev)
