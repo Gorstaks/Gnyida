@@ -1,4 +1,4 @@
-﻿{
+{
   "_comment": "Plain-language catalogue for the dashboard's 'What Gnyida protects you from' page. One entry per monitor the service registers; ids are MonitorRegistry names (the class name). ProtectionCatalogTests fails when a registered monitor has no entry or an entry names a monitor that no longer exists.",
   "categories": [
     { "id": "malware", "title": "Malware and ransomware" },
@@ -69,6 +69,8 @@
 {"id":"BuiltinAdminGuard","title":"Hidden administrator account","protectsFrom":"Switches off the built-in Administrator account that attackers turn on for a backdoor, and reports when it was enabled.","category":"credentials"},
 {"id":"RemoteLogonHardeningGuard","title":"Remote login lockdown","protectsFrom":"Blocks administrator-level accounts from signing in over the network or Remote Desktop, and removes stored auto-login passwords.","category":"credentials"},
 {"id":"RemoteSessionGuard","title":"Unwanted remote sessions","protectsFrom":"Logs off Remote Desktop style sessions within seconds, so a stranger who connects remotely is cut off.","category":"network"},
+{"id":"BruteForceLogonMonitor","title":"Password guessing against this PC","protectsFrom":"Notices a device that keeps failing to sign in over the network, as password-guessing tools like Hydra do, and blocks an internet address that finally gets in.","category":"credentials"},
+{"id":"LogonGuessingExposureMonitor","title":"Password guessing exposure check","protectsFrom":"Reports, without changing anything, when sign-in failures are not logged, accounts never lock, or Remote Desktop and similar services are open to guessing.","category":"credentials"},
 {"id":"TokenPrivilegeAuditMonitor","title":"Excess program privileges","protectsFrom":"Reports ordinary programs that hold powerful rights, such as reading other programs' memory, which attackers use to steal data.","category":"exploits"},
 {"id":"ArpSpoofMonitor","title":"Fake network gateway","protectsFrom":"Detects another device pretending to be your router, which lets it read your traffic, and cuts the network if your router is hit.","category":"network"},
 {"id":"WifiSecurityMonitor","title":"Unsafe Wi-Fi networks","protectsFrom":"Warns when you are connected to an open or weakly protected Wi-Fi network where others could read your traffic.","category":"network"},
@@ -87,6 +89,7 @@
 {"id":"VoipSessionMonitor","title":"Unexpected voice-call traffic","protectsFrom":"Reports internet phone style traffic from programs that are not known calling apps, which can be used to hide malware traffic.","category":"network"},
 {"id":"CovertMeshMonitor","title":"Hidden private networks","protectsFrom":"Detects programs that build a secret encrypted network link to an attacker, without a visible VPN adapter, and stops them.","category":"network"},
 {"id":"CovertWebhookMonitor","title":"Webhook data theft","protectsFrom":"Stops programs that send your data out through chat, automation or notification webhooks (Discord, Telegram, Slack, Teams, Zapier and others) from scripts or Temp and Downloads.","category":"dataTheft"},
+{"id":"OutboundLoginFloodMonitor","title":"Password guessing from this PC","protectsFrom":"Stops a program on this PC that hammers a remote sign-in service with guesses, which is how password-cracking tools such as Hydra work, whatever the program is named.","category":"credentials"},
 {"id":"WinsockLspIntegrityMonitor","title":"Network layer tampering","protectsFrom":"Warns when something hooks into Windows networking to read or redirect your traffic. It reports only and never edits the settings.","category":"network"},
 {"id":"VpnTunnelLeakMonitor","title":"VPN leak watch","protectsFrom":"Warns when your VPN drops or traffic or name lookups go around it. It reports only and does not run or control your VPN.","category":"network"},
     {"id":"RasPhonebookMonitor","title":"Dial-up and VPN entry watch","protectsFrom":"Reports dial-up and VPN connections saved on this PC, which a program could use to route your traffic through its own server.","category":"network"},

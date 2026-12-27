@@ -1,0 +1,209 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics.Eventing.Reader;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Xml;
+using System.Xml.Linq;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+namespace Gnyida.Core
+{
+    /// <summary>
+    /// Watches remote logon results in the Security log (4625 failed logon, 4771 Kerberos pre-authentication failure,
+    /// 4624 successful logon) and reports a source address that is guessing credentials. This is the inbound half of
+    /// the defense against online login crackers such as THC Hydra, which guess against RDP, SMB, SSH, SQL, FTP and
+    /// similar services over the network.
+    ///
+    /// Tiers:
+    ///   - Guessing / Spray: Tier2, LogOnly. A burst of failures is a signal, not proof: a person with a stale saved
+    ///     password or a misconfigured service produces the same lines.
+    ///   - Compromise: a success from a source that failed against the same account several times in the window.
+    ///     Tier1 with <see cref="ResponseAction.NetworkIsolate"/> when active response is on. The response engine
+    ///     only firewalls public addresses, so a LAN source is reported with the full evidence and not blocked.
+    ///
+    /// The source address is what the target's TCP stack saw. It is an observation, not attacker identity: NAT and
+    /// proxies hide the real origin.
+    /// </summary>
+    public sealed class BruteForceLogonMonitor : BackgroundService
+    {
+        private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
+        private const int MaxEventsPerPoll = 5000;
+        private readonly DetectionEngine _detectionEngine;
+        private readonly GnyidaConfig _config;
+        private readonly ILogger<BruteForceLogonMonitor> _logger;
+        private readonly BruteForceTracker _tracker = new();
+        private long _lastRecordId;
+        public BruteForceLogonMonitor(DetectionEngine detectionEngine, GnyidaConfig config, ILogger<BruteForceLogonMonitor> logger)
+        {
+            _detectionEngine = detectionEngine;
+            _config = config ?? new GnyidaConfig();
+            _logger = logger;
+        }
+        protected override async Task ExecuteAsync(CancellationToken ct)
+        {
+            _logger.LogInformation("[BruteForceLogonMonitor] Started - per-source failed-logon tracking (4625/4771/4624)");
+            try { await Task.Delay(TimeSpan.FromSeconds(12), ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return; }
+            bool loggedUnavailable = false;
+            while (!ct.IsCancellationRequested)
+            {
+                try
+                {
+                    await PollAsync(ct).ConfigureAwait(false);
+                    loggedUnavailable = false;
+                }
+                catch (OperationCanceledException) { break; }
+                catch (UnauthorizedAccessException ex)
+                {
+                    if (!loggedUnavailable) _logger.LogWarning(ex, "[BruteForceLogonMonitor] Security log is not readable; brute-force detection has no coverage");
+                    loggedUnavailable = true;
+                }
+                catch (Exception ex)
+                {
+                    if (!loggedUnavailable) _logger.LogWarning(ex, "[BruteForceLogonMonitor] Poll failed; will retry");
+                    loggedUnavailable = true;
+                }
+                try { await Task.Delay(PollInterval, ct).ConfigureAwait(false); }
+                catch (OperationCanceledException) { break; }
+            }
+        }
+        private async Task PollAsync(CancellationToken ct)
+        {
+            var query = new EventLogQuery("Security", PathType.LogName,
+                "*[System[(EventID=4625 or EventID=4771 or EventID=4624) and TimeCreated[timediff(@SystemTime) <= 30000]]]");
+            var observations = new List<LogonObservation>();
+            using (var reader = new EventLogReader(query))
+            {
+                EventRecord? record;
+                int read = 0;
+                while ((record = reader.ReadEvent()) != null && read++ < MaxEventsPerPoll)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    using (record)
+                    {
+                        long id = record.RecordId ?? 0;
+                        if (id != 0 && id <= _lastRecordId) continue;
+                        if (id > _lastRecordId) _lastRecordId = id;
+                        var obs = ParseLogon(record.ToXml());
+                        if (obs.HasValue) observations.Add(obs.Value);
+                    }
+                }
+            }
+            foreach (var obs in observations)
+            {
+                var verdict = _tracker.Observe(obs);
+                if (verdict.Kind == BruteForceKind.None) continue;
+                await EmitAsync(verdict).ConfigureAwait(false);
+            }
+        }
+        /// <summary>
+        /// Decodes one Security event into a remote logon observation, or null when it is not a remote user logon.
+        /// Network (3), network-cleartext (8) and remote-interactive (10) logons count; service, batch, interactive,
+        /// unlock and machine-account logons never do. Kerberos pre-authentication failures carry no logon type.
+        /// </summary>
+        internal static LogonObservation? ParseLogon(string xml)
+        {
+            if (string.IsNullOrEmpty(xml) || xml.Length > 1024 * 1024) return null;
+            XElement? root;
+            using (var input = new StringReader(xml))
+            using (var reader = XmlReader.Create(input, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = 1024 * 1024 }))
+                root = XDocument.Load(reader).Root;
+            XNamespace ns = "http://schemas.microsoft.com/win/2004/08/events/event";
+            var system = root?.Element(ns + "System");
+            if (!int.TryParse(system?.Element(ns + "EventID")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int id)) return null;
+            var data = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var field in root?.Element(ns + "EventData")?.Elements(ns + "Data") ?? Enumerable.Empty<XElement>())
+            {
+                var name = field.Attribute("Name")?.Value;
+                if (name != null) data[name] = field.Value ?? "";
+            }
+            string Get(string key) => data.TryGetValue(key, out var v) ? v.Trim() : "";
+            bool success;
+            switch (id)
+            {
+                case 4624: success = true; break;
+                case 4625:
+                case 4771: success = false; break;
+                default: return null;
+            }
+            if (id != 4771)
+            {
+                var type = Get("LogonType");
+                if (type != "3" && type != "8" && type != "10") return null;
+            }
+            var account = Get("TargetUserName");
+            if (account.Length == 0 || account == "-" || account.EndsWith("$", StringComparison.Ordinal)) return null;
+            if (success && (account.Equals("ANONYMOUS LOGON", StringComparison.OrdinalIgnoreCase))) return null;
+            var source = BruteForceTracker.NormalizeSource(Get("IpAddress"));
+            if (source.Length == 0) return null;
+            DateTime time = DateTime.TryParse(system?.Element(ns + "TimeCreated")?.Attribute("SystemTime")?.Value,
+                CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var parsed)
+                ? parsed : DateTime.UtcNow;
+            // 4625 SubStatus 0xC0000064 and Kerberos 4771 Status 0x6 both mean "no such account".
+            bool unknown = !success && (id == 4625
+                ? string.Equals(Get("SubStatus"), "0xC0000064", StringComparison.OrdinalIgnoreCase)
+                : string.Equals(Get("Status"), "0x6", StringComparison.OrdinalIgnoreCase));
+            return new LogonObservation(time, source, account, success, unknown);
+        }
+        private Task EmitAsync(BruteForceVerdict v)
+        {
+            bool isPrivate = SecurityValidation.IsPrivateIpAddress(v.Source);
+            var metadata = new Dictionary<string, string>
+            {
+                ["SourceAddress"] = v.Source,
+                ["SourceScope"] = isPrivate ? "private" : "public",
+                ["Failures"] = v.Failures.ToString(CultureInfo.InvariantCulture),
+                ["DistinctAccounts"] = v.DistinctAccounts.ToString(CultureInfo.InvariantCulture),
+                ["WindowSeconds"] = v.WindowSeconds.ToString(CultureInfo.InvariantCulture),
+                ["Technique"] = v.Kind == BruteForceKind.Spray ? "T1110.003" : "T1110.001"
+            };
+            if (v.Kind == BruteForceKind.Compromise)
+            {
+                metadata["Account"] = v.Account;
+                metadata["TargetIP"] = v.Source;
+                var action = _config.ActiveResponse ? ResponseAction.NetworkIsolate : ResponseAction.LogOnly;
+                _logger.LogWarning("[BruteForceLogonMonitor] Logon succeeded for {Account} from {Source} after {Failures} failures (response={Action})",
+                    v.Account, v.Source, v.Failures, action);
+                return _detectionEngine.EmitAsync(new DetectionEvent
+                {
+                    RuleName = "Credential Attack: Remote Logon Succeeded After Repeated Failures",
+                    ProcessName = "SYSTEM",
+                    ProcessId = 0,
+                    SignalType = SignalType.CredentialTheft,
+                    Family = TerminalFamily.CredentialDump,
+                    Confidence = 0.93,
+                    Tier = DetectionTier.Tier1Behavioral,
+                    AuthorizedResponse = action,
+                    Evidence = $"Remote logon for '{v.Account}' succeeded from {v.Source} after {v.Failures} failed logons in {v.WindowSeconds} s " +
+                               $"({v.DistinctAccounts} account(s) tried). " +
+                               (isPrivate ? "The source is a private address: reported, not firewalled." : "Public source: the response engine may firewall this address."),
+                    Reasoning = "A source that fails repeatedly against an account and then succeeds has found a working password (MITRE T1110). " +
+                                "The address is the peer the target's network stack saw, not proof of who is behind it.",
+                    Metadata = metadata
+                });
+            }
+            string rule = v.Kind == BruteForceKind.Spray
+                ? "Credential Attack: Password Spray Against Remote Logon"
+                : "Credential Attack: Remote Logon Guessing Burst";
+            _logger.LogWarning("[BruteForceLogonMonitor] {Kind} from {Source}: {Failures} failures, {Accounts} account(s) in {Window} s",
+                v.Kind, v.Source, v.Failures, v.DistinctAccounts, v.WindowSeconds);
+            return _detectionEngine.EmitAsync(new DetectionEvent
+            {
+                RuleName = rule,
+                ProcessName = "SYSTEM",
+                ProcessId = 0,
+                SignalType = SignalType.Generic, // a terminal SignalType would classify this observation as kill-grade
+                Confidence = 0.70,
+                Tier = DetectionTier.Tier2Indicator,
+                AuthorizedResponse = ResponseAction.LogOnly,
+                Evidence = $"{v.Failures} failed remote logons from {v.Source} in {v.WindowSeconds} s across {v.DistinctAccounts} account(s).",
+                Reasoning = "Repeated failed network logons from one address match an online password-guessing tool. A person or service with a stale password produces the same pattern, so this is observation only.",
+                Metadata = metadata
+            });
+        }
+    }
+}

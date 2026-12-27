@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.3.2] - 2026-12-27
+Added defenses against online password-guessing tools such as THC Hydra.
+- **Command line:** a process whose command line has the shape of a login cracker (login source, password source and a service target) is stopped. A tool name alone is only logged, so unrelated software that shares a name is not affected.
+- **Failed sign-ins:** the service counts failed remote logons per source address in the Security log. A burst, a spray across accounts, or several accounts that do not exist is logged. A successful logon after repeated failures for the same account asks the response engine to block a public source address when active response is on. Private addresses are reported and not blocked.
+- **Outgoing guessing:** a program that opens many short connections to one remote logon port is stopped. The file name is not used. Database ports are only logged because pooled clients look the same.
+- **Exposure check:** a read-only report says whether failed-logon auditing is off, accounts never lock, Remote Desktop runs without Network Level Authentication, or logon services listen on all interfaces. It changes no setting.
+- **Dashboard:** three new protections appear in the protection list.
 ## [4.3.1] - 2026-12-27
 Corrected the About page and installer notice. They overstated how reliably Gnyida separates normal programs from attacks, and they described script blocking as automatic. The installer enables it only when you select it. No detection or protection behavior changed.
 ## [4.3.0] - 2026-12-27

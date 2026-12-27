@@ -498,6 +498,7 @@ namespace Gnyida.Service
                     services.AddTransient<IDetectionRule, ThreatIntelInjectionRule>();
                     services.AddTransient<IDetectionRule, PrivilegeEscalationRule>();
                     services.AddTransient<IDetectionRule, AttackToolsRule>();
+                    services.AddTransient<IDetectionRule, LoginCrackerRule>();
                     services.AddTransient<IDetectionRule, CampaignIocRule>();
                     services.AddTransient<IDetectionRule, UnsignedBinaryRule>();
                     services.AddTransient<IDetectionRule, IdsCommandLineRule>();
@@ -755,6 +756,8 @@ namespace Gnyida.Service
                             ("BuiltinAdminGuard",               s => s.GetRequiredService<BuiltinAdminGuard>()),
                             ("RemoteLogonHardeningGuard",       s => s.GetRequiredService<RemoteLogonHardeningGuard>()),
                             ("RemoteSessionGuard",              s => s.GetRequiredService<RemoteSessionGuard>()),
+                            ("BruteForceLogonMonitor",          s => s.GetRequiredService<BruteForceLogonMonitor>()),
+                            ("LogonGuessingExposureMonitor",    s => s.GetRequiredService<LogonGuessingExposureMonitor>()),
                             ("TokenPrivilegeAuditMonitor",      s => s.GetRequiredService<TokenPrivilegeAuditMonitor>())
                         );
                         return new MonitorGroup(
@@ -782,6 +785,8 @@ namespace Gnyida.Service
                     services.AddSingleton<BuiltinAdminGuard>();
                     services.AddSingleton<RemoteLogonHardeningGuard>();
                     services.AddSingleton<RemoteSessionGuard>();
+                    services.AddSingleton<BruteForceLogonMonitor>();
+                    services.AddSingleton<LogonGuessingExposureMonitor>();
                     services.AddSingleton<TokenPrivilegeAuditMonitor>();
 
                     //  Group 4: Network Integrity 
@@ -806,6 +811,7 @@ namespace Gnyida.Service
                             ("VoipSessionMonitor",              s => s.GetRequiredService<VoipSessionMonitor>()),
                             ("CovertMeshMonitor",               s => s.GetRequiredService<CovertMeshMonitor>()),
                             ("CovertWebhookMonitor",            s => s.GetRequiredService<CovertWebhookMonitor>()),
+                            ("OutboundLoginFloodMonitor",       s => s.GetRequiredService<OutboundLoginFloodMonitor>()),
                             ("WinsockLspIntegrityMonitor",      s => s.GetRequiredService<WinsockLspIntegrityMonitor>()),
                             ("VpnTunnelLeakMonitor",            s => s.GetRequiredService<VpnTunnelLeakMonitor>()),
                             ("RasPhonebookMonitor",             s => s.GetRequiredService<RasPhonebookMonitor>()),
@@ -849,6 +855,7 @@ namespace Gnyida.Service
                     services.AddSingleton<VoipSessionMonitor>();
                     services.AddSingleton<CovertMeshMonitor>();
                     services.AddSingleton<CovertWebhookMonitor>();
+                    services.AddSingleton<OutboundLoginFloodMonitor>();
 
                     //  Group 5: System Integrity 
                     // Starts delayed (10s). Monitors OS-level configuration drift.
