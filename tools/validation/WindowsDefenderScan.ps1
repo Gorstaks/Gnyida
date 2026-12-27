@@ -11,13 +11,14 @@ $reportPath = Join-Path $outputRoot 'defender-scan.json'
 $report = [ordered]@{ StartedUtc=[DateTime]::UtcNow.ToString('O'); Status='NotPassed'; Engine=$null; Signature=$null; SignatureUpdated=$null; Files=@(); ExitCode=$null; Error=$null }
 function Invoke-DefenderRpc {
     param([string]$Operation, [scriptblock]$Action)
-    for ($retry = 0; $retry -lt 5; $retry++) {
+    for ($retry = 0; $retry -lt 7; $retry++) {
         try {
             $result = & $Action
             return $result
         } catch {
             $detail = "$($_.FullyQualifiedErrorId) $($_.Exception.Message) $($_.Exception.ErrorCode) $($_.Exception.HResult.ToString('X8'))"
-            if ($retry -eq 4 -or $detail -notmatch '800706B[ABEF]|\b(1722|1723|1726|1727)\b|remote procedure call failed|RPC server is unavailable') {
+            # 0x800106BA: the Defender service is still starting after Start-Service. Waiting is correct; failing here is a race, not a verdict.
+            if ($retry -eq 6 -or $detail -notmatch '800706B[ABEF]|800106BA|\b(1722|1723|1726|1727)\b|remote procedure call failed|RPC server is unavailable|service is not running') {
                 throw
             }
             $delay = 2 -shl $retry
@@ -36,6 +37,13 @@ try {
         (-not $status.AMServiceEnabled -or -not $status.RealTimeProtectionEnabled)) {
         # Enable protection only on the disposable runner. Never disable it or add exclusions.
         Invoke-DefenderRpc 'Start-Service' { Start-Service WinDefend -ErrorAction Stop }
+        # Start-Service can return before the engine accepts configuration. Wait for the service, then for the engine.
+        (Get-Service WinDefend -ErrorAction Stop).WaitForStatus('Running', [TimeSpan]::FromSeconds(60))
+        for ($ready = 0; $ready -lt 30; $ready++) {
+            $status = Invoke-DefenderRpc 'Get-MpComputerStatus' { Get-MpComputerStatus -ErrorAction Stop }
+            if ($status.AMServiceEnabled) { break }
+            Start-Sleep -Seconds 2
+        }
         Invoke-DefenderRpc 'Set-MpPreference' { Set-MpPreference -DisableRealtimeMonitoring $false -ErrorAction Stop }
         $status = Invoke-DefenderRpc 'Get-MpComputerStatus' { Get-MpComputerStatus -ErrorAction Stop }
     }
