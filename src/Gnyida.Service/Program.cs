@@ -758,6 +758,8 @@ namespace Gnyida.Service
                             ("RemoteLogonHardeningGuard",       s => s.GetRequiredService<RemoteLogonHardeningGuard>()),
                             ("RemoteSessionGuard",              s => s.GetRequiredService<RemoteSessionGuard>()),
                             ("BruteForceLogonMonitor",          s => s.GetRequiredService<BruteForceLogonMonitor>()),
+                            ("ForwardedSignInMonitor",          s => s.GetRequiredService<ForwardedSignInMonitor>()),
+                            ("IisSignInMonitor",                s => s.GetRequiredService<IisSignInMonitor>()),
                             ("ApplicationLogonMonitor",         s => s.GetRequiredService<ApplicationLogonMonitor>()),
                             ("LogonGuessingExposureMonitor",    s => s.GetRequiredService<LogonGuessingExposureMonitor>()),
                             ("TokenPrivilegeAuditMonitor",      s => s.GetRequiredService<TokenPrivilegeAuditMonitor>())
@@ -788,6 +790,8 @@ namespace Gnyida.Service
                     services.AddSingleton<RemoteLogonHardeningGuard>();
                     services.AddSingleton<RemoteSessionGuard>();
                     services.AddSingleton<BruteForceLogonMonitor>();
+                    services.AddSingleton<ForwardedSignInMonitor>();
+                    services.AddSingleton<IisSignInMonitor>();
                     services.AddSingleton<ApplicationLogonMonitor>();
                     services.AddSingleton<LogonGuessingExposureMonitor>();
                     services.AddSingleton<TokenPrivilegeAuditMonitor>();
@@ -797,6 +801,7 @@ namespace Gnyida.Service
                     services.AddSingleton<IHostedService>(sp =>
                     {
                         var monitors = SafeMonitorResolver.Build(sp,
+                            ("AdapterCaptureMonitor",           s => s.GetRequiredService<AdapterCaptureMonitor>()),
                             ("ArpSpoofMonitor",                 s => s.GetRequiredService<ArpSpoofMonitor>()),
                             ("WifiSecurityMonitor",             s => s.GetRequiredService<WifiSecurityMonitor>()),
                             ("NetworkInterfaceGuard",           s => s.GetRequiredService<NetworkInterfaceGuard>()),
@@ -835,6 +840,7 @@ namespace Gnyida.Service
                             sp.GetRequiredService<ILogger<MonitorGroup>>(),
                             sp.GetRequiredService<MonitorRegistry>());
                     });
+                    services.AddSingleton<AdapterCaptureMonitor>();
                     services.AddSingleton<ArpSpoofMonitor>();
                     services.AddSingleton<WifiSecurityMonitor>();
                     services.AddSingleton<NetworkInterfaceGuard>();

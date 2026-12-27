@@ -82,7 +82,7 @@ Gnyida keeps independent 15-minute windows for Windows Security, OpenSSH and SQL
 | One username | 12 | 5 | 1 |
 | Multiple usernames | 24 | 8 | 6 |
 
-The dashboard reports aggregate counts. No address from this comparison is selected for isolation. Usernames are compared without regard to case. A shared account, roaming devices or repeated retries across a fleet can produce a warning. Hosts do not pool their logs. Proxies and shared addresses can hide the spread.
+The dashboard reports aggregate counts. No address from this comparison is selected for isolation. Usernames are compared without regard to case. A shared account, roaming devices or repeated retries across a fleet can produce a warning. These local windows stay separate from the [forwarded event check](#additional-coverage-and-blind-spots). Proxies and shared addresses can hide the spread.
 
 ### Application sign-ins
 
@@ -111,3 +111,41 @@ The Windows Filtering Platform monitor looks for inbound TCP and UDP drops with 
 These rules describe behavior shared by inventory tools and scanners distributed through BackTrack, Kali and other collections. They cannot identify a remote program or operating system. They do not add firewall rules. Compare warning times with scheduled maintenance and check the original firewall events before attributing intent.
 
 A failed subscription produces a warning. A successful subscription cannot prove Windows supplied every event. Accepted connections, probes blocked upstream, activity on other hosts and passive radio capture are outside this detector. NAT, spoofed sources and background traffic affect counts. Each single-source window retains up to 2,048 sources and 1,024 ports per source. The multi-source window retains the latest 4,096 matching drops.
+
+## Additional coverage and blind spots
+
+Three independent readers check once a minute. Their findings are log only. They never authorize isolation, end processes, change audit policy or start packet capture. Repeated findings with the same title are suppressed for 15 minutes while present.
+
+### Local capture indicators
+
+Gnyida checks promiscuous mode on active physical adapters and reads the [NDIS promiscuous packet filter flag](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/oid-gen-current-packet-filter) on active network filters. Both queries are read-only. Diagnostic tools, bridges and virtualization can enable this mode. Check authorized tracing activity before treating a warning as suspicious.
+
+Packet contents are not collected. A brief capture between checks, capture that needs no promiscuous mode, a switch mirror, an external tap or a remote radio can leave no detectable signal here.
+
+### Authentication on reporting computers
+
+This feature needs an existing [Windows Event Collector](https://learn.microsoft.com/en-us/windows/win32/wec/windows-event-collector) receiving Security events 4625 or 4771 in ForwardedEvents. Verify the source computer, timestamp and client address in Event Viewer. Gnyida never queries remote hosts. It examines up to 4,096 recent matching records from the past 15 minutes and counts a computer, record ID and timestamp only once. It ignores future records, missing identities, unusable addresses and failures without a recognized credential or unknown-account code.
+
+| Warning | Minimum evidence within the window |
+| --- | --- |
+| One reporting computer | Ten failed sign-ins from one address on one computer |
+| Multiple computers | Twelve failures from one address across three computers |
+| Distributed failures | Twenty-four failures from eight addresses across three computers |
+
+Shared proxies and service credentials can trigger these warnings. Check the original events for affected users. A quiet channel cannot prove every source is forwarding. Check subscription scope, collector service, clock alignment and delivery delay. Disabled forwarding leaves other hosts outside this check.
+
+### IIS web and FTP failures
+
+The reader uses local W3C files under the system drive’s inetpub/logs/LogFiles directory. It recognizes W3SVC and FTPSVC folders with numeric suffixes. It requires a #Fields header, UTC date and time, c-ip and sc-status. It skips unfinished lines and ignores loopback addresses.
+
+- Web logs require sc-substatus and count only 401.1 failures. Ordinary 401.0 challenges are excluded. Authentication configuration problems can still produce 401.1.
+- FTP logs require cs-method and sc-win32-status. Only a PASS request with FTP status 530 and Windows error 1326 counts.
+- Each site is checked separately. Ten failures from one address, or 24 across at least eight addresses, within 15 minutes trigger a warning. A proxy can hide the actual client. No usernames, URLs or raw request lines are included in findings.
+
+The reader checks up to 16 sites, two recent files per site and the last 512 KiB per file. It looks for the initial field header in the first 8,192 characters. Oversized logs, rotated files, custom paths, redirects, unsupported formats and custom login forms can lose coverage. Applications using their own identity providers still need separate monitoring.
+
+### Missing telemetry
+
+Security events 1101, 1102, 1104 and 1108 from Microsoft-Windows-Eventlog warn of dropped, cleared, full or failed audit logging. The sign-in monitor clears prior correlation evidence when it sees one of these interruptions. The warning depends on the event itself reaching the reader.
+
+On the dashboard, Waiting for data means a required input is absent or idle. Limited means a reader could examine only part of its inputs. A successful read confirms that the reader ran, not that every source delivered its events. No reader can reconstruct records that were never logged.

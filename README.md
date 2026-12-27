@@ -8,7 +8,7 @@ That can stop an attack. A mistake can also close a legitimate program, lose uns
 
 ## What a sign-in warning means
 
-Gnyida warns about repeated failures from one address and failures spread across several addresses on this PC. It also checks supported Windows OpenSSH and SQL Server events. A stale saved password or a misconfigured service can look like an attack.
+Gnyida warns about repeated failures from one address and failures spread across several addresses on this PC. It also checks supported Windows OpenSSH, SQL Server and IIS web and FTP logs. A stale saved password or a misconfigured service can look like an attack.
 
 **Log only** means Gnyida recorded a warning. Distributed and application warnings cannot block anyone. A separate Windows rule may block a public IP after repeated password failures and a successful login for the same user from that IP. This can affect other people behind a shared address.
 
@@ -17,6 +17,14 @@ If the dashboard reports missing logs, check Windows auditing, channel permissio
 ## What a firewall warning means
 
 Windows may drop traffic to several ports on your PC. Gnyida looks for rapid probes, slower patterns and activity from multiple addresses. The dashboard reports what Windows dropped and warns if the event subscription fails. Authorized inventory tools can trigger the same warnings. [See which events count and where coverage ends](docs/CAPABILITY_MATRIX.md#inbound-firewall-activity).
+
+## What Gnyida can see beyond this PC
+
+Gnyida can flag a local network adapter set to receive extra traffic. A legitimate diagnostic tool can do that too. **A silent listener somewhere else on your network can remain invisible.** Gnyida does not read packet contents for this check.
+
+To spot login failures on other computers, this PC needs to receive their Windows Security events through an existing Windows Event Forwarding setup. Gnyida reads the local collector. It does not connect to those computers or change their settings.
+
+The Protections page shows **Waiting for data** for optional sources without input and **Limited** when records or adapter checks are incomplete. [See the required events, IIS fields and limits](docs/CAPABILITY_MATRIX.md#additional-coverage-and-blind-spots).
 
 ## Before you install
 

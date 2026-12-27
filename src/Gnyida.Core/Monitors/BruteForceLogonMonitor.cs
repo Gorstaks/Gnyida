@@ -28,8 +28,9 @@ namespace Gnyida.Core
     /// The source address is what the target's TCP stack saw. It is an observation, not attacker identity: NAT and
     /// proxies hide the real origin.
     /// </summary>
-    public sealed class BruteForceLogonMonitor : BackgroundService
+    public sealed class BruteForceLogonMonitor : BackgroundService, ISensorProgressSource
     {
+        public SensorProgress Progress { get; } = new(TimeSpan.FromSeconds(45)) { Scope = "Windows Security log reads. Audit policy determines which events are recorded." };
         private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
         private const int MaxEventsPerPoll = 5000;
         private readonly DetectionEngine _detectionEngine;
@@ -69,6 +70,7 @@ namespace Gnyida.Core
                     if (!loggedUnavailable) _logger.LogWarning(ex, "[BruteForceLogonMonitor] Poll failed; will retry");
                     loggedUnavailable = true;
                 }
+                if (loggedUnavailable) Progress.Failed("Windows Security log polling failed. Sign-ins may be missing.");
                 var transition = _health.Update("Windows Security", !loggedUnavailable);
                 if (transition != null) await _detectionEngine.EmitAsync(transition).ConfigureAwait(false);
                 try { await Task.Delay(PollInterval, ct).ConfigureAwait(false); }
@@ -79,6 +81,19 @@ namespace Gnyida.Core
 
         internal static bool EligibleForResponseTracking(DateTime eventUtc, DateTime nowUtc)
             => eventUtc >= nowUtc.AddSeconds(-30) && eventUtc <= nowUtc;
+
+        internal static string? AuditGap(string? provider, int id)
+        {
+            if (!string.Equals(provider, "Microsoft-Windows-Eventlog", StringComparison.OrdinalIgnoreCase)) return null;
+            return id switch
+            {
+                1101 => "Audit events were dropped.",
+                1102 => "The Security log was cleared.",
+                1104 => "The Security log filled up.",
+                1108 => "Windows reported an event processing error.",
+                _ => null
+            };
+        }
 
         private async Task PollAsync(bool recovering, CancellationToken ct)
         {
@@ -104,8 +119,10 @@ namespace Gnyida.Core
             var cursor = _lastRecordId.ToString(CultureInfo.InvariantCulture);
             int lookback = recovering && _lastRecordId > 0 ? 300000 : 30000;
             var query = new EventLogQuery("Security", PathType.LogName,
-                $"*[System[EventRecordID > {cursor} and (EventID=4625 or EventID=4771 or EventID=4624) and TimeCreated[timediff(@SystemTime) <= {lookback}]]]");
+                $"*[System[EventRecordID > {cursor} and (EventID=4625 or EventID=4771 or EventID=4624 or EventID=1101 or EventID=1102 or EventID=1104 or EventID=1108) and TimeCreated[timediff(@SystemTime) <= {lookback}]]]");
             var observations = new List<LogonObservation>();
+            var gaps = new HashSet<string>();
+            bool partial = false;
             using (var reader = new EventLogReader(query))
             {
                 EventRecord? record;
@@ -118,15 +135,39 @@ namespace Gnyida.Core
                         long id = record.RecordId ?? 0;
                         if (id != 0 && id <= _lastRecordId) continue;
                         if (id > _lastRecordId) _lastRecordId = id;
+                        if (record.Id < 2000)
+                        {
+                            var gap = AuditGap(record.ProviderName, record.Id);
+                            if (gap != null)
+                            {
+                                gaps.Add(gap);
+                                observations.Clear();
+                                _tracker = new BruteForceTracker();
+                                _distributed = new DistributedLogonTracker();
+                            }
+                            continue;
+                        }
                         try
                         {
                             var obs = ParseLogon(record.ToXml());
                             if (obs.HasValue) observations.Add(obs.Value);
                         }
-                        catch (XmlException ex) { _logger.LogWarning(ex, "Invalid Security event {RecordId}", id); }
+                        catch (XmlException ex)
+                        {
+                            partial = true;
+                            observations.Clear();
+                            _tracker = new BruteForceTracker();
+                            _logger.LogWarning(ex, "Invalid Security event {RecordId}", id);
+                        }
                     }
                 }
+                if (read > MaxEventsPerPoll) partial = true;
             }
+            if (partial) Progress.Failed("Limited: malformed records or Security poll limit reached.");
+            else Progress.Succeeded(observations.Count);
+            if (gaps.Count > 0)
+                await _detectionEngine.EmitAsync(LoginNotice.Create("Security audit history interrupted", "Windows Security",
+                    string.Join(" ", gaps) + " Gnyida cleared prior sign-in evidence. Check auditing and log retention.")).ConfigureAwait(false);
             foreach (var obs in observations)
             {
                 var now = DateTime.UtcNow;

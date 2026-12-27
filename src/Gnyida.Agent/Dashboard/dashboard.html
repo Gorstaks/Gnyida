@@ -319,7 +319,7 @@ pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; color:
             <section class="panel">
                 <div class="panel-header"><h3>What Gnyida protects you from</h3><span class="card-sub" id="pr-updated" aria-live="polite"></span></div>
                 <div class="panel-body">
-                    <p class="coverage-note">Each protection below is one part of Gnyida. Online means it is running and has checked in recently. The list refreshes on its own every 30 seconds.</p>
+                    <p class="coverage-note">Each protection below is one part of Gnyida. Online means it is running and has checked in recently. A running reader can still have no data. Other PCs require Windows Event Forwarding. IIS needs local W3C logs. The list refreshes every 30 seconds.</p>
                     <div class="sensor-toolbar"><input id="pr-search" type="search" aria-label="Search protections" placeholder="Search, for example: ransomware, passwords, USB..." oninput="renderProtections()"><label for="pr-filter">Show</label><select id="pr-filter" onchange="renderProtections()"><option value="all">All protections</option><option value="online">Online</option><option value="offline">Offline</option><option value="standby">On standby</option></select></div>
                     <div id="pr-list"><div class="empty-state">Loading...</div></div>
                 </div>
@@ -931,7 +931,8 @@ function protectionState(row, healthOk) {
     if (!healthOk) return { kind: 'unknown', label: renderProtections.at ? 'Status unavailable' : 'Checking...' };
     if (!row) return { kind: 'offline', label: 'Not running on this PC' };
     if (row.task === 'Disabled') return { kind: 'offline', label: 'Turned off' };
-    if (row.group === 'attention') return { kind: 'offline', label: 'Offline' };
+    if (row.group === 'attention') return { kind: 'offline', label: row.reason && row.reason.indexOf('Limited: ') === 0 ? 'Limited' : 'Offline' };
+    if (row.scope && row.scope.indexOf('Standby: ') === 0) return { kind: 'standby', label: 'Waiting for data' };
     if (row.group === 'standby') return { kind: 'standby', label: row.task === 'Completed' ? 'Finished its startup job' : 'On standby' };
     if (row.group === 'checked' || row.group === 'task-running') return { kind: 'online', label: 'Online' };
     return { kind: 'unconfirmed', label: 'Running, not confirmed' };
@@ -960,7 +961,7 @@ function renderProtections(health) {
         var cat = groups[e.category] ? e.category : 'other';
         if (query && (title + ' ' + desc + ' ' + e.id + ' ' + (groups[cat] ? groups[cat].title : '')).toLowerCase().indexOf(query) < 0) continue;
         if (!groups[cat]) { groups[cat] = { title: 'Other', items: [] }; order.push(cat); }
-        groups[cat].items.push({ e: e, title: title, desc: desc, st: st, reason: st.kind === 'offline' && row ? row.reason : '' });
+        groups[cat].items.push({ e: e, title: title, desc: desc, st: st, reason: st.kind === 'offline' && row ? row.reason : row && /^(ForwardedSignInMonitor|IisSignInMonitor|AdapterCaptureMonitor|BruteForceLogonMonitor)$/.test(e.id) ? row.scope : '' });
     }
     var html = '';
     for (i = 0; i < order.length; i++) {
@@ -1389,7 +1390,7 @@ function renderEvents(events, containerId) {
                     }
                 }
             }
-            if (type === 'detection' && d.Metadata && (d.Metadata.AuthenticationObservation === 'true' || d.Metadata.PortObservation === 'true')) {
+            if (type === 'detection' && d.Metadata && (d.Metadata.AuthenticationObservation === 'true' || d.Metadata.PortObservation === 'true' || d.Metadata.CoverageObservation === 'true')) {
                 detail = 'Log only. ' + (d.Evidence || 'Review the original logs.');
             }
             if (type === 'detection' && d.Metadata && d.Metadata.PrivacyActivity === 'true') {

@@ -603,3 +603,16 @@ test('inbound port observations display counts without claiming a response', () 
   assert.match(html, /Log only\. Firewall drops covered 32 local ports/);
   assert.doesNotMatch(html, /PID 0|Verified/);
 });
+
+test('coverage readers distinguish optional inputs, incomplete reads and evidence', () => {
+  const context = vm.createContext({});
+  vm.runInContext(sourceOf('protectionState'), context);
+  assert.equal(context.protectionState({ group: 'checked', scope: 'Standby: no IIS logs.' }, true).kind, 'standby');
+  assert.equal(context.protectionState({ group: 'attention', reason: 'Limited: truncated log' }, true).label, 'Limited');
+  const html = render('detection', {
+    RuleName: 'Local adapter in promiscuous mode', ProcessName: 'SYSTEM', ProcessId: 0,
+    Metadata: { CoverageObservation: 'true' }, Evidence: 'Physical interface index 7 <review>'
+  });
+  assert.match(html, /Log only\. Physical interface index 7 &lt;review&gt;/);
+  assert.doesNotMatch(html, /PID 0|Verified|<review>/);
+});

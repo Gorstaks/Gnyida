@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.3.7] - 2026-12-27
+- Added local adapter and driver capture-mode warnings without inspecting packets.
+- Added sign-in correlation for existing Windows Event Collectors and local IIS web and FTP W3C logs.
+- Added audit interruption alerts and reset sign-in history at recognized gaps.
+- Updated the Protections page with reader status, coverage limits and log-only evidence. Added regression tests for missing data, duplicate records and benign traffic.
+
 ## [4.3.6] - 2026-12-27
 - Corrected the x64 firewall event layout, IPv4 address order and inbound direction checks. Added an SDK layout check to Windows CI.
 - Added log-only warnings for slower and multi-source port activity, including high ports. Limited repeat drop notices.
