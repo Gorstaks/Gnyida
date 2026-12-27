@@ -38,6 +38,7 @@ namespace Gnyida.Agent
                 ? DashboardUrl
                 : DashboardUrl + "?token=" + Uri.EscapeDataString(SessionToken);
 
+        private readonly DocumentVersions _versions;
         private readonly QuarantineManager _quarantine;
         private readonly GnyidaConfig _config;
         private readonly ILogger<WebDashboardService> _logger;
@@ -56,10 +57,11 @@ namespace Gnyida.Agent
         public WebDashboardService(
             QuarantineManager quarantine,
             GnyidaConfig config,
-            ILogger<WebDashboardService> logger,
+            ILogger<WebDashboardService> logger, DocumentVersions versions,
             SignerTrustService? signerTrust = null,
             DllUnloadEngine? dllUnload = null, JsonlEventLogger? eventLogger = null)
         {
+            _versions = versions;
             _quarantine = quarantine;
             _config = config;
             _logger = logger;
@@ -253,6 +255,19 @@ namespace Gnyida.Agent
 
             switch (path)
             {
+                case "/api/document-versions":
+                    if (method != "GET")
+                    {
+                        if (method != "POST") { response.StatusCode = 405; response.Close(); return; }
+                        if (!ValidateCsrf(request, response)) return;
+                        if (!_versions.Queue(request.QueryString["command"] ?? "", request.QueryString["id"]))
+                        {
+                            await WriteJson(response, new { ok = false, message = "Busy or invalid request" }).ConfigureAwait(false);
+                            return;
+                        }
+                    }
+                    await WriteJson(response, _versions.Status()).ConfigureAwait(false);
+                    break;
                 case "/api/summary":
                     await HandleSummary(response).ConfigureAwait(false);
                     break;
@@ -682,8 +697,10 @@ namespace Gnyida.Agent
 
             count = Math.Max(1, count);
             var records = new List<(string Type, string Timestamp, string Data)>();
-            foreach (var path in _eventLogPaths)
+            var generation = int.TryParse(request.QueryString["generation"], out var n) && n >= 1 && n <= 5 ? n : 0;
+            foreach (var current in _eventLogPaths)
             {
+                var path = generation == 0 ? current : current + "." + generation;
                 if (!File.Exists(path)) continue;
                 try
                 {
@@ -1197,9 +1214,12 @@ namespace Gnyida.Agent
             {
                 using var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read,
                     FileShare.ReadWrite | FileShare.Delete);
+                // Bound dashboard reads even when the log is near rotation.
+                const int tailLimit = 4 * 1024 * 1024;
+                bool truncated = fs.Length > tailLimit;
+                if (truncated) fs.Seek(-tailLimit, SeekOrigin.End);
                 using var reader = new StreamReader(fs, Encoding.UTF8);
-
-                // Read all lines and take last N (simple approach for JSONL files < 50MB)
+                if (truncated) reader.ReadLine();
                 string? line;
                 var buffer = new Queue<string>(lineCount + 1);
                 while ((line = reader.ReadLine()) != null)

@@ -275,6 +275,7 @@ namespace Gnyida.Core
         private readonly ILogger<ServiceAgentIpcHost> _logger;
         private readonly JsonlEventLogger? _eventLogger;
         private readonly DetectionEngine? _detectionEngine;
+        private readonly BehavioralBaselineService? _learning;
         private readonly UnifiedEtwSession? _etw;
         private readonly FirewallPolicyStatus? _firewallPolicy;
         private readonly DnsRepairService? _dnsRepair;
@@ -297,7 +298,7 @@ namespace Gnyida.Core
             ILogger<ServiceAgentIpcHost> logger,
             MonitorRegistry? registry = null,
             CertRemediator? certRemediator = null,
-            JsonlEventLogger? eventLogger = null, DetectionEngine? detectionEngine = null, UnifiedEtwSession? etw = null, FirewallPolicyStatus? firewallPolicy = null, DnsRepairService? dnsRepair = null)
+            JsonlEventLogger? eventLogger = null, DetectionEngine? detectionEngine = null, UnifiedEtwSession? etw = null, FirewallPolicyStatus? firewallPolicy = null, DnsRepairService? dnsRepair = null, BehavioralBaselineService? learning = null)
         {
             _metrics = metrics;
             _weighted = weighted;
@@ -307,6 +308,7 @@ namespace Gnyida.Core
             _registry = registry;
             _eventLogger = eventLogger;
             _detectionEngine = detectionEngine;
+            _learning = learning;
             _etw = etw;
             _firewallPolicy = firewallPolicy;
             _dnsRepair = dnsRepair;
@@ -529,6 +531,7 @@ namespace Gnyida.Core
                     case "ops":
                         _metrics.TickRates();
                         var snap = _metrics.CreateSnapshot();
+                        snap.LearnedActivity = _learning?.GetStatistics();
                         snap.ProductVersion = ProductInfo.Version;
                         snap.WeightedCorrelationEnabled = _weighted.Enabled;
                         snap.WeightedThreshold = _weighted.Threshold;

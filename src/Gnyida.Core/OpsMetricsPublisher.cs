@@ -20,6 +20,7 @@ namespace Gnyida.Core
         private readonly MonitorRegistry? _monitorRegistry;
         private readonly JsonlEventLogger? _eventLogger;
         private readonly DetectionEngine? _detectionEngine;
+        private readonly BehavioralBaselineService? _learning;
         private readonly UnifiedEtwSession? _etw;
         private readonly HashReputationService? _reputation;
         private readonly PluginRegistry _plugins;
@@ -33,7 +34,7 @@ namespace Gnyida.Core
             WeightedCorrelationConfig weightedConfig,
             ILogger<OpsMetricsPublisher> logger,
             MonitorRegistry? monitorRegistry = null,
-            JsonlEventLogger? eventLogger = null, DetectionEngine? detectionEngine = null, UnifiedEtwSession? etw = null, HashReputationService? reputation = null)
+            JsonlEventLogger? eventLogger = null, DetectionEngine? detectionEngine = null, UnifiedEtwSession? etw = null, HashReputationService? reputation = null, BehavioralBaselineService? learning = null)
         {
             _metrics = metrics;
             _plugins = plugins;
@@ -42,6 +43,7 @@ namespace Gnyida.Core
             _monitorRegistry = monitorRegistry;
             _eventLogger = eventLogger;
             _detectionEngine = detectionEngine;
+            _learning = learning;
             _etw = etw;
             _reputation = reputation;
 
@@ -81,6 +83,7 @@ namespace Gnyida.Core
         {
             _metrics.TickRates();
             var snap = _metrics.CreateSnapshot();
+            snap.LearnedActivity = _learning?.GetStatistics();
             snap.ProductVersion = ProductInfo.Version;
             snap.WeightedCorrelationEnabled = _weightedConfig.Enabled;
             snap.WeightedThreshold = _weightedConfig.Threshold;

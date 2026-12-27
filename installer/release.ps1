@@ -136,7 +136,9 @@ if (Test-Path $ReadmePath) {
     $readme = Get-Content $ReadmePath -Raw
     # Match the "**Version:** X.Y.Z (single source of truth: `version.txt`)" line only.
     $readmeRe = '(?m)^\*\*Version:\*\*\s*\d+\.\d+\.\d+(\s*\(single source of truth: `version\.txt`\))'
-    if (-not [string]::IsNullOrEmpty($readme) -and $readme -match $readmeRe) {
+    if ($readme.Contains('[version.txt](version.txt)')) {
+        Write-Step "README links directly to version.txt"
+    } elseif (-not [string]::IsNullOrEmpty($readme) -and $readme -match $readmeRe) {
         $stamped = [regex]::Replace($readme, $readmeRe, "**Version:** $Next" + '$1')
         if ($stamped -ne $readme) {
             Set-Content -Path $ReadmePath -Value $stamped -NoNewline

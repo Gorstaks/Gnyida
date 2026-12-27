@@ -372,6 +372,8 @@ namespace Gnyida.Agent
                     // Web dashboard served on localhost + native WinForms shell.
                     // The embedded WebBrowser control in AgentDashboardForm connects to
                     // this service, avoiding the broken http protocol handler problem.
+                    services.AddSingleton<DocumentVersions>();
+                    services.AddSingleton<IHostedService>(sp => sp.GetRequiredService<DocumentVersions>());
                     services.AddHostedService<WebDashboardService>();
                     services.AddHostedService<TrayIconService>();
 

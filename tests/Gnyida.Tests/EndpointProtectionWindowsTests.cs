@@ -73,6 +73,9 @@ namespace Gnyida.Tests
             {
                 long created = WindowsProcessTreeOperations.GetCreationTime(victim.Id);
                 Assert.True(created > 0);
+                // Windows creation timestamps can lead the framework's coarse UTC clock by one tick.
+                // Wait for that clock before generating synthetic evidence.
+                Assert.True(System.Threading.SpinWait.SpinUntil(() => DateTime.UtcNow.ToFileTimeUtc() >= created, 1000));
                 // Synthetic inert evidence tests correlation -> policy -> native response.
                 // No credentials are accessed and no payload is injected/executed.
                 var payload = EtwThreatIntelMonitor.CreatePayloadObservation(victim.Id, "owned-sleeper", WaitForImagePath(victim),

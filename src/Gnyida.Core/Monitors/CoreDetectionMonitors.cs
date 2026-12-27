@@ -807,8 +807,8 @@ namespace Gnyida.Core
             }
 
             // Check for Docker/Hyper-V mount patterns
-            if (filePath.Contains(@"\docker\", StringComparison.OrdinalIgnoreCase) ||
-                filePath.Contains(@"\hyper-v\", StringComparison.OrdinalIgnoreCase))
+            if (filePath.IndexOf(@"\docker\", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                filePath.IndexOf(@"\hyper-v\", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 return ("Container", true);
             }

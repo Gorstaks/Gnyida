@@ -1143,8 +1143,8 @@ namespace Gnyida.Core
                     return true;
             }
 
-            if (manufacturer.Contains("cast-spoof", StringComparison.OrdinalIgnoreCase) ||
-                manufacturer.Contains("SDMC", StringComparison.OrdinalIgnoreCase))
+            if (manufacturer.IndexOf("cast-spoof", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                manufacturer.IndexOf("SDMC", StringComparison.OrdinalIgnoreCase) >= 0)
                 return true;
 
             return false;

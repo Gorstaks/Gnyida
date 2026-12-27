@@ -329,6 +329,20 @@ pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; color:
 <!-- EVENTS -->
         <div class="page" id="page-events">
             <div class="panel">
+                <div class="panel-header"><h3>Incident review</h3><button class="btn" onclick="readHistory(readHistory.generation || 0)">Refresh snapshot</button></div>
+                <div class="panel-body">
+                    <p class="coverage-summary">Recent activity grouped by reported process and parent within five minutes. Links are tentative. Only recorded outcomes are shown.</p>
+                    <select aria-label="Event log history" onchange="readHistory(this.value)">
+                        <option value="0">Current log</option><option value="1">Previous log</option>
+                        <option value="2">Two rotations ago</option><option value="3">Three rotations ago</option>
+                        <option value="4">Four rotations ago</option><option value="5">Five rotations ago</option>
+                    </select>
+                    <select id="case-picker" aria-label="Activity group" onchange="showCase()" style="max-width:100%"></select>
+                    <button class="btn" id="case-save" disabled>Save private JSON</button>
+                    <div id="case-body" style="overflow-wrap:anywhere;max-height:360px;overflow:auto"></div>
+                </div>
+            </div>
+            <div class="panel">
                 <div class="panel-header"><h3>Live Event Stream</h3><span class="card-sub" id="ev-count">0 events</span></div>
                 <div class="panel-body"><div class="event-list" id="ev-list"><div class="empty-state">Connecting...</div></div></div>
             </div>
@@ -420,6 +434,19 @@ pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; color:
 
         <!-- OPS -->
         <div class="page" id="page-ops">
+            <div class="panel">
+                <div class="panel-header"><h3>Document recovery</h3><button class="btn" onclick="versionRequest()">Refresh</button></div>
+                <div class="panel-body">
+                    <p>Copy supported files in Documents while signed in. Up to 64 MiB and 2,000 files per copy. Linked folders and files are skipped. Seven local versions fit in the vault. Keep an independent backup.</p>
+                    <p id="version-state" role="status">Checking daily copies...</p>
+                    <button class="btn" onclick="versionRequest('enable')">Enable daily copies</button>
+                    <button class="btn" onclick="versionRequest('disable')">Turn off</button>
+                    <button class="btn" onclick="versionRequest('copy')">Copy now</button>
+                    <select id="version-list" aria-label="Document version"></select>
+                    <button class="btn" id="version-restore" disabled onclick="versionRequest('recover')">Recover to new folder</button>
+                    <p class="coverage-summary">Vault under %LOCALAPPDATA%&#92;GnyidaDocumentVersions. Only the current Windows user can decrypt these copies with their profile keys.</p>
+                </div>
+            </div>
             <section class="panel">
                 <div class="panel-header"><h3>Sensor coverage</h3><button type="button" class="btn" id="sensor-toggle" aria-controls="sensor-details" aria-expanded="false" onclick="toggleSensorDetails()">Show sensor details</button></div>
                 <div class="panel-body"><p id="health-coverage-summary" class="coverage-summary">Collection status unavailable.</p><p id="health-etw-note" class="coverage-note"></p>
@@ -432,7 +459,7 @@ pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; color:
             </section>
             <div class="panel">
                 <div class="panel-header"><h3>Pipeline Metrics</h3><button class="btn" onclick="loadOps()">Refresh</button></div>
-                <div class="panel-body"><div id="ops-grid"><div class="empty-state">Loading metrics...</div></div></div>
+                <div class="panel-body"><p id="loss-check" role="status"></p><div id="ops-grid"><div class="empty-state">Loading metrics...</div></div></div>
             </div>
         </div>
 
@@ -667,7 +694,7 @@ pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; color:
 var API = '';
 var CSRF = '';
 var ws = null;
-var eventBuffer = [];
+var pendingActivity = null, eventBuffer = [];
 var chartData = [];
 var chartIdx = 0;
 var scanPolling = null;
@@ -757,7 +784,7 @@ var PAGE_LOADERS = {
     scan: function() { checkScanStatus(); },
     report: function() { loadReportPacks(); },
     tools: function() { refreshDiagnostics(); },
-    ops: function() { loadOps(); },
+    ops: function() { loadOps(); versionRequest(); },
     modules: function() { loadModuleAuditor(); }
 };
 function showPages(ids) {
@@ -1213,6 +1240,116 @@ function applyTheme() {
     }
     applyTheme();
 })();
+function activityGroups(raw) {
+    var groups = [], records = [];
+    raw.slice(0, 200).forEach(function(line) {
+        try {
+            var e = typeof line === 'string' ? JSON.parse(line) : line;
+            var d = e.data, m = d.Metadata || {}, time = Date.parse(e.timestamp || d.Timestamp);
+            if (!isFinite(time) || !/^(detection|response|response_result|integrity_change|file_policy)$/.test(e.type)) return;
+            var receipt = e.type === 'response_result' ? d : (e.type === 'response' && d.Execution || {});
+            records.push({time:time, pid:Number(d.ProcessId) || 0, parent:Number(m.ParentProcessId || m.ParentPid) || 0,
+                created:String(m.ProcessCreationTime || d.ProcessCreationTime || ''), name:d.ProcessName || '', event:e, verified:receipt.Status === 'Verified' && receipt.VerifiesRequestedAction === true});
+        } catch (error) { return; }
+    });
+    records.sort(function(a,b) { return a.time-b.time; });
+    records.forEach(function(r) {
+        var group;
+        if (r.pid > 0) groups.some(function(g) {
+            if (g.some(function(p) {
+                return p.pid === r.pid && ((p.created && r.created && p.created !== r.created) ||
+                    (p.name && r.name && p.name.toLowerCase() !== r.name.toLowerCase()));
+            })) return false;
+            var match = r.time-g[0].time <= 300000 && g.some(function(p) {
+                if (p.pid === r.pid) return true;
+                return p.pid > 0 && (p.pid === r.parent || p.parent === r.pid);
+            });
+            if (match) group = g;
+            return match;
+        });
+        if (!group) groups.unshift(group = []);
+        group.push(r);
+    });
+    return groups.sort(function(a,b) { return b[b.length-1].time-a[a.length-1].time; });
+}
+var reviewGroups = [];
+function readHistory(generation) {
+    readHistory.generation = generation;
+    apiCall('/api/events?count=200&generation=' + Number(generation), {}, function(result) {
+        if (readHistory.generation !== generation) return;
+        reviewActivity(result && result.ok ? result.events.map(function(e) { return e.data; }) : []);
+    });
+}
+function reviewActivity(lines) {
+    reviewGroups = activityGroups(lines || eventBuffer);
+    var picker = document.getElementById('case-picker');
+    picker.textContent = '';
+    reviewGroups.forEach(function(g,i) {
+        var first = g[0];
+        picker.add(new Option(new Date(first.time).toLocaleString() + ' / ' + (first.name || first.event.type) + ' / ' + g.length + ' records', i));
+    });
+    showCase();
+}
+function showCase() {
+    var group = reviewGroups[document.getElementById('case-picker').selectedIndex];
+    var body = document.getElementById('case-body'), save = document.getElementById('case-save');
+    save.disabled = !group;
+    body.textContent = group ? '' : 'No matching activity in the current buffer.';
+    if (!group) return;
+    var nodes = new Map(), parents = new Map();
+    group.forEach(function(r) {
+        if (!r.pid) return;
+        if (!nodes.has(r.pid)) {
+            var branch = document.createElement('details'), label = document.createElement('summary');
+            branch.open = true;
+            label.textContent = (r.name || 'Process') + ' #' + r.pid;
+            branch.appendChild(label);
+            branch.style.marginLeft = '14px';
+            nodes.set(r.pid,branch);
+        }
+        if (r.parent) parents.set(r.pid,r.parent);
+    });
+    nodes.forEach(function(node,id) {
+        var parent = nodes.get(parents.get(id));
+        (parent && !node.contains(parent) ? parent : body).appendChild(node);
+        var filter = document.createElement('button');
+        filter.className = 'btn';
+        filter.textContent = 'Filter timeline';
+        filter.onclick = function() { timeline(id); };
+        node.appendChild(filter);
+    });
+    var reset = document.createElement('button'), list = document.createElement('ol');
+    reset.className = 'btn';
+    reset.textContent = 'All records';
+    reset.onclick = function() { timeline(0); };
+    body.appendChild(reset);
+    body.appendChild(list);
+    function timeline(id) {
+        list.textContent = '';
+        group.forEach(function(r) {
+            if (id && r.pid !== id) return;
+            var item = document.createElement('li'), d = r.event.data, m = d.Metadata || {};
+            var receipt = d.Execution || d;
+            item.textContent = [new Date(r.time).toLocaleTimeString(), r.name, r.event.type, d.RuleName || d.ActionTaken,
+                d.Evidence || d.Reason || d.Detail, m.FilePath || d.Target || d.ObjectId, m.RemoteAddress || m.RemoteIp || m.RemoteIP || m.Destination || m.Domain,
+                receipt.Status, r.verified ? 'Requested action verified' : ''].filter(Boolean).join(' / ');
+            var details = document.createElement('details'), summary = document.createElement('summary');
+            summary.textContent = 'Evidence and effects';
+            details.appendChild(summary);
+            details.appendChild(document.createTextNode(JSON.stringify(d)));
+            item.appendChild(details);
+            list.appendChild(item);
+        });
+    }
+    timeline(0);
+    save.onclick = function() {
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([JSON.stringify(group.map(function(r) { return r.event; }), null, 2)], {type:'application/json'}));
+        a.download = 'gnyida-activity-' + group[0].time + '.json';
+        a.click();
+        setTimeout(function() { URL.revokeObjectURL(a.href); }, 10000);
+    };
+}
 function renderEvents(events, containerId) {
     var container = document.getElementById(containerId);
     if (!events || events.length === 0) {
@@ -1282,8 +1419,9 @@ function loadEventHistory() {
             }
             if (eventBuffer.length > 200) eventBuffer = eventBuffer.slice(0, 200);
             var mapped = [];
-            for (var j = 0; j < eventBuffer.slice(0, 50).length; j++) mapped.push({ data: eventBuffer[j], type: 'info' });
+            for (var j = 0; j < Math.min(eventBuffer.length, 50); j++) mapped.push({ data: eventBuffer[j], type: 'info' });
             renderEvents(mapped, 'ev-list');
+            if (!reviewGroups.length && !readHistory.generation) reviewActivity();
             document.getElementById('ev-count').textContent = eventBuffer.length + ' events';
         } else if (eventBuffer.length === 0) {
             evList.innerHTML = '<div class="empty-state">Connected \u2014 waiting for events...</div>';
@@ -1305,15 +1443,12 @@ function connectWs() {
         ws.onmessage = function(msg) {
             eventBuffer.unshift(msg.data);
             if (eventBuffer.length > 200) eventBuffer.pop();
-            var evList = document.getElementById('ev-list');
-            var pageEvents = document.getElementById('page-events');
-            if (pageEvents.className.indexOf('active') >= 0) {
-                var events = eventBuffer.slice(0, 50);
-                var mapped = [];
-                for (var i = 0; i < events.length; i++) mapped.push({ data: events[i], type: 'info' });
-                renderEvents(mapped, 'ev-list');
+            if (!pendingActivity) pendingActivity = setTimeout(function() {
+                pendingActivity = null;
+                if (document.getElementById('page-events').className.indexOf('active') < 0) return;
+                renderEvents(eventBuffer.slice(0,50).map(function(data) { return {data:data}; }), 'ev-list');
                 document.getElementById('ev-count').textContent = eventBuffer.length + ' events';
-            }
+            }, 200);
             try {
                 var parsed = JSON.parse(msg.data);
                 if (parsed.type === 'detection') chartData[chartIdx % 60]++;
@@ -1340,6 +1475,8 @@ function startEventPolling() {
             if (data && data.ok && data.events) {
                 var pageEvents = document.getElementById('page-events');
                 if (pageEvents.className.indexOf('active') >= 0) {
+                    eventBuffer = data.events.slice(0,200).map(function(e) { return e.data || JSON.stringify(e); });
+                    if (!reviewGroups.length && !readHistory.generation) reviewActivity();
                     renderEvents(data.events, 'ev-list');
                     document.getElementById('ev-count').textContent = data.events.length + ' events (polling)';
                 }
@@ -1350,11 +1487,54 @@ function startEventPolling() {
 
 //  Chart 
 //  Ops 
+function versionRequest(command) {
+    var status = document.getElementById('version-state'), select = document.getElementById('version-list');
+    var selected = select.value;
+    if (command === 'recover' && !selected) return;
+    if (command === 'enable' && !confirm('Start copying Documents now and daily while the Agent runs?')) return;
+    clearTimeout(versionRequest.timer);
+    var seq = versionRequest.seq = (versionRequest.seq || 0) + 1;
+    function receive(data) {
+        if (seq !== versionRequest.seq) return;
+        if (!data || !data.ok) {
+            status.textContent = data && data.message || 'Document recovery unavailable';
+            return;
+        }
+        status.textContent = (data.enabled ? 'Daily copies on. ' : 'Daily copies off. ') + data.message;
+        select.textContent = '';
+        data.versions.forEach(function(v) {
+            select.add(new Option(new Date(v.utc).toLocaleString() + ' / ' + Math.ceil(v.bytes / 1024) + ' KiB', v.id));
+            if (v.id === selected) select.value = selected;
+        });
+        document.getElementById('version-restore').disabled = data.busy || !select.value;
+        if (data.busy) versionRequest.timer = setTimeout(function() { versionRequest(); }, 2500);
+    }
+    if (!command) return apiCall('/api/document-versions', {}, receive);
+    ensureCsrf(function(token) {
+        apiCall('/api/document-versions?command=' + encodeURIComponent(command) + '&id=' + encodeURIComponent(selected),
+            {method:'POST', headers:{'X-CSRF-Token':token}}, receive);
+    });
+}
+function lossCheck(ops, previous) {
+    var etw = ops.Etw || ops.etw || {};
+    function counter(obj, key) { return obj[key] == null ? obj[key.charAt(0).toLowerCase() + key.slice(1)] : obj[key]; }
+    var values = [counter(ops,'TelemetryDropped'),counter(etw,'NativeEventsLost'),counter(etw,'DispatchDrops'),counter(etw,'CallbackFailures')];
+    var names = ['queue drops','native events lost','dispatch drops','callback failures'];
+    var changes = values.map(function(value,i) {
+        if (typeof value !== 'number' || !isFinite(value)) return names[i] + ' unknown';
+        if (!previous || typeof previous[i] !== 'number' || !isFinite(previous[i]) || value < previous[i]) return names[i] + ' total ' + value;
+        return value > previous[i] ? names[i] + ' +' + (value-previous[i]) : '';
+    }).filter(Boolean);
+    return {values:values, message:changes.join(' / ') || 'No new losses or callback failures since last sample'};
+}
 function loadOps() {
     apiCall('/api/ops', {}, function(data) {
         var grid = document.getElementById('ops-grid');
         if (data && (data.ok || data.ops)) {
             var ops = data.ops || data;
+            var sample = lossCheck(ops, loadOps.previous);
+            loadOps.previous = sample.values;
+            document.getElementById('loss-check').textContent = new Date().toLocaleTimeString() + ' / ' + sample.message;
             var telRecv = ops.TelemetryReceived || ops.telemetryReceived || 0;
             var telDrop = ops.TelemetryDropped || ops.telemetryDropped || 0;
             var dropRate = telRecv > 0 ? ((telDrop / telRecv) * 100).toFixed(2) : '0.00';
@@ -1369,7 +1549,12 @@ function loadOps() {
                 else if (sensorState === 'Failed' || sensorState === 'Stale') degraded++;
                 else unknown++;
             }
+            var learned = ops.LearnedActivity || ops.learnedActivity;
             var metrics = [
+                ['Learned process names', learned ? learned.KnownProcesses : 'Unavailable'],
+                ['Learned executable paths', learned ? learned.KnownPaths : 'Unavailable'],
+                ['Parent and child pairs', learned ? learned.KnownParentChild : 'Unavailable'],
+                ['Network destinations by process', learned ? learned.KnownNetworkDestinations : 'Unavailable'],
                 ['Telemetry/sec', ops.TelemetryPerSecond || ops.telemetryPerSecond || 0],
                 ['Detections/sec', ops.DetectionsPerSecond || ops.detectionsPerSecond || 0],
                 ['Detections Total', ops.DetectionsTotal || ops.detectionsTotal || 0],
@@ -1414,6 +1599,8 @@ function loadOps() {
             }
             grid.innerHTML = html;
         } else {
+            loadOps.previous = null;
+            document.getElementById('loss-check').textContent = 'Loss counters unavailable';
             grid.innerHTML = '<div class="empty-state">Unable to reach Gnyida Service</div>';
         }
     });

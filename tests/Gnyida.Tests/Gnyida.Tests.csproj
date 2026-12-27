@@ -52,6 +52,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Gnyida.Core\Gnyida.Core.csproj" />
     <Compile Include="..\..\tools\Gnyida.ExploitShield\ShieldCycle.cs" Link="Shared\ExploitShield\ShieldCycle.cs" />
+    <Compile Include="..\..\src\Gnyida.Agent\DocumentVersions.cs" Link="Shared\Agent\DocumentVersions.cs" />
     <Compile Include="..\..\src\Gnyida.Agent\ProtectionSummary.cs" Link="Shared\Agent\ProtectionSummary.cs" />
     <Compile Include="..\..\src\Gnyida.Agent\WebView2Installer.cs" Link="Shared\Agent\WebView2Installer.cs" />
     <Compile Include="..\..\tools\Gnyida.ExploitShield\ShieldPosture.cs" Link="Shared\ExploitShield\ShieldPosture.cs" />

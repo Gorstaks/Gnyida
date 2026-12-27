@@ -319,7 +319,7 @@ namespace Gnyida.Agent
                                 string? line;
                                 while ((line = reader.ReadLine()) != null)
                                 {
-                                    if (line.Contains("\"type\":\"detection\"", StringComparison.OrdinalIgnoreCase))
+                                    if (line.IndexOf("\"type\":\"detection\"", StringComparison.OrdinalIgnoreCase) >= 0)
                                     {
                                         try
                                         {
@@ -339,7 +339,7 @@ namespace Gnyida.Agent
                                         }
                                         catch (Exception ex) { BestEffort.Debug(ex, "TrayIconService.WatchLogFileSync()"); }
                                     }
-                                    else if (line.Contains("\"type\":\"response\"", StringComparison.OrdinalIgnoreCase))
+                                    else if (line.IndexOf("\"type\":\"response\"", StringComparison.OrdinalIgnoreCase) >= 0)
                                     {
                                         try
                                         {

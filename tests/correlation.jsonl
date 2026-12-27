@@ -1,0 +1,3 @@
+{"Timestamp":"2026-01-01T00:00:00Z","RuleName":"CredentialTheft","ProcessId":1000,"ProcessName":"fixture.exe","SignalType":"CredentialTheft","Tier":"Tier1Behavioral","Confidence":0.98,"AuthorizedResponse":"LogOnly"}
+{"Timestamp":"2026-01-01T00:00:01Z","RuleName":"ProcessInjection","ProcessId":1000,"ProcessName":"fixture.exe","SignalType":"ProcessInjection","Tier":"Tier1Behavioral","Confidence":0.98,"AuthorizedResponse":"LogOnly"}
+{"Timestamp":"2026-01-01T00:00:02Z","RuleName":"Ransomware","ProcessId":1000,"ProcessName":"fixture.exe","SignalType":"Ransomware","Tier":"Tier1Behavioral","Confidence":0.98,"AuthorizedResponse":"LogOnly"}

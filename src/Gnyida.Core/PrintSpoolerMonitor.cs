@@ -119,7 +119,7 @@ namespace Gnyida.Core
             _printToFileWatcher?.Dispose();
         }
 
-        private async void OnSpoolFileCreated(object sender, FileSystemEventArgs e)
+        private void OnSpoolFileCreated(object sender, FileSystemEventArgs e)
         {
             Interlocked.Increment(ref _spoolBurstCount);
             _recentSpoolFiles[e.Name ?? "unknown"] = Environment.CurrentManagedThreadId;

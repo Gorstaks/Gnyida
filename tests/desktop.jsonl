@@ -1,0 +1,3 @@
+{"Timestamp":"2026-01-01T00:00:00Z","RuleName":"Browser update","ProcessId":1000,"ProcessName":"fixture.exe","SignalType":"Generic","Tier":"Tier2Indicator","Confidence":0.98,"AuthorizedResponse":"LogOnly"}
+{"Timestamp":"2026-01-01T00:00:01Z","RuleName":"Office document opened","ProcessId":1000,"ProcessName":"fixture.exe","SignalType":"Generic","Tier":"Tier2Indicator","Confidence":0.98,"AuthorizedResponse":"LogOnly"}
+{"Timestamp":"2026-01-01T00:00:02Z","RuleName":"VPN connected","ProcessId":1000,"ProcessName":"fixture.exe","SignalType":"Generic","Tier":"Tier2Indicator","Confidence":0.98,"AuthorizedResponse":"LogOnly"}

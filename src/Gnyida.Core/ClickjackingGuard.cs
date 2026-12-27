@@ -104,7 +104,7 @@ namespace Gnyida.Core
 
                     // Periodic checks (every 5s)
                     await CheckOverlayWindowsAsync();
-                    await CheckFakeUacAsync();
+                    CheckFakeUac();
                     CheckCursorTeleportation();
                 }
                 catch (OperationCanceledException) { break; }
@@ -294,7 +294,7 @@ namespace Gnyida.Core
 
         #region Fake UAC / Credential Prompt Detection
 
-        private async Task CheckFakeUacAsync()
+        private void CheckFakeUac()
         {
             var sb = new StringBuilder(256);
             var classSb = new StringBuilder(256);

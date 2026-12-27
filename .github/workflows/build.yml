@@ -63,6 +63,24 @@ jobs:
     - name: Build (warnings as errors)
       run: dotnet build Gnyida.sln -c Release --no-restore -warnaserror
 
+    - name: Check documentation and document recovery
+      shell: powershell
+      run: |
+        ./tools/validation/CheckDocs.ps1
+        ./tests/FieldTools.Tests.ps1
+        ./tests/InstallerLifecycle.Tests.ps1
+
+    - name: Run offline correlation fixtures
+      shell: powershell
+      run: ./tools/validation/Quality.ps1
+
+    - name: Upload correlation results
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: correlation-quality
+        path: TestResults/Quality
+
     - name: Require actual Defender acceptance of Core
       shell: pwsh
       run: ./tools/validation/WindowsDefenderScan.ps1 -InputPaths @('src/Gnyida.Core/bin/Release/net48-windows')
@@ -207,3 +225,46 @@ jobs:
         dotnet-version: '10.0.x'
     - name: Portable audit regressions (native Windows adapters are not exercised)
       run: dotnet test tests/Gnyida.PortableAudit.Tests/Gnyida.PortableAudit.Tests.csproj -c Release -warnaserror
+
+  installer-lifecycle:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Gorstaks/Gnyida'
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [clean, upgrade]
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        persist-credentials: false
+    - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+      with:
+        dotnet-version: '10.0.x'
+    - name: Verify and install Inno Setup
+      shell: pwsh
+      run: |
+        $url = 'https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe'
+        $expected = '8A5A6711C3766A6E5FB74F280BA0E3551E719CE94538D901FDBD1F8F9920B3F0'
+        $installer = Join-Path $env:RUNNER_TEMP 'innosetup-7.1.1-x64.exe'
+        Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $installer
+        $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $installer).Hash
+        if ($hash -ne $expected) { throw "Inno Setup installer hash mismatch: $hash" }
+        $sig = Get-AuthenticodeSignature -FilePath $installer
+        if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '^CN=Pyrsys B\.V\.,') { throw "Inno Setup installer signature is not valid Pyrsys B.V.: $($sig.Status) $($sig.SignerCertificate.Subject)" }
+        $p = Start-Process -FilePath $installer -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/ALLUSERS' -Wait -PassThru
+        if ($p.ExitCode -ne 0) { throw "Inno Setup install failed with exit code $($p.ExitCode)" }
+        $iscc = "$env:ProgramFiles\Inno Setup 7\ISCC.exe"
+        if (-not (Test-Path $iscc)) { throw "ISCC.exe not found at $iscc" }
+        $isccSig = Get-AuthenticodeSignature -FilePath $iscc
+        if ($isccSig.Status -ne 'Valid') { throw "ISCC.exe signature is $($isccSig.Status)" }
+        Write-Host "ISCC.exe signed by: $($isccSig.SignerCertificate.Subject)"
+        "GNYIDA_ISCC=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+    - name: Build candidate installer
+      shell: pwsh
+      run: ./installer/build.ps1 -LocalOnly
+    - name: Check installation, services, uninstall and recovery data
+      shell: pwsh
+      run: ./tools/validation/WindowsLifecycle.ps1 -Scenario ${{ matrix.scenario }}

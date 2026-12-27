@@ -271,6 +271,7 @@ jobs:
           Copy-Item worker/src/index.js "releases/$v/GnyidaWorker-$v.js"
           dotnet publish tools/Gnyida.Diagnostics/Gnyida.Diagnostics.csproj -c Release -f net48-windows -r win-x64 --self-contained false -o "releases/$v/diagnostics"
           if ($LASTEXITCODE -ne 0) { throw "Diagnostic publication failed" }
+          Copy-Item tools/FieldAudit.ps1,tools/DocumentRecovery.ps1,docs/INVESTIGATION.md -Destination "releases/$v/diagnostics/"
           Compress-Archive -Path "releases/$v/diagnostics/*" -DestinationPath "releases/$v/GnyidaDiagnostics-$v.zip"
           $files = @("releases/$v/GnyidaSetup-$v.exe", "releases/$v/GnyidaWorker-$v.js", "releases/$v/GnyidaDiagnostics-$v.zip")
           $lines = foreach ($file in $files) {

@@ -1,6 +1,6 @@
 # Heap dump diagnosis for Gnyida.Service
 
-How the 3.7.7 memory leak was found (full write-up: [`docs/MEMORY_LEAK_3.7.8.md`](../../../docs/MEMORY_LEAK_3.7.8.md)).
+How the 3.7.7 memory leak was found (full write-up: [`docs/MEMORY_LEAK_3.7.8.md`](https://github.com/Gorstaks/Gnyida/blob/97eb4c6347c306d23023031eb410a308d2a92bfe/docs/MEMORY_LEAK_3.7.8.md)).
 Use this when `[GnyidaHealthCheck] High memory usage` appears in `%ProgramData%\Gnyida\Logs\diagnostic.jsonl`
 and the number keeps climbing.
 

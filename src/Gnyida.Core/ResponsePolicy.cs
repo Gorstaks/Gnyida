@@ -1133,24 +1133,24 @@ namespace Gnyida.Core
                 return true;
 
             var rule = detection.RuleName ?? "";
-            return rule.Contains("Cast Device Guard", StringComparison.OrdinalIgnoreCase)
-                   || rule.Contains("FCM Push", StringComparison.OrdinalIgnoreCase)
-                   || rule.Contains("MitM", StringComparison.OrdinalIgnoreCase)
-                   || rule.Contains("MITM", StringComparison.OrdinalIgnoreCase)
-                   || rule.Contains("Phantom Device", StringComparison.OrdinalIgnoreCase)
-                   || rule.Contains("TLS Certificate", StringComparison.OrdinalIgnoreCase)
-                   || rule.Contains("TLS:", StringComparison.OrdinalIgnoreCase)
-                   || rule.Contains("Certificate", StringComparison.OrdinalIgnoreCase)
-                   || rule.Contains("Ghost Process", StringComparison.OrdinalIgnoreCase)
-                   || rule.Contains("Fake Chromecast", StringComparison.OrdinalIgnoreCase)
-                   || rule.Contains("Rogue Cast", StringComparison.OrdinalIgnoreCase)
+            return rule.IndexOf("Cast Device Guard", StringComparison.OrdinalIgnoreCase) >= 0
+                   || rule.IndexOf("FCM Push", StringComparison.OrdinalIgnoreCase) >= 0
+                   || rule.IndexOf("MitM", StringComparison.OrdinalIgnoreCase) >= 0
+                   || rule.IndexOf("MITM", StringComparison.OrdinalIgnoreCase) >= 0
+                   || rule.IndexOf("Phantom Device", StringComparison.OrdinalIgnoreCase) >= 0
+                   || rule.IndexOf("TLS Certificate", StringComparison.OrdinalIgnoreCase) >= 0
+                   || rule.IndexOf("TLS:", StringComparison.OrdinalIgnoreCase) >= 0
+                   || rule.IndexOf("Certificate", StringComparison.OrdinalIgnoreCase) >= 0
+                   || rule.IndexOf("Ghost Process", StringComparison.OrdinalIgnoreCase) >= 0
+                   || rule.IndexOf("Fake Chromecast", StringComparison.OrdinalIgnoreCase) >= 0
+                   || rule.IndexOf("Rogue Cast", StringComparison.OrdinalIgnoreCase) >= 0
                    // Classic LAN MitM surface (same suite as June chain)
-                   || rule.Contains("ARP Spoof", StringComparison.OrdinalIgnoreCase)
-                   || rule.Contains("Proxy", StringComparison.OrdinalIgnoreCase)
-                   || rule.Contains("Route Table", StringComparison.OrdinalIgnoreCase)
-                   || rule.Contains("Persistent Route", StringComparison.OrdinalIgnoreCase)
-                   || rule.Contains("DNS Poison", StringComparison.OrdinalIgnoreCase)
-                   || rule.Contains("DNS Hijack", StringComparison.OrdinalIgnoreCase);
+                   || rule.IndexOf("ARP Spoof", StringComparison.OrdinalIgnoreCase) >= 0
+                   || rule.IndexOf("Proxy", StringComparison.OrdinalIgnoreCase) >= 0
+                   || rule.IndexOf("Route Table", StringComparison.OrdinalIgnoreCase) >= 0
+                   || rule.IndexOf("Persistent Route", StringComparison.OrdinalIgnoreCase) >= 0
+                   || rule.IndexOf("DNS Poison", StringComparison.OrdinalIgnoreCase) >= 0
+                   || rule.IndexOf("DNS Hijack", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         public static bool ShouldNotifyUser(DetectionEvent detection, GnyidaConfig config)

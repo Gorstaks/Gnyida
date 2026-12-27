@@ -269,8 +269,16 @@ Write-Host "Compiling installer with Inno Setup..." -ForegroundColor Yellow
 # Always delete the previous output before compiling.
 $PreviousInstaller = Join-Path $PSScriptRoot "GnyidaSetup-$Version.exe"
 if (Test-Path $PreviousInstaller) { Remove-Item $PreviousInstaller -Force }
-& $IsccPath $SetupScript
-if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+# Windows PowerShell treats redirected native stderr (including translation
+# fallback warnings) as terminating errors. Preserve diagnostics and check ISCC's exit code.
+$compilerLog = [IO.Path]::GetTempFileName()
+try {
+    $compiler = Start-Process -FilePath $IsccPath -ArgumentList ('"' + $SetupScript + '"') -Wait -PassThru -WindowStyle Hidden -RedirectStandardError $compilerLog
+    if ((Get-Item -LiteralPath $compilerLog).Length) { Get-Content -LiteralPath $compilerLog | Write-Warning }
+    if ($compiler.ExitCode -ne 0) { throw "ISCC failed with exit code $($compiler.ExitCode)" }
+} finally {
+    Remove-Item -LiteralPath $compilerLog -Force
+}
 
 $InstallerPath = Join-Path $PSScriptRoot "GnyidaSetup-$Version.exe"
 if (-not (Test-Path $InstallerPath)) {

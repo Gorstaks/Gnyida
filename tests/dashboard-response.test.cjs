@@ -475,7 +475,7 @@ test('ETW lane losses remain distinct from filtering and coalescing in metrics',
       }, ProductVersion: 'fixture' } });
     }
   });
-  vm.runInContext(sourceOf('esc') + '\n' + sourceOf('loadOps'), context);
+  vm.runInContext(sourceOf('esc') + '\n' + sourceOf('lossCheck') + '\n' + sourceOf('loadOps'), context);
   context.loadOps();
   const html = elements['ops-grid'].innerHTML;
   for (const [label, value] of [ ['ETW dispatch drops', 41], ['ETW process/image lane drops', 2],
@@ -520,4 +520,52 @@ test('delete-pending file containment cannot be rendered as verified neutralizat
   assert.match(html, /Known-malware file containment: PartiallyCompleted/);
   assert.match(html, /delete-pending/);
   assert.doesNotMatch(html, /\u2713|responseVerified|neutralized/);
+});
+
+test('activity links are bounded and response status needs verification', () => {
+  const group = vm.runInNewContext(sourceOf('activityGroups') + '\nactivityGroups');
+  const event = (minute, pid, parent, verified) => JSON.stringify({
+    type: 'response', timestamp: new Date(minute * 60000).toISOString(),
+    data: { ProcessId:pid, Metadata:{ParentProcessId:parent},
+      Execution:{ Status:'Verified', VerifiesRequestedAction:verified } }
+  });
+  const result = group(['bad',event(9,1,0,false),event(1,2,1,true),event(0,1,0,false)]);
+  assert.equal(result.length, 2);
+  assert.equal(result[1].length, 2);
+  assert.equal(result[1][0].verified, false);
+  assert.equal(result[1][1].verified, true);
+});
+
+test('loss counters distinguish gaps, resets and increases', () => {
+  const check = vm.runInNewContext(sourceOf('lossCheck') + '\nlossCheck');
+  const result = check({TelemetryDropped:4, Etw:{NativeEventsLost:1}}, [1,9]);
+  assert.match(result.message, /queue drops \+3/);
+  assert.match(result.message, /native events lost total 1/);
+  assert.match(result.message, /dispatch drops unknown/);
+});
+
+test('embedded dashboard executable scripts parse together', () => {
+  new vm.Script(Array.from(htmlSource.matchAll(/<script>([\s\S]*?)<\/script>/g), m => m[1]).join('\n'));
+});
+
+test('a reused PID cannot join an earlier lifetime through a shared parent', () => {
+  const group = vm.runInNewContext(sourceOf('activityGroups') + '\nactivityGroups');
+  const event = (pid, parent, created) => ({
+    type:'detection', timestamp:'2026-01-01T00:00:00Z',
+    data:{ProcessId:pid, ProcessName:'example', Metadata:{ParentPid:parent, ProcessCreationTime:created}}
+  });
+  const result = group([event(7,0,'1'), event(8,7,'133700000000000001'), event(8,7,'133700000000000002')]);
+  assert.equal(result.length, 2);
+});
+
+test('recovery commands use the CSRF header and only a selected version', () => {
+  const elements = {'version-list':{value:'abc'}};
+  const calls = [];
+  const ctx = vm.createContext({document:dashboardDocument(elements), clearTimeout,
+    ensureCsrf: cb => cb('nonce'), apiCall: (url, opts) => calls.push({url,opts})});
+  vm.runInContext(sourceOf('versionRequest'), ctx);
+  ctx.versionRequest('recover');
+  assert.equal(calls[0].opts.method,'POST');
+  assert.equal(calls[0].opts.headers['X-CSRF-Token'],'nonce');
+  assert.equal(calls[0].url,'/api/document-versions?command=recover&id=abc');
 });

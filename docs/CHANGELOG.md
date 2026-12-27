@@ -1,4 +1,10 @@
 # Changelog
+## [4.3.0] - 2026-12-27
+- Operations displays learned activity counts and controls opt-in daily encrypted document copies. Recovery verifies complete versions and writes into fresh review folders outside installer cleanup paths.
+- Activity can read persisted rotations and separates conflicting process creation times. Activity groups recent records into tentative process trees and filterable timelines with private JSON export. Operations tracks loss counter changes. Live event redraws are batched.
+- Added portable inventory comparison and opt-in document snapshots with verified preview and separate-directory recovery.
+- Windows CI checks clean installation, upgrade from 4.2.9, uninstall and vault preservation. It checks documentation, exercises recovery and publishes synthetic replay results with resource samples.
+
 ## [4.2.9] - 2026-12-26
 ### Added - Windows screen projection watch
 - `WindowsProjectionMonitor` (NetworkIntegrity group, every 15 s): reports a listener on TCP 7236 or 7250 (this PC accepting Miracast / "Projecting to this PC", with the owning process), a Wi-Fi Direct virtual adapter that is up, and the Wi-Fi Direct Services Connection Manager (`WFDSConMgrSvc`) running. Present at start: reported once; later: as they appear. `CastDeviceGuard` still covers browser Cast (8008/8009). Tier2/LogOnly.

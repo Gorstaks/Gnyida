@@ -331,7 +331,7 @@ namespace Gnyida.Core
             }
         }
 
-        private async Task ScanSecurityEventLog(CancellationToken ct)
+        private void ScanSecurityEventLog(CancellationToken ct)
         {
             // Poll Security event log for Event ID 4688 (Process Creation)
             // This requires "Audit Process Creation" to be enabled

@@ -235,6 +235,7 @@ namespace Gnyida.Core
 
     public sealed class OpsMetricsSnapshot
     {
+        public BaselineStatistics? LearnedActivity { get; set; }
         public DateTime TimestampUtc { get; set; }
         public string ProductVersion { get; set; } = ProductInfo.Version;
         public long DetectionsTotal { get; set; }
