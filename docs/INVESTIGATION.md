@@ -1,26 +1,66 @@
-# Investigating local activity
+# Investigation and recovery
 
-## Dashboard
+## Find out what happened
 
-Open Activity and select Refresh snapshot to read up to 200 persisted events from the current log or any of five previous rotations. Each read is limited to the last 4 MiB per log. The selection stays frozen until refreshed. Select a group and use Filter timeline on a process, or All records to restore chronological order. Expand evidence to inspect file paths, network destinations, persistence observations and response effects when present. Save private JSON exports the group's original records. Keep exports private because evidence can include sensitive values.
+1. Open **Activity → Incident review**. Select the current log or a previous rotation, then **Refresh snapshot**. The view stays frozen until you refresh.
+2. Select a group. Expand the process tree, filter by process or choose **All records** to see the sequence. Open **Evidence and effects** for paths, destinations and response details.
+3. Check what succeeded. A verified exit confirms the requested process stopped. It cannot tell you whether files were copied or a password was stolen. Review affected accounts and startup entries separately.
+4. Use **Save private JSON** only if you need the original records. Store the file privately and redact sensitive fields before sharing.
 
-Grouping uses a five-minute window, positive process IDs, process names when available and reported parent IDs. Conflicting process creation times split records even when the name matches. PID reuse, missing parents, incomplete history and delayed records can split or combine activity. A verified receipt only confirms its requested action. Independently review affected accounts and persistence before concluding an incident is resolved.
+Each snapshot uses up to 200 events from the last 4 MiB of each selected log. Five previous rotations are available when present. Groups cover up to five minutes. Conflicting creation times separate process lifetimes, but missing data can make the tree wrong.
 
-**Tools → Diagnostics** shows collection checks and changes in queue drops, native ETW losses, dispatch drops and callback failures. The first reading and counter resets show totals. Missing counters are unknown. The existing queue P95 and correlation P50 reflect different pipeline stages. The Activity list redraws at most five times per second during WebSocket bursts.
+## Check for missing evidence
 
-## Scheduled copies in the Agent
+Open **Tools → Diagnostics**. Check collection status, queue drops, native ETW losses, dispatch drops and callback failures. The first reading and resets show totals. Later readings show increases. Unknown means the counter was unavailable. A live worker can still have a stalled collector.
 
-Open **Tools → Diagnostics** and choose Copy now or Enable daily copies. Enabling starts a copy immediately. The Agent checks every 15 minutes while running and copies again once the latest version is at least 24 hours old. Turn off disables future scheduled copies and retains previous ones. A full vault stops new copies without deleting old versions. Keep the original file names when moving older versions to independent storage.
+Learned counts tell you how many process names, paths, parent relationships and destinations the service has observed. They do not measure how many items are safe.
 
-The source is the current user's local Documents directory. Supported extensions match the portable tool below. Linked children are skipped and a linked source directory is refused. Each version holds up to 2,000 files and 64 MiB of document data. A failed copy can leave a temporary file. The seven-version vault is %LOCALAPPDATA%\\GnyidaDocumentVersions, outside the installer cleanup directories. Each record uses Windows DPAPI for the current user. This does not prevent deletion by malware running under that account. Loss of profile keys can make these files unrecoverable.
+## Recover documents
 
-Choose a version predating the incident and select Recover to new folder. The Agent checks all records and the final count before recovering plaintext into a new Review folder inside the vault. Recovery requires free space beyond the vault limit. An interrupted restore can leave partial files. Verify contents before use. The portable ZIP workflow below is separate.
+**You need a copy made before the damage.** The Agent cannot reconstruct earlier versions after the fact. Keep independent backups disconnected or otherwise protected from the Windows account.
 
-**Tools → Diagnostics** also displays counts from the service's existing automatic process, path, relationship and destination learning. The portable inventory adds a point-in-time comparison for services, startup items, applications and tasks.
+| | Agent copies | Portable ZIP |
+| --- | --- | --- |
+| Source | Current user's local Documents folder | Folder you select |
+| Schedule | Off initially. Copy once or enable daily copies. | Manual |
+| Storage | Current-user encrypted files under `%LOCALAPPDATA%\GnyidaDocumentVersions` | Unencrypted ZIP in an existing vault you select |
+| Limits | Seven versions. Each holds up to 2,000 files and 64 MiB of document data. | User-selected quota. Expired versions are listed for manual review. |
+| Restore | New plaintext review folder in the vault | A new directory specified by you |
 
-## Portable inventory and machine baseline
+Both tools support DOC, DOCX, XLS, XLSX, PPT, PPTX, ODT, ODS, PDF, TXT, RTF, CSV and MD. Neither makes a consistent snapshot of a whole disk. Changes during a copy may be missed. The Agent skips linked children. The ZIP tool refuses links.
 
-Copy tools/FieldAudit.ps1 to the Windows host. Run it from Windows PowerShell as the same user for both captures. No installation or Gnyida service is required.
+### Using the dashboard
+
+Go to **Tools → Diagnostics → Document recovery**. Choose **Copy now** for one copy or **Enable daily copies** to start immediately. While running, the Agent checks every 15 minutes whether the newest version is at least 24 hours old. **Turn off** retains existing copies.
+
+If all seven slots are occupied, new copies stop. Move older versions to independent storage without renaming them. To recover an archived version, put the original file back in the vault with its original name and use the same Windows profile. Password resets or loss of profile keys can make it unreadable.
+
+Select a version from before the suspected incident and choose **Recover to new folder**. Check the reported folder and inspect the files on a clean system before using them. Recovery needs additional space. Interrupted extraction can leave partial files. The vault and recovered plaintext survive normal uninstall.
+
+### Using the portable tools
+
+Download the diagnostics ZIP from the release and extract it. Run Windows PowerShell in its extracted directory. The scripts also live in the source repository's `tools` folder. Use the account that owns the documents.
+
+Create a private folder on separate storage first. Replace the sample paths below.
+
+```powershell
+$copy = .\DocumentRecovery.ps1 -Folder "$HOME\Documents" -Vault E:\Vault -QuotaMiB 4096 -RetentionDays 30
+$copy | Format-List
+```
+
+Save the archive path and SHA-256 separately. The quota counts existing Gnyida ZIPs plus incoming uncompressed data and checks final size. Nothing is pruned automatically. Preview first, then restore to a directory that does not exist.
+
+```powershell
+$check = @{ Archive=$copy.Archive; Sha256=$copy.SHA256; QuotaMiB=4096 }
+.\DocumentRecovery.ps1 @check
+.\DocumentRecovery.ps1 @check -RestoreTo "$HOME\Recovered-review"
+```
+
+In a later session, replace the two `$copy` properties with the saved path and digest. Adding `-IncidentUtc` with a UTC timestamp excludes archives modified at or after that point. Treat timestamps as hints.
+
+## Check a PC without installing Gnyida
+
+From the extracted diagnostics directory, run the following commands as the same user. The first lists inventory. The second saves a reference. Run the third later.
 
 ```powershell
 .\FieldAudit.ps1
@@ -28,42 +68,8 @@ Copy tools/FieldAudit.ps1 to the Windows host. Run it from Windows PowerShell as
 .\FieldAudit.ps1 -Baseline .\reference.csv -Save .\review.csv
 ```
 
-An explicit save writes a new file. Compare against a reviewed reference captured during representative use. Differences are local Tier2 LogOnly observations and never grant trust. Process relationships and established TCP endpoints are transient. Missing permissions can limit inventory. Treat the CSV as sensitive, untrusted text because command arguments and application names can contain secrets or spreadsheet formulas.
-
-## Opt-in document versions
-
-Run tools/DocumentRecovery.ps1 as the document owner. Create a private vault on separate storage first. Each backup captures the chosen folder recursively into a new unencrypted ZIP. Supported extensions are doc, docx, xls, xlsx, ppt, pptx, odt, ods, pdf, txt, rtf, csv and md. Links are refused. Run again for each version.
-
-```powershell
-$copy = .\tools\DocumentRecovery.ps1 -Folder "$HOME\Documents" -Vault E:\Vault -QuotaMiB 4096 -RetentionDays 30
-$copy | Format-List
-```
-
-Keep the archive name and SHA256 receipt separately in trusted storage. Disconnect or independently protect the vault. The quota counts existing Gnyida ZIPs plus the incoming uncompressed documents and checks final size. ReviewForExpiry lists older versions for manual review. No automatic pruning, scheduled backup, encryption or protection against a compromised account is provided. Live copies can miss concurrent edits. Retain independent backups.
-
-```powershell
-$check = @{ Archive=$copy.Archive; Sha256=$copy.SHA256; QuotaMiB=4096 }
-.\tools\DocumentRecovery.ps1 @check
-.\tools\DocumentRecovery.ps1 @check -RestoreTo "$HOME\Recovered-review"
-```
-
-For incident review add -IncidentUtc with the first observed UTC timestamp to both commands. This excludes archives modified at or after the cutoff. Filesystem times are hints. Only restore trusted snapshots on a clean host into a new private directory. Inspect recovered files before use. A failed extraction may leave partial output.
-
-## Validation
-
-From the repository root run tests/FieldTools.Tests.ps1, tools/validation/CheckDocs.ps1 and `node --test tests/dashboard-response.test.cjs`. Build Gnyida.sln in Release before running the quality script.
-
-```powershell
-.\tools\validation\Quality.ps1 -OutputDirectory .\TestResults\First
-.\tools\validation\Quality.ps1 -Previous .\TestResults\First -OutputDirectory .\TestResults\Next
-```
-
-CI publishes correlation-quality with full replay reports and summary.json. Compare only identical fixtures. ChangedSteps lists zero-based score or decision differences. The synthetic desktop case expects zero composites and the synthetic multi-signal case expects one. Both exercise offline correlation only. Wall time includes process startup. CPU and peak memory are sampled every 20 ms. These measurements do not establish live detection latency, application compatibility or a real-world false-positive rate. Windows CI separately runs AdvancedResponseEngineTests for Tier2 enforcement.
+The comparison covers installed applications, processes, established TCP connections, services, startup commands and scheduled tasks. It does not scan for malware or change policy. A difference may be normal. Missing permissions can hide items. Review command lines as untrusted text and keep CSV files private.
 
 ## DNS repair
 
-Open Scan, inspect resolver settings and check which adapter is affected. An administrator can approve a supported resolver profile. The service records the prior state and can reapply that approved policy on eligible unmanaged adapters if configuration drifts. Review the result after refresh. A verified change checks local resolver configuration and cache flushing. Restore returns to the saved settings and revokes that policy. Managed, VPN and unresolved transaction cases require separate review.
-
-## Release checks
-
-Build & Test runs the Windows suite, native fixtures, portable tests, Defender and separate clean-install and upgrade jobs on GitHub-hosted Windows. The installer jobs check file versions, both services, uninstall and survival of a marker in the document vault. They do not exercise reboot or interactive desktop behavior. Review each run before drawing conclusions. The release workflow checks Defender acceptance of the final payloads and verifies downloaded release assets.
+Open **Scan**, inspect the affected adapter and confirm the intended resolver profile with an administrator. The service records the prior state before applying an approved profile. Refresh to check the result. The service can reapply that selection after drift on supported, unmanaged adapters. Restore uses the saved settings and revokes that policy. Managed adapters, VPNs and unresolved transactions need separate review.

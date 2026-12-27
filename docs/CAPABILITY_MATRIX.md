@@ -1,40 +1,58 @@
-# Standalone protection scope
+# Capabilities and threat model
 
-Current build reference [version.txt](../version.txt). See [investigation tools](INVESTIGATION.md) for scheduled copies, portable recovery and offline review.
+Source version [version.txt](../version.txt) · [Operator guide](INVESTIGATION.md) · [Engineering rules](constraints.md)
 
-Gnyida's product target is standalone Windows endpoint protection within userland.
-Another antivirus is optional, not an assumed source of detection or containment.
-This target is not a claim that the current release replaces every antivirus feature.
-The inventory below separates shipped mechanisms from gaps; independent comparative
-malware and false-positive testing is still required before claiming product parity.
+**Scope.** Gnyida monitors a Windows endpoint from user mode. It can act on local evidence while the service, sensors and Windows APIs it depends on are working. A program can run and cause damage before Gnyida sees enough evidence to stop it. A quiet dashboard cannot prove the computer is clean.
 
-| Area | Shipped mechanisms | Gaps and boundaries |
+## Who can do what
+
+| Component | Authority and exposure |
+| --- | --- |
+| Service and watchdog | The service runs as LocalSystem. It changes policy and performs privileged response. The watchdog can restart it. A defect in the service can affect the entire computer. |
+| Tray Agent and dashboard | Run in the interactive user's session. Loopback requests require a session credential. State-changing document requests also require a CSRF token. A process with control of the same account may access its data. Keep dashboard URLs and tokens private. |
+| Windows and administrators | Windows supplies telemetry, policy enforcement and the user's encryption keys. A compromised administrator, SYSTEM process or kernel can interfere with collection, enforcement or evidence. Gnyida has no kernel driver or independent root of trust. |
+| Other computers and accounts | Gnyida can observe local signs of abuse. It cannot revoke cloud sessions, investigate the other end of a connection, identify an offender, clean a router or guarantee that a stolen password was never used. |
+
+## What results mean
+
+**Tier2 is log-only.** A suspicious name, unfamiliar address, private-file read or high score alone cannot authorize a kill. A separate high-confidence behavioral finding must satisfy the applicable policy. Authorized Tier1 actions can run immediately. A false positive can interrupt legitimate work before anyone reviews the alert.
+
+A detection records what the sensor saw. A response records what Gnyida attempted. Check the execution receipt and individual effects. A verified process exit says nothing about files already changed, data already sent, another process or a future restart.
+
+| Area | Evidence or control | Where it can fail |
 | --- | --- | --- |
-| Antivirus / EPP | Metadata-only file event monitoring; static/ML context and optional keyless CIRCL exact known-file context after process start or during an explicit user-started scan | CIRCL is neutral known-file context, not a clean/malware verdict. Automatic file-arrival and unattended volume content scans are disabled to avoid racing installers/downloaders. MalwareBazaar/ThreatFox/URLhaus Auth-Key feeds are not integrated. No comprehensive signature engine or guaranteed before-execution interception. |
-| Script execution prevention (4.0.7) | Setup imports `Restrictions.reg`: Windows Software Restriction Policies refuse about 75 script types and about 40 script hosts outside Windows/Program Files **before they start**, WSH off, AllSigned and Constrained Language PowerShell, Office macros off. Optional Script Kiddie Shield service keeps it applied and adds a runtime layer | Windows enforces it, not Gnyida. Elevated processes are exempt (`PolicyScope=1`) so installers work; an administrator can remove the policy. Interpreters running a script given as an argument (`python x.py`) are only caught by the shield's runtime layer, after start. |
-| Exploit mitigation (4.0.7) | `ExploitProtectionHardener` sets Windows image-load mitigations (no remote DLLs, no low-label DLLs) through IFEO for Office, PDF readers, archivers, media players and script hosts; Windows' loader enforces them from process start. Original values journaled and restored at uninstall | Two low-risk policies only; ACG, Microsoft-signed-only and strict CET are not set because they break add-ins/JIT. Not a replacement for Memory Integrity (HVCI), which needs the hypervisor. |
-| Kernel filters (4.0.7) | `MinifilterMonitor`: registration and Filter Manager inventory every 60 s; altitude collisions, edited inbox altitudes, unregistered loaded filters, deleted images, unsigned or user-folder images, new filters | Observe-only (Tier2). Gnyida does not unload filters. A kernel rootkit can hide from both views. |
-| NanoAV integrated coverage | Native scanning/reputation/socket-shell coverage governed by Gnyida; old runtime retired, recovery/source retained. 4.0.7 imports NanoAV 0.0.4's keyless Feodo Tracker botnet C2 list (`FeodoC2Monitor`) | Not execution of the unchanged upstream engine. No poisoned database import, broad-port/prefix kills or comprehensive malware-corpus claim. Feodo matches are Tier2 indicators; the list is not firewalled. See [threat model](THREAT_MODEL.md). |
-| Behavioral execution / scripts | ETW/process telemetry, specific socket-shell rules, script analysis and multi-signal correlation | Bounded supported patterns and available telemetry; no promise to recognize every language, obfuscator, LOLBin or zero-day. Polling can miss short-lived processes. |
-| Injection / fileless payloads | Module identity checks, injection candidates and bounded private executable PE inspection, including RX sections with readonly headers | PE-free shellcode, erased headers, inaccessible/protected processes and inspection budgets limit coverage. Candidate inspection is not universal memory inspection. See [loader scope](THREAT_MODEL.md). |
-| Credentials / session theft | Kernel-File credential-store read attribution plus independent high-confidence remote-control or inspected-payload corroboration | A read alone is LogOnly. Missing/reused process identity cannot authorize the chain. No retrieval or revocation of sessions already stolen, and no remote identity-provider monitoring. |
-| Process response | Authorized Tier1 process/tree termination with pinned lifetime, descendant rescan and verified exit receipts; deduplication keyed by PID and process creation time (4.0.7), so a reused PID gets its own response | Permissions and races can prevent containment. Injected-victim response preserves backing files and ancestors. No kernel enforcement against an administrator or malicious driver. |
-| Network / C2 | DNS, socket/TCP observations, behavioral correlation; local/eligible local-GPO firewall management; owned modern port-block filters; SMB signing required on installed client/server services; LLMNR disabled when DNS Client is present | SMB signing can reduce compatibility/performance with legacy NAS and SMB peers; LLMNR-dependent legacy name discovery may stop working. Missing services are reported Unsupported. TCP polling is not packet capture, TLS decryption, universal MitM prevention or relay identification. Endpoint reuse and events between polls limit attribution. No network-appliance or router cleanup. |
-| Persistence | Specific startup/service/task observations; cleanup of exact HKLM Run/RunOnce direct launches of a verified quarantined payload | No blanket service/task/WMI/browser reset. Wrappers, environment-expanded targets, HKCU and alternate registry views are not covered by this cleanup. Recheck/read-back reduces races but registry compare-and-delete is not atomic. |
-| Ransomware | Behavioral signals, authorized containment and opt-in daily Agent versions plus portable snapshots via DocumentRecovery.ps1 | No universal pre-write protection, decryption or restoration of already encrypted data. Recovery needs independent backups. |
-| Credential/driver hardening | Gnyida applies LSASS PPL, WDigest cleartext caching off, reduced cached domain logons, and monitors credential-store access; registry configuration checks; runtime VBS, individual Credential Guard/HVCI states, query-only LSASS process protection; vulnerable-driver blocklist configuration and whether it is enforced (needs Memory Integrity or Smart App Control running) | Windows supplies some of these OS controls. Configuration does not prove enforcement; provider/access failures are explicit. No userland kernel-driver exploit prevention guarantee. Credential Guard does not protect the local SAM database, browser cookies, or session tokens. |
-| Defender integration | Optional read-only Defender runtime observations. The dashboard's Tools > Offline scan opens Windows Security so the user can start a Microsoft Defender Offline scan; Windows runs it and asks for administrator approval | Gnyida neither writes nor relies on Defender ASR policy. Defender may be absent; Gnyida-owned controls and behavioral rules continue independently. |
-| Exploit / patch management | Separate online ExploitShield matches feed CVEs to applicable vendor fixes through WUA | Vendor fixes, provider access, applicability and reboot requirements apply. It does not execute PoCs or stop all zero-days. |
-| DNS / certificate recovery | Administrator-selected DNS profile with protected snapshot/repair/read-back/restore and automatic drift reconciliation; explicit certificate distrust policy | No universal root-store reset, arbitrary proxy/browser cleanup or router repair. See [DNS repair](INVESTIGATION.md#dns-repair). |
-| Tamper resistance / evidence | Visible service, protected IPC, local audit and incident evidence | Userland cannot guarantee survival against SYSTEM/kernel compromise. No self-hiding or kernel self-defense. |
-| Identity / social engineering | Local authentication/event observations where auditing is available | No domain-wide ticket validation, cloud token revocation, phone/SMS scam prevention or guaranteed MFA protection. These need external authority or infrastructure. |
-| Incident review | Activity reads the current log or five rotations, groups by process and reported parent, and exports evidence | Up to 200 records from the last 4 MiB per log. Five-minute groups are tentative. Conflicting creation times separate lifetimes. |
-| Baselines | **Tools → Diagnostics** shows counts of learned processes, paths, relationships and destinations. Portable inventory compares service, startup, task and application snapshots. | Snapshot changes are log-only. Transient activity and missing permissions limit comparisons. |
-| Scheduled document copies | Opt-in Agent copies of local Documents while signed in. Current-user DPAPI encryption, verification and separate-folder recovery. | 64 MiB and 2,000 supported files per version. Linked children are skipped. Seven versions stop new copies until space is made. The vault survives uninstall. |
-| Portable recovery | User-selected folder, manual ZIP versions, SHA-256 verification, incident cutoff and separate recovery directory | Archives are unencrypted. Store receipts separately. File timestamps can be altered. |
+| Programs and scripts | Process events, PowerShell logs, command lines and behavioral correlation | Logging may be missing or delayed. Legitimate admin tools can resemble attacks. |
+| New files and scans | File events provide metadata. Explicit scans and process-start checks can add file and model evidence. | There is no comprehensive scan of every new file before execution. Repeatedly reading files during creation can interfere with installers. |
+| Injection and memory | Image-load events, module identity and bounded inspection of executable memory | Protected processes, limited permissions, brief allocations and unsupported providers create gaps. An unfamiliar module alone does not establish injection. |
+| Credentials | Credential-store access can be correlated with other evidence from the same process lifetime. | A read does not prove theft. A blocked process cannot retract a token already sent. |
+| Process response | Policy checks process identity, can stop a process tree and records observed effects. | Reused process IDs, access denial and children created during response can complicate attribution or leave work running. |
+| Connections and DNS | DNS and socket events, connection polling, firewall policy and adapter changes | Polling can miss short connections. An IP can represent many customers. VPN routes alone do not prove interception. Gnyida does not decrypt general TLS traffic. |
+| Persistence | Selected startup, service, task, registry and WMI observations. Narrow cleanup of attributable entries. | No general rollback of every service, task, extension, proxy setting or registry change. |
+| Ransomware | Behavioral detection and authorized containment, plus optional document versions | Files may already be encrypted. No universal write blocking or decryption. |
+| Host security | Windows policies for credentials, file sharing, firewall and selected application mitigations. Filter and driver observations. | Configuration does not prove enforcement. Domain policy, reboot requirements and unsupported features matter. Existing applications or remote access can break. |
+| Updates | ExploitShield checks for applicable fixes through Windows Update. | No patch may exist. Applicability, installation failure and pending reboots can leave exposure. |
+| Review and baselines | Activity groups records by time and process. The service learns observed paths, relationships and destinations. | A compromised machine can teach a misleading baseline. Missing parent or creation times can join unrelated events. Familiarity confers no independent response authority. |
 
-## Validation limits
+## What leaves the computer
 
-**Tools → Diagnostics** shows changes in queue drops, native ETW losses, dispatch drops and callback failures. Missing counters remain unknown. Replay results and resource samples measure synthetic inputs. Real-world false positives, missed events, reboot behavior and compatibility across Windows configurations require separate testing.
+- The service can submit SHA-256 digests to CIRCL over HTTPS. This lookup omits file contents and paths. A digest can still identify a known file. A hit supplies context and a miss leaves the verdict unknown.
+- Downloading threat lists, checking for fixes and using Windows Update generate network traffic. Gnyida does not require continuous outbound incident reporting to make local decisions.
+- Local logs, evidence packs, CSV inventories and exported JSON may expose usernames, commands, addresses and sensitive filenames. Handle exports as private, untrusted input. Spreadsheet software can interpret CSV fields as formulas.
 
-See [historical coverage studies](https://github.com/Gorstaks/Gnyida/tree/97eb4c6347c306d23023031eb410a308d2a92bfe/docs) for the earlier per-feature notes.
+## Risks you control
+
+**Password rotation.** The optional task blanks the installing account's password at boot, changes it after sign-in and rotates it every ten minutes. It can lower the local minimum password length. Uninstall can leave the account with a blank password. Services, stored credentials and profile-encrypted files may stop working. Do not rely on the same account's DPAPI vault as your sole backup.
+
+**Script blocking.** The optional Shield can prevent legitimate scripts, updates and maintenance from running. Enforcement depends on the selected mode and Windows policy. Elevated or unsupported execution paths can behave differently.
+
+**Document copies.** The Agent encrypts records with current-user DPAPI and checks their order and final count before recovery. The same account can delete versions, change the schedule marker or read restored plaintext. A whole valid version can be replaced. Losing the profile keys may prevent recovery. A timestamp cannot prove the copy predates infection. The portable ZIP tool produces unencrypted files. A separate SHA-256 receipt detects a mismatch but cannot prove a document was originally safe.
+
+**DNS repair.** Only a verified administrator selection supplies a repair target. The service may reapply the approved configuration on eligible adapters. Matching resolver addresses and flushing the cache cannot establish the authenticity of future answers.
+
+## Evidence for 4.3.0
+
+The [Windows and portable test run](https://github.com/Gorstaks/Gnyida/actions/runs/52144081006) exercised clean installation, upgrade from 4.2.9, service startup, uninstall and survival of a vault marker. The general Windows suite passed 4,565 tests with one DNS fixture reserved for a separate job. The DNS job and all twelve native endpoint fixtures passed.
+
+The [release run](https://github.com/Gorstaks/Gnyida/actions/runs/52144678160) scanned the shipping files with Microsoft Defender and checked the three downloaded artifacts against the build manifest. The installer was unsigned. Passing a scan cannot establish safety or reputation on every PC.
+
+These checks do not measure real-world detection or false-positive rates, guarantee recovery after a reboot, validate every desktop interaction or establish parity with commercial antivirus products. The replay fixtures exercise synthetic correlation inputs only.

@@ -1,41 +1,41 @@
 # Gnyida
 
-Gnyida is a user-mode endpoint detection and response tool for Windows 10 and 11 x64 with .NET Framework 4.8. The service monitors system activity and performs authorized responses. The tray Agent shows sensor health, evidence and recovery controls.
+Gnyida watches what programs do on a Windows PC. If it sees behavior that meets its rules for an attack, **it can close a program immediately, without asking you**. It can also quarantine files and change Windows security settings.
 
-**Current version** [version.txt](version.txt) · [Downloads and checksums](https://github.com/Gorstaks/Gnyida/releases) · [Signing policy](SIGNING.md)
+That can stop an attack. A mistake can also close a legitimate program, lose unsaved work or break a network connection. **If you just want to run a quick check without changing your PC, use the [portable inventory tool](docs/INVESTIGATION.md#check-a-pc-without-installing-gnyida).**
 
-## Start here
+[Download Gnyida](https://github.com/Gorstaks/Gnyida/releases/latest) · [What it can and cannot stop](docs/CAPABILITY_MATRIX.md) · [What changed](docs/CHANGELOG.md)
 
-1. Test the installer on a disposable machine. Verify the download against the release checksums and review the signing status. Password rotation and script lockdown are optional and can disrupt existing software.
-2. Open **Tools → Diagnostics** to check actual collection and loss counters. Review Activity for process timelines, evidence and recorded response outcomes.
-3. Enable daily document copies only if wanted. The local vault stops after seven versions. Keep independent offline backups.
+## Before you install
 
-## Documentation
+- You need Windows 10 or 11, 64-bit, .NET Framework 4.8 and administrator access. The installer adds a background service, a watchdog that restarts it, a tray app and scheduled checks for Windows security fixes.
+- Gnyida changes firewall and security policies. That can affect remote access, shared folders and older applications. Test it on a spare PC first. On a work computer, ask the administrator.
+- **Leave password rotation and script blocking unchecked unless you understand the consequences.** Rotation temporarily leaves a blank password at startup and can lock you out of encrypted data. Script blocking can break installers and maintenance tools.
+- Keep your antivirus and a separate backup. Gnyida can miss attacks. There is no independent evidence here that it can replace your antivirus or recover every encrypted file.
+- Version 4.3.0 is **unsigned**. Windows may show an unknown publisher warning. See [how to check the download](SIGNING.md).
 
-| Guide | What it covers |
+**A correction to the 4.3.0 About page.** It overstates how reliably Gnyida can distinguish normal programs from attacks. It also describes script blocking as automatic. The installer only enables that feature when you select it.
+
+## Where to look
+
+| I want to… | Open |
 | --- | --- |
-| [Investigation and recovery](docs/INVESTIGATION.md) | Dashboard, DNS repair, document versions, portable inventory and validation |
-| [Capabilities](docs/CAPABILITY_MATRIX.md) | What each protection can observe and enforce |
-| [Threat model](docs/THREAT_MODEL.md) | Trust boundaries, privacy, failure modes and residual risks |
-| [Engineering constraints](docs/constraints.md) | Architecture, response rules and testing requirements |
-| [Changelog](docs/CHANGELOG.md) | Release history |
+| See what happened to a program | **Activity → Incident review**. Select a group and expand its evidence. |
+| Check whether monitoring is working | **Tools → Diagnostics**. Look for stale sensors and lost events. |
+| Make a copy of my documents | **Tools → Diagnostics → Document recovery**. Choose **Copy now** or **Enable daily copies**. |
 
-## Build and release
+Copies are off by default. They cover selected file types in Documents. The local vault stops at seven copies and survives uninstall. Anyone controlling your account may be able to delete those copies. Keep another backup away from this PC.
 
-Use Windows, the .NET 10 SDK and PowerShell. Run `dotnet build Gnyida.sln -c Release -warnaserror` and `dotnet test tests/Gnyida.Tests -c Release --no-build`. Installer builds also need Inno Setup 7. Use `installer/release.ps1 -DryRun` to preview the next version.
+Gnyida can send a file's digital fingerprint to an online lookup service. Local reports can contain private paths, network addresses and command lines. Review them before sharing.
 
-A push to main runs Build & Test. Successful checks trigger the Release workflow for an unpublished version. It builds the installer, checks the shipping payloads with Defender and verifies published checksums.
+## For technical readers
 
-## Legal Disclaimer
+- [Capabilities and threat model](docs/CAPABILITY_MATRIX.md) covers response authority, data flows, blind spots and test evidence.
+- [Investigation and recovery](docs/INVESTIGATION.md) covers daily copies, manual ZIPs, inventory comparisons and DNS repair.
+- [Engineering constraints](docs/constraints.md) covers architecture, development rules and validation. The source version is in [version.txt](version.txt).
 
-**Gnyida is provided for defensive, educational, and research purposes only.**
+## Legal disclaimer
 
-By installing or using this software you agree to the following:
+Use Gnyida for defensive, educational or research purposes only on systems you own or have explicit written authorization to monitor. Obtain any consent required for monitoring and handling personal information.
 
-1. You will only run Gnyida on systems you own or have explicit written authorisation to monitor.
-2. You will not use Gnyida to monitor, surveil, or collect data on any person without their knowledge and consent where required by applicable law.
-3. The authors and contributors accept no liability for damages, data loss, system instability, false positives, missed detections, or any other harm arising from the use or inability to use this software.
-4. Gnyida actively kills processes and modifies host security policy. **Test in a non-production environment before deploying broadly.**
-5. This software is provided **"as is"**, without warranty of any kind, express or implied.
-
-Use responsibly and in compliance with all applicable local, national, and international laws. Released under the MIT License - see [LICENSE](LICENSE).
+Gnyida is provided as is. To the extent permitted by law, the authors and contributors disclaim warranties and liability for harm including missed threats, false alarms, lost data and system disruption. This notice preserves rights that cannot be waived. Read the [installer terms](installer/assets/disclaimer.txt) and [MIT license](LICENSE).

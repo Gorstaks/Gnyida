@@ -27,7 +27,7 @@ terms:
 
 5. SYSTEM IMPACT
    Gnyida actively terminates processes and modifies host security policy
-   (IPSec rules, ASR Block rules, firewall rules, registry hardening). Test
+   (firewall rules, registry settings and other security policies). Test
    in a non-production environment before deploying broadly.
 
 6. COMPLIANCE
