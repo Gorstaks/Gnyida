@@ -12,9 +12,8 @@ That can stop an attack. A mistake can also close a legitimate program, lose uns
 - Gnyida changes firewall and security policies. That can affect remote access, shared folders and older applications. Test it on a spare PC first. On a work computer, ask the administrator.
 - **Leave password rotation and script blocking unchecked unless you understand the consequences.** Rotation temporarily leaves a blank password at startup and can lock you out of encrypted data. Script blocking can break installers and maintenance tools.
 - Keep your antivirus and a separate backup. Gnyida can miss attacks. There is no independent evidence here that it can replace your antivirus or recover every encrypted file.
-- Version 4.3.0 is **unsigned**. Windows may show an unknown publisher warning. See [how to check the download](SIGNING.md).
+- Version 4.3.1 is **unsigned**. Windows may show an unknown publisher warning. See [how to check the download](SIGNING.md).
 
-**A correction to the 4.3.0 About page.** It overstates how reliably Gnyida can distinguish normal programs from attacks. It also describes script blocking as automatic. The installer only enables that feature when you select it.
 
 ## Where to look
 

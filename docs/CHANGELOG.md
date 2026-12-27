@@ -1,5 +1,7 @@
 # Changelog
 
+## [4.3.1] - 2026-12-27
+Corrected the About page and installer notice. They overstated how reliably Gnyida separates normal programs from attacks, and they described script blocking as automatic. The installer enables it only when you select it. No detection or protection behavior changed.
 ## [4.3.0] - 2026-12-27
 
 [Download and checksums](https://github.com/Gorstaks/Gnyida/releases/tag/v4.3.0) · [Test run](https://github.com/Gorstaks/Gnyida/actions/runs/52144081006) · [Release verification](https://github.com/Gorstaks/Gnyida/actions/runs/52144678160)
