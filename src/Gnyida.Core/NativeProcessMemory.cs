@@ -16,6 +16,7 @@ namespace Gnyida.Core
         public const uint StateCommit = 0x1000;
         public const uint TypeImage = 0x1000000;
         public const uint TypePrivate = 0x20000;
+        public const uint TypeMapped = 0x40000;
         public const uint ProtX = 0x10;
         public const uint ProtRX = 0x20;
         public const uint ProtRWX = 0x40;
@@ -102,6 +103,18 @@ namespace Gnyida.Core
             return NativeResolver.ReadProcessMemory(hProcess, address, buffer, buffer.Length, out bytesRead);
         }
 
+        /// <summary>
+        /// True when the mapped view at <paramref name="address"/> is backed by a file. A page-file-backed
+        /// section (the NtCreateSection/NtMapViewOfSection injection shape) has no file name. A failed query on
+        /// a valid handle is treated as "no file"; the caller still requires a real PE with an executable
+        /// section before reporting anything.
+        /// </summary>
+        public static bool IsFileBackedView(IntPtr hProcess, IntPtr address)
+        {
+            if (hProcess == IntPtr.Zero) return true; // cannot tell: do not widen the scan
+            var name = new System.Text.StringBuilder(520);
+            return NativeResolver.GetMappedFileNameW(hProcess, address, name, name.Capacity) > 0;
+        }
         public static int QueryRemoteRegion(IntPtr hProcess, IntPtr address, out MEMORY_BASIC_INFORMATION mbi)
         {
             mbi = default;

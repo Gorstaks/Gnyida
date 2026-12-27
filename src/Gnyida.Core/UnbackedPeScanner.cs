@@ -11,11 +11,16 @@ namespace Gnyida.Core
     {
         internal readonly struct Payload
         {
-            internal Payload(ulong allocation, ulong executablePage, uint protection)
-            { Allocation = allocation; ExecutablePage = executablePage; Protection = protection; }
+            internal Payload(ulong allocation, ulong executablePage, uint protection, bool sectionView = false)
+            { Allocation = allocation; ExecutablePage = executablePage; Protection = protection; SectionView = sectionView; }
             internal ulong Allocation { get; }
             internal ulong ExecutablePage { get; }
             internal uint Protection { get; }
+            /// <summary>
+            /// True when the PE sits in an executable view of a page-file-backed section (MEM_MAPPED with no
+            /// file behind it): the NtCreateSection + NtMapViewOfSection injection shape. False for MEM_PRIVATE.
+            /// </summary>
+            internal bool SectionView { get; }
         }
 
         internal static bool IsCandidate(NativeProcessMemory.MEMORY_BASIC_INFORMATION region) =>
@@ -24,10 +29,23 @@ namespace Gnyida.Core
             NativeProcessMemory.IsExecutableProtection(region.Protect & 0xff) &&
             region.RegionSize.ToInt64() > 0 && region.AllocationBase != IntPtr.Zero;
 
+        /// <summary>Executable, committed MEM_MAPPED view (file-backed or not; the caller checks the backing).</summary>
+        internal static bool IsMappedViewCandidate(NativeProcessMemory.MEMORY_BASIC_INFORMATION region) =>
+            region.State == NativeProcessMemory.MEM_COMMIT && region.Type == NativeProcessMemory.TypeMapped &&
+            (region.Protect & 0x100) == 0 &&
+            NativeProcessMemory.IsExecutableProtection(region.Protect & 0xff) &&
+            region.RegionSize.ToInt64() > 0 && region.AllocationBase != IntPtr.Zero;
+
+        /// <param name="isFileBackedView">
+        /// Optional. When given, executable MEM_MAPPED views for which it returns false (page-file-backed
+        /// sections) are inspected too. File-backed views stay out: a mapped file is not an injected section.
+        /// When null, only MEM_PRIVATE is inspected (the original behaviour).
+        /// </param>
         internal static IReadOnlyList<Payload> Scan(
             Func<ulong, NativeProcessMemory.MEMORY_BASIC_INFORMATION?> query,
             Func<ulong, byte[]?> readHeader,
-            CancellationToken ct, ulong startAddress = 0)
+            CancellationToken ct, ulong startAddress = 0,
+            Func<ulong, bool>? isFileBackedView = null)
         {
             var results = new List<Payload>();
             var inspected = new HashSet<ulong>();
@@ -46,7 +64,10 @@ namespace Gnyida.Core
                 ulong next = start + (ulong)size;
                 if (next <= address) break;
 
-                if (IsCandidate(region))
+                bool privateCandidate = IsCandidate(region);
+                bool sectionCandidate = !privateCandidate && isFileBackedView != null && IsMappedViewCandidate(region) &&
+                    !isFileBackedView(unchecked((ulong)region.AllocationBase.ToInt64()));
+                if (privateCandidate || sectionCandidate)
                 {
                     ulong allocation = unchecked((ulong)region.AllocationBase.ToInt64());
                     if (allocation <= start && inspected.Add(allocation))
@@ -55,7 +76,7 @@ namespace Gnyida.Core
                         var head = query(allocation);
                         if (head.HasValue && head.Value.AllocationBase == region.AllocationBase &&
                             head.Value.BaseAddress == region.AllocationBase &&
-                            head.Value.State == NativeProcessMemory.MEM_COMMIT && head.Value.Type == NativeProcessMemory.TypePrivate &&
+                            head.Value.State == NativeProcessMemory.MEM_COMMIT && head.Value.Type == region.Type &&
                             (head.Value.Protect & 0x100) == 0 &&
                             (head.Value.Protect & 0xff) != 0x01 && head.Value.Protect != 0)
                         {
@@ -63,7 +84,7 @@ namespace Gnyida.Core
                             var bytes = readHeader(allocation);
                             if (bytes != null && HasExecutableSection(bytes, start - allocation, (ulong)size))
                             {
-                                results.Add(new Payload(allocation, start, region.Protect));
+                                results.Add(new Payload(allocation, start, region.Protect, sectionCandidate));
                             }
                         }
                     }

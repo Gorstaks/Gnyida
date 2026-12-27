@@ -808,7 +808,8 @@ namespace Gnyida.Service
                             ("CovertWebhookMonitor",            s => s.GetRequiredService<CovertWebhookMonitor>()),
                             ("WinsockLspIntegrityMonitor",      s => s.GetRequiredService<WinsockLspIntegrityMonitor>()),
                             ("VpnTunnelLeakMonitor",            s => s.GetRequiredService<VpnTunnelLeakMonitor>()),
-                            ("RasPhonebookMonitor",             s => s.GetRequiredService<RasPhonebookMonitor>())
+                            ("RasPhonebookMonitor",             s => s.GetRequiredService<RasPhonebookMonitor>()),
+                            ("WindowsProjectionMonitor",        s => s.GetRequiredService<WindowsProjectionMonitor>())
                         );
                         return new MonitorGroup(
                             new MonitorGroupConfig
@@ -833,6 +834,8 @@ namespace Gnyida.Service
                     services.AddSingleton<VpnTunnelLeakMonitor>();
                     // Observe-only: reports dial-up/VPN phonebook entries (rasdial/rasphone only dial these).
                     services.AddSingleton<RasPhonebookMonitor>();
+                    // Observe-only: Miracast listeners (7236/7250), Wi-Fi Direct link and service.
+                    services.AddSingleton<WindowsProjectionMonitor>();
                     services.AddSingleton<AppDnsExfilMonitor>();
                     services.AddSingleton<NetworkShareMonitor>();
                     services.AddSingleton<NetworkReinfectionDetector>();

@@ -58,6 +58,11 @@ namespace Gnyida.Core
         public static extern int GetModuleBaseNameW(IntPtr hProcess, IntPtr hModule,
             [Out] System.Text.StringBuilder lpBaseName, int nSize);
 
+        /// <summary>Name of the file behind a mapped view; 0 when the view has no file (page-file-backed section).</summary>
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "K32GetMappedFileNameW")]
+        public static extern int GetMappedFileNameW(IntPtr hProcess, IntPtr lpv,
+            [Out] System.Text.StringBuilder lpFilename, int nSize);
+
         [DllImport("kernel32.dll", SetLastError = true)]
         public static extern bool GetModuleInformation(IntPtr hProcess, IntPtr hModule,
             out MODULEINFO lpmodinfo, int cb);

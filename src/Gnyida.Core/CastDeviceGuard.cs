@@ -423,7 +423,26 @@ namespace Gnyida.Core
             return p;
         }
 
-        private async Task EnsureFirewallBlock(string ip)
+        /// <summary>
+        /// True when the firewall already holds exactly one enabled block rule of this name for this IP and
+        /// direction, so nothing needs to change. Any other state (missing, duplicated, altered) is rebuilt.
+        /// Earlier releases added rules with netsh on every start, so each restart added another identical
+        /// pair. Pure (InternalsVisibleTo Gnyida.Tests).
+        /// </summary>
+        internal static bool CastBlockRuleIsCurrent(int sameNameCount, bool enabled, int action, int direction,
+            int expectedDirection, string? remoteAddresses, string ip)
+        {
+            if (sameNameCount != 1 || !enabled || action != 0 || direction != expectedDirection) return false;
+            if (string.IsNullOrEmpty(remoteAddresses)) return false;
+            // The firewall stores a single address as "a.b.c.d/255.255.255.255" (IPv6: "addr/128" or bare).
+            var stored = remoteAddresses!.Trim();
+            int slash = stored.IndexOf('/');
+            var address = slash >= 0 ? stored.Substring(0, slash) : stored;
+            if (stored.IndexOf(',') >= 0) return false;
+            return IPAddress.TryParse(address, out var a) && IPAddress.TryParse(ip, out var b) && a.Equals(b);
+        }
+
+        private Task EnsureFirewallBlock(string ip)
         {
             if (!IPAddress.TryParse(ip, out var parsed) ||
                 IPAddress.IsLoopback(parsed) ||
@@ -432,45 +451,110 @@ namespace Gnyida.Core
                 parsed.Equals(IPAddress.Broadcast))
             {
                 _logger.LogDebug("[CastDeviceGuard] Refusing firewall block for invalid IP: {IP}", ip);
-                return;
+                return Task.CompletedTask;
             }
 
             // 3.7.1: a firewall mutation is gated like the kill below, and never targets the
             // gateway, DNS/DHCP servers, multicast or link-local addresses (a LAN host that can
             // complete a handshake on a cast port must not be able to cut the host off its own network).
             if (!ProductPosture.AllowsMitmDefenseMutations(_config))
-                return;
+                return Task.CompletedTask;
             if (IsProtectedInfrastructureAddress(parsed))
             {
                 _logger.LogWarning("[CastDeviceGuard] Refusing firewall block for protected infrastructure address {IP}", ip);
-                return;
+                return Task.CompletedTask;
             }
 
             ip = parsed.ToString();
-            if (_blockedIps.ContainsKey(ip)) return;
+            if (_blockedIps.ContainsKey(ip)) return Task.CompletedTask;
+            var safeLabel = ip.Replace('.', '_').Replace(':', '_');
+            var ruleName = $"{CastBlockRulePrefix}{safeLabel}";
             try
             {
-                var safeLabel = ip.Replace('.', '_').Replace(':', '_');
-                var ruleName = $"{CastBlockRulePrefix}{safeLabel}";
-                var netsh = System.IO.Path.Combine(Environment.SystemDirectory, "netsh.exe");
-                var psi = new ProcessStartInfo(netsh,
-                    $"advfirewall firewall add rule name=\"{ruleName}-OUT\" dir=out action=block remoteip={ip} enable=yes")
+                // In-process Windows Firewall COM (no netsh). Idempotent across restarts.
+                var policyType = Type.GetTypeFromProgID("HNetCfg.FwPolicy2");
+                if (policyType == null) return Task.CompletedTask;
+                dynamic? policy = Activator.CreateInstance(policyType);
+                if (policy == null) return Task.CompletedTask;
+                try
                 {
-                    UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true
-                };
-                using (var proc = Process.Start(psi))
-                { if (proc != null) await proc.WaitForExitAsync(); }
-
-                psi.Arguments = $"advfirewall firewall add rule name=\"{ruleName}-IN\" dir=in action=block remoteip={ip} enable=yes";
-                using (var proc = Process.Start(psi))
-                { if (proc != null) await proc.WaitForExitAsync(); }
-
-                _blockedIps[ip] = ruleName;
-                _logger.LogWarning("[CastDeviceGuard] Firewall block (MITM/rogue Cast): {IP}", ip);
+                    bool outOk = EnsureCastBlockRule(policy, ruleName + "-OUT", 2, ip);
+                    bool inOk = EnsureCastBlockRule(policy, ruleName + "-IN", 1, ip);
+                    if (outOk && inOk)
+                    {
+                        _blockedIps[ip] = ruleName;
+                        _logger.LogWarning("[CastDeviceGuard] Firewall block (MITM/rogue Cast): {IP}", ip);
+                    }
+                }
+                finally { Marshal.ReleaseComObject(policy); }
             }
             catch (Exception ex)
             {
                 _logger.LogDebug(ex, "[CastDeviceGuard] Firewall rule failed for {IP}", ip);
+            }
+            return Task.CompletedTask;
+        }
+
+        /// <summary>
+        /// Leaves exactly one enabled block rule named <paramref name="name"/> for <paramref name="ip"/> in
+        /// <paramref name="direction"/> (1 in, 2 out). Duplicates and altered copies are removed first.
+        /// Returns true when the rule is in place afterwards (read back).
+        /// </summary>
+        private bool EnsureCastBlockRule(dynamic policy, string name, int direction, string ip)
+        {
+            int count = 0;
+            bool enabled = false; int action = -1, dir = 0; string? remote = null;
+            foreach (dynamic rule in policy.Rules)
+            {
+                try
+                {
+                    if (!string.Equals(rule.Name as string, name, StringComparison.Ordinal)) continue;
+                    count++;
+                    if (count == 1)
+                    {
+                        enabled = (bool)rule.Enabled; action = (int)rule.Action;
+                        dir = (int)rule.Direction; remote = rule.RemoteAddresses as string;
+                    }
+                }
+                catch (Exception ex) { _logger.LogDebug(ex, "[CastDeviceGuard] Rule read failed for {Name}", name); }
+            }
+            if (CastBlockRuleIsCurrent(count, enabled, action, dir, direction, remote, ip)) return true;
+
+            // Remove every rule of this name (Remove takes one name; loop until none is left, bounded).
+            for (int removed = 0; removed < 256; removed++)
+            {
+                bool present = false;
+                try { present = policy.Rules.Item(name) != null; }
+                catch (Exception ex) { _logger.LogDebug(ex, "[CastDeviceGuard] No more rules named {Name}", name); }
+                if (!present) break;
+                policy.Rules.Remove(name);
+            }
+            if (count > 1)
+                _logger.LogInformation("[CastDeviceGuard] Collapsed {Count} duplicate firewall rules named {Name}", count, name);
+
+            var ruleType = Type.GetTypeFromProgID("HNetCfg.FWRule");
+            if (ruleType == null) return false;
+            dynamic? fresh = Activator.CreateInstance(ruleType);
+            if (fresh == null) return false;
+            try
+            {
+                fresh.Name = name;
+                fresh.Description = "Gnyida Cast Device Guard: block a rogue or unauthorized Cast device.";
+                fresh.Grouping = "Gnyida Cast Device Guard";
+                fresh.Direction = direction;
+                fresh.Action = 0; // block
+                fresh.RemoteAddresses = ip;
+                fresh.Profiles = 7;
+                fresh.Enabled = true;
+                policy.Rules.Add(fresh);
+            }
+            finally { Marshal.ReleaseComObject(fresh); }
+
+            try { return policy.Rules.Item(name) != null; }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "[CastDeviceGuard] Read-back failed for {Name}", name);
+                return false;
             }
         }
 

@@ -314,12 +314,20 @@ namespace Gnyida.Core
                     if (!NativeProcessMemory.CopyRemote(handle, new IntPtr(unchecked((long)address)), header, out int count)) return null;
                     if (count != header.Length) Array.Resize(ref header, count);
                     return header;
-                }, ct);
+                }, ct, 0,
+                // Page-file-backed executable section views are inspected too (section-mapping injection).
+                allocation => NativeProcessMemory.IsFileBackedView(handle, new IntPtr(unchecked((long)allocation))));
                 if (payloads.Count == 0) return;
                 if (_payloadAlertedPids.Count >= 4096) _payloadAlertedPids.Clear();
                 _payloadAlertedPids[key] = DateTimeOffset.UtcNow;
-                await _detectionEngine.EmitAsync(CreatePayloadObservation(proc.Id, proc.ProcessName,
-                    imagePath ?? "", created, payloads, DateTime.UtcNow)).ConfigureAwait(false);
+                var privatePayloads = payloads.Where(p => !p.SectionView).ToList();
+                var sectionPayloads = payloads.Where(p => p.SectionView).ToList();
+                if (privatePayloads.Count > 0)
+                    await _detectionEngine.EmitAsync(CreatePayloadObservation(proc.Id, proc.ProcessName,
+                        imagePath ?? "", created, privatePayloads, DateTime.UtcNow)).ConfigureAwait(false);
+                if (sectionPayloads.Count > 0)
+                    await _detectionEngine.EmitAsync(CreateSectionViewPayloadObservation(proc.Id, proc.ProcessName,
+                        imagePath ?? "", created, sectionPayloads, DateTime.UtcNow)).ConfigureAwait(false);
             }
             finally { NativeProcessMemory.CloseHandle(handle); }
         }
@@ -337,6 +345,33 @@ namespace Gnyida.Core
             Metadata = new Dictionary<string, string>
             {
                 ["UnbackedPePayload"] = "true", ["PayloadEvidenceSource"] = "PrivateExecutableAllocation",
+                ["ProcessCreationTime"] = created.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["ImagePath"] = imagePath,
+                ["PayloadAllocations"] = string.Join(",", payloads.Select(p => $"0x{p.Allocation:X}")),
+                ["ExecutablePages"] = string.Join(",", payloads.Select(p => $"0x{p.ExecutablePage:X}:0x{p.Protection:X}"))
+            }
+        };
+
+        /// <summary>
+        /// A PE with an executable section found in an executable view of a page-file-backed section: the
+        /// NtCreateSection + NtMapViewOfSection injection shape, which never touches MEM_PRIVATE and so was
+        /// invisible to the private-allocation scan. Tier2 / LogOnly. Its PayloadEvidenceSource differs from
+        /// the private observation on purpose: the credential-theft containment chain is not widened by this.
+        /// </summary>
+        internal static DetectionEvent CreateSectionViewPayloadObservation(int pid, string name, string imagePath,
+            long created, IReadOnlyList<UnbackedPeScanner.Payload> payloads, DateTime timestamp) => new()
+        {
+            RuleName = "Memory Payload: Executable PE in Section View",
+            ProcessId = pid, ProcessName = name, Timestamp = timestamp,
+            Tier = DetectionTier.Tier2Indicator, AuthorizedResponse = ResponseAction.LogOnly,
+            SignalType = SignalType.ProcessInjection, Confidence = 0.90,
+            Evidence = $"Read-only inspection found {payloads.Count} executable PE view(s) of page-file-backed sections in PID {pid}; view addresses are in metadata.",
+            Reasoning = "A PE image with an executable section sits in a mapped section that has no file behind it. Windows loads " +
+                "images as MEM_IMAGE; a PE in a page-file-backed executable view is how section-mapping injection " +
+                "(NtCreateSection/NtMapViewOfSection) places code in another process. Tier2 indicator only (LogOnly).",
+            Metadata = new Dictionary<string, string>
+            {
+                ["UnbackedPePayload"] = "true", ["PayloadEvidenceSource"] = "PagefileBackedSectionView",
                 ["ProcessCreationTime"] = created.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["ImagePath"] = imagePath,
                 ["PayloadAllocations"] = string.Join(",", payloads.Select(p => $"0x{p.Allocation:X}")),

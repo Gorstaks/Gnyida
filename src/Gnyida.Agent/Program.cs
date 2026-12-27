@@ -389,6 +389,8 @@ namespace Gnyida.Agent
                     services.AddSingleton<ScarewareWindowMonitor>();
                     services.AddSingleton<CursorTakeoverMonitor>();
                     services.AddSingleton<CookieIntegrityMonitor>();
+                    // Desktops are per session: hidden-desktop (hVNC) watch must run here, not in session 0.
+                    services.AddSingleton<HiddenDesktopMonitor>();
                     services.AddSingleton<IHostedService>(sp => new MonitorGroup(
                         new MonitorGroupConfig { Name = "Privacy activity", Category = MonitorCategory.UserProtection, StartDelay = TimeSpan.FromSeconds(5),
                             StaggerDelay = TimeSpan.FromMilliseconds(200), MaxRestartAttempts = 3 },
@@ -405,7 +407,8 @@ namespace Gnyida.Agent
                             ("ShellWatchdog", s => s.GetRequiredService<ShellWatchdog>()),
                             ("ScarewareWindowMonitor", s => s.GetRequiredService<ScarewareWindowMonitor>()),
                             ("CursorTakeoverMonitor", s => s.GetRequiredService<CursorTakeoverMonitor>()),
-                            ("CookieIntegrityMonitor", s => s.GetRequiredService<CookieIntegrityMonitor>())),
+                            ("CookieIntegrityMonitor", s => s.GetRequiredService<CookieIntegrityMonitor>()),
+                            ("HiddenDesktopMonitor", s => s.GetRequiredService<HiddenDesktopMonitor>())),
                         sp.GetRequiredService<ILogger<MonitorGroup>>(), sp.GetRequiredService<MonitorRegistry>()));
                     services.AddSingleton<IsolationResponseEngine>();
                 });

@@ -406,6 +406,16 @@ The user-session Agent must provide a Settings window (tray menu + double-click)
   as they appear. `RemoteDialToolRule` (Tier2/LogOnly) reports every start of rasdial, rasphone,
   rasautou and mstsc from process telemetry, so a short dialer run is still recorded; a copy outside
   System32/SysWOW64 is named and scored higher
+- `WindowsProjectionMonitor` (NetworkIntegrity, 15 s, observe-only Tier2/LogOnly): reports listeners on
+  TCP 7236/7250 (this PC accepting Miracast projection), an up Wi-Fi Direct virtual adapter and a running
+  `WFDSConMgrSvc`, once at start and then as they appear
+- `HiddenDesktopMonitor` (Agent, user session, 15 s, observe-only Tier2/LogOnly): reports desktops in the
+  user's window station other than Default/Winlogon/Disconnect/Screen-saver, with the processes owning
+  windows on them (hidden-VNC shape; a browser or Explorer there scores 0.85). Names are not allowlisted
+- Payload scan (`EtwThreatIntelMonitor` / `UnbackedPeScanner`) also inspects executable views of
+  page-file-backed sections and reports a PE there as `Memory Payload: Executable PE in Section View`
+  (Tier2/LogOnly, `PayloadEvidenceSource=PagefileBackedSectionView`). File-backed views are not inspected.
+  The credential-theft containment chain still accepts only `PrivateExecutableAllocation`
 
 ### FR-19: Settings dashboard (v2.2.2)
 
