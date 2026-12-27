@@ -97,3 +97,17 @@ The application reader polls every 15 seconds and examines up to 2,048 matching 
 The service checks Windows logon audit policy every 15 minutes. It distinguishes missing success auditing, missing failure auditing and a policy it cannot read. The dashboard reports reader failures and recovery. An absent optional OpenSSH installation is expected. Readable channels can still be empty, misconfigured or missing records.
 
 After a Security reader outage, the service drops prior response evidence. With an existing record cursor it looks back up to five minutes on the first successful poll. Older records can contribute only to distributed warnings. Evidence more than 30 seconds old cannot authorize a response. Records never written or already overwritten cannot be recovered. Check the original logs and permissions before interpreting a quiet period.
+
+## Inbound firewall activity
+
+The Windows Filtering Platform monitor looks for inbound TCP and UDP drops with a remote address and a local port. It excludes loopback, outbound and forwarded traffic. High local ports count when the event explicitly says inbound. The x64 reader uses the [Windows callback contract](https://learn.microsoft.com/en-us/windows/win32/api/fwpmu/nc-fwpmu-fwpm_net_event_callback0) and [classify-drop direction](https://learn.microsoft.com/en-us/windows/win32/api/fwpmtypes/ns-fwpmtypes-fwpm_net_event_classify_drop1).
+
+| Log-only warning | Evidence on this PC |
+| --- | --- |
+| Rapid probes | One source reached 15 distinct local ports within a minute. |
+| Sustained activity | One source reached 30 distinct ports within 15 minutes. A recent rapid alert suppresses duplicate warnings. |
+| Multiple sources | At least eight sources each reached four ports, with at least 32 different ports overall in five minutes. |
+
+These rules describe behavior shared by inventory tools and scanners distributed through BackTrack, Kali and other collections. They cannot identify a remote program or operating system. They do not add firewall rules. Compare warning times with scheduled maintenance and check the original firewall events before attributing intent.
+
+A failed subscription produces a warning. A successful subscription cannot prove Windows supplied every event. Accepted connections, probes blocked upstream, activity on other hosts and passive radio capture are outside this detector. NAT, spoofed sources and background traffic affect counts. Each single-source window retains up to 2,048 sources and 1,024 ports per source. The multi-source window retains the latest 4,096 matching drops.

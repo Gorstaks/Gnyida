@@ -594,3 +594,12 @@ test('authentication observations show escaped evidence instead of the SYSTEM pl
   assert.match(html, /Log only\. 12 failures from 5 addresses &lt;review&gt;/);
   assert.doesNotMatch(html, /PID 0|<review>/);
 });
+
+test('inbound port observations display counts without claiming a response', () => {
+  const html = render('detection', {
+    RuleName: 'Recon: Multi-source inbound port activity', ProcessName: 'SYSTEM', ProcessId: 0,
+    Metadata: { PortObservation: 'true' }, Evidence: 'Firewall drops covered 32 local ports.'
+  });
+  assert.match(html, /Log only\. Firewall drops covered 32 local ports/);
+  assert.doesNotMatch(html, /PID 0|Verified/);
+});

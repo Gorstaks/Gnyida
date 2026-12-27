@@ -136,6 +136,13 @@ jobs:
     - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
       with:
         dotnet-version: '10.0.x'
+    - name: Check firewall callback layout against the x64 Windows SDK
+      shell: cmd
+      run: |
+        for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%i"
+        if not defined VSROOT exit /b 1
+        call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+        cl /nologo /Zs /std:c++17 tests\WfpCallbackLayout.cpp || exit /b 1
     - name: Build native Windows firewall integration fixture
       shell: pwsh
       run: |

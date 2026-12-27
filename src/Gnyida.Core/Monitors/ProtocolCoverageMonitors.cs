@@ -1186,6 +1186,8 @@ namespace Gnyida.Core
         private readonly HashSet<string> _alerted = new(StringComparer.OrdinalIgnoreCase);
         private readonly ConcurrentDictionary<int, int> _dropBurst = new();
         private readonly PortScanTracker _scans = new();
+        private readonly PortScanTracker _slowScans = new(30, TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(15));
+        private readonly DistributedPortTracker _distributedScans = new();
         private DateTime _dropWindowStart = DateTime.UtcNow;
 
         private IntPtr _engine;
@@ -1215,6 +1217,7 @@ namespace Gnyida.Core
             catch (OperationCanceledException) { return; }
 
             TrySubscribe();
+            bool gapReported = false;
 
             while (!ct.IsCancellationRequested)
             {
@@ -1227,6 +1230,11 @@ namespace Gnyida.Core
                     {
                         Unsubscribe();
                         TrySubscribe();
+                    }
+                    if (gapReported == _subscribed)
+                    {
+                        await _detectionEngine.EmitAsync(SubscriptionNotice(_subscribed)).ConfigureAwait(false);
+                        gapReported = !_subscribed;
                     }
                     await PollUnknownProtosAsync().ConfigureAwait(false);
                     PruneDropWindow();
@@ -1327,13 +1335,15 @@ namespace Gnyida.Core
 
         private void HandleParsed(FwpmNative.ParsedNetEvent ev)
         {
-            // Unsolicited inbound probes of closed ports are dropped with no owning application. Many different local
-            // ports from one remote address is a scan. Local ports in the ephemeral range are outbound source ports.
-            if (ev.EventType == UserlandProtocolHeuristics.WfpTypeClassifyDrop && ev.Pid <= 4 &&
-                (ev.IpProtocol == 6 || ev.IpProtocol == 17) && ev.LocalPort > 0 && ev.LocalPort < 49152)
+            if (ev.InboundDrop && (ev.IpProtocol == 6 || ev.IpProtocol == 17) && ev.LocalPort > 0)
             {
-                var scan = _scans.Observe(ev.RemoteAddress, ev.LocalPort, DateTime.UtcNow);
+                var now = DateTime.UtcNow;
+                var scan = _scans.Observe(ev.RemoteAddress, ev.LocalPort, now);
+                var slow = _slowScans.Observe(ev.RemoteAddress, ev.LocalPort, now);
                 if (scan != null) _ = EmitScanAsync(scan);
+                else if (slow != null && !_scans.RecentlyAlerted(slow.Source, now)) _ = EmitScanAsync(slow);
+                var distributed = _distributedScans.Observe(ev.RemoteAddress, ev.LocalPort, now);
+                if (distributed != null) _ = _detectionEngine.EmitAsync(distributed);
             }
             var (name, path) = string.IsNullOrEmpty(ev.AppPath)
                 ? ProtocolProcessLookup.Resolve(ev.Pid, _ancestry)
@@ -1384,12 +1394,27 @@ namespace Gnyida.Core
             {
                 int pidKey = ev.Pid > 0 ? ev.Pid : 0;
                 int n = _dropBurst.AddOrUpdate(pidKey, 1, (_, old) => old + 1);
-                if (n < 25) return;
+                if (n != 25) return; // One generic burst notice per drop window.
                 kind = UserlandProtocolHeuristics.WfpVerdictKind.ClassifyDrop;
             }
 
             _ = EmitWfpAsync(kind, name, path, ev);
         }
+
+        internal static DetectionEvent SubscriptionNotice(bool available) => new()
+        {
+            RuleName = available ? "Firewall observation resumed" : "Firewall observation unavailable",
+            ProcessName = "SYSTEM",
+            Tier = DetectionTier.Tier2Indicator,
+            AuthorizedResponse = ResponseAction.LogOnly,
+            SignalType = SignalType.Generic,
+            Confidence = 0.5,
+            Evidence = available
+                ? "The firewall subscription resumed. Earlier drops may be missing."
+                : "Gnyida could not subscribe to Windows Filtering Platform events. Inbound port activity may be missing.",
+            Reasoning = "Subscription availability describes sensor coverage. It does not establish an attack.",
+            Metadata = new Dictionary<string, string> { ["PortObservation"] = "true" }
+        };
 
         private Task EmitScanAsync(PortScanVerdict scan)
         {
@@ -1397,7 +1422,7 @@ namespace Gnyida.Core
                 scan.Source, scan.DistinctPorts, scan.LowPort, scan.HighPort, scan.WindowSeconds);
             return _detectionEngine.EmitAsync(new DetectionEvent
             {
-                RuleName = "Recon: Inbound Port Scan",
+                RuleName = scan.WindowSeconds > 60 ? "Recon: Sustained inbound port activity" : "Recon: Inbound Port Scan",
                 ProcessName = "SYSTEM",
                 ProcessId = 0,
                 SignalType = SignalType.Generic, // an observation: never classified as a terminal outcome
@@ -1405,12 +1430,13 @@ namespace Gnyida.Core
                 Tier = DetectionTier.Tier2Indicator,
                 AuthorizedResponse = ResponseAction.LogOnly,
                 Evidence = $"{scan.Source} probed {scan.DistinctPorts} different local ports (lowest {scan.LowPort}, highest {scan.HighPort}) " +
-                           $"in {scan.WindowSeconds} s; {scan.Packets} packets were dropped by the firewall.",
+                           $"in {scan.WindowSeconds} seconds according to firewall drops.",
                 Reasoning = "One address touching many closed ports in a short time is how port scanners such as nmap, masscan and hping3 map a host " +
                             "before an attack (MITRE T1046). A scan alone harms nothing and a network inventory tool does the same, so this is observation only. " +
                             "The address is what the firewall saw, not proof of who is behind it.",
                 Metadata = new Dictionary<string, string>
                 {
+                    ["PortObservation"] = "true",
                     ["SourceAddress"] = scan.Source,
                     ["DistinctPorts"] = scan.DistinctPorts.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     ["WindowSeconds"] = scan.WindowSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -1435,9 +1461,8 @@ namespace Gnyida.Core
 
             string proto = UserlandProtocolHeuristics.IpProtocolName(ev.IpProtocol);
             string key = $"{rule}:{ev.Pid}:{proto}:{ev.RemotePort}";
-            if (!ShouldAlert(key)) return;
-
             bool weak = kind == UserlandProtocolHeuristics.WfpVerdictKind.ClassifyDrop;
+            if (!weak && !ShouldAlert(key)) return;
 
             await _detectionEngine.EmitAsync(new DetectionEvent
             {
@@ -2320,6 +2345,7 @@ namespace Gnyida.Core
         {
             public byte IpProtocol;
             public int EventType;
+            public bool InboundDrop;
             public int Pid;
             public int LocalPort;
             public int RemotePort;
@@ -2359,46 +2385,42 @@ namespace Gnyida.Core
             catch (Exception ex) { /* optional; subscribe may still receive drops */ BestEffort.Debug(ex, "FwpmNative.TryEnableNetEventCollection"); }
         }
 
-        /// <summary>
-        /// Best-effort parse of FWPM_NET_EVENT0/1 header. Layout is documented in fwpmu.h;
-        /// offsets are x64. Fail closed (return false) if the pointer is too small to trust.
-        /// </summary>
+        // FwpmNetEventSubscribe0 supplies FWPM_NET_EVENT1, not FWPM_NET_EVENT0.
+        // On x64 HEADER1 has the 88-byte prefix plus 56 bytes of reserved union.
+        // Only the native callback owns these pointers. Copy the values synchronously.
+        internal const int EventTypeOffset = 144, EventDataOffset = 152;
+        internal const int DirectionOffset = 24, LoopbackOffset = 28;
+        internal const int Inbound = 0x3900;
+
         public static bool TryParseHeader(IntPtr netEvent, out ParsedNetEvent parsed)
         {
             parsed = default;
-            try
-            {
-                // HEADER0 (x64, fwpmu.h):
-                // 0 FILETIME(8)  8 flags(4)  12 ipVersion(4)  16 ipProtocol(1)
-                // 20 localAddr(16)  36 remoteAddr(16)  52 localPort(2)  54 remotePort(2)
-                // 56 scopeId(4)  64 appId.size(4)  72 appId.data(8)  80 userId(8)
-                // 88 type(4)
-                parsed.IpProtocol = Marshal.ReadByte(netEvent, 16);
-                parsed.EventType = Marshal.ReadInt32(netEvent, 88);
-                parsed.LocalPort = (ushort)Marshal.ReadInt16(netEvent, 52);
-                parsed.RemotePort = (ushort)Marshal.ReadInt16(netEvent, 54);
-
-                int ipVersion = Marshal.ReadInt32(netEvent, 12); // 0=V4, 1=V6
-                parsed.LocalAddress = ReadAddr(netEvent, 20, ipVersion);
-                parsed.RemoteAddress = ReadAddr(netEvent, 36, ipVersion);
-
-                int blobSize = Marshal.ReadInt32(netEvent, 64);
-                IntPtr blobData = Marshal.ReadIntPtr(netEvent, 72);
-                parsed.AppPath = ReadAppId(blobData, blobSize);
-                parsed.Pid = 0;
-                if (!string.IsNullOrEmpty(parsed.AppPath))
-                {
-                    // appId is a path; PID is not in HEADER0. Leave 0 unless we can match later.
-                    parsed.Pid = 0;
-                }
-
-                return parsed.EventType >= 0 && parsed.EventType <= 16;
-            }
-            catch
-            {
-                parsed = default;
+            if (IntPtr.Size != 8 || netEvent == IntPtr.Zero) return false;
+            const int protocol = 1, local = 2, remote = 4, localPort = 8, remotePort = 16, appId = 32, version = 256;
+            int flags = Marshal.ReadInt32(netEvent, 8);
+            int ipVersion = Marshal.ReadInt32(netEvent, 12);
+            if ((flags & (protocol | version)) != (protocol | version) || (ipVersion != 0 && ipVersion != 1))
                 return false;
+
+            parsed.EventType = Marshal.ReadInt32(netEvent, EventTypeOffset);
+            if (parsed.EventType < 0 || parsed.EventType > 16) return false;
+            parsed.IpProtocol = Marshal.ReadByte(netEvent, 16);
+            parsed.LocalAddress = (flags & local) != 0 ? ReadAddr(netEvent, 20, ipVersion) : "";
+            parsed.RemoteAddress = (flags & remote) != 0 ? ReadAddr(netEvent, 36, ipVersion) : "";
+            parsed.LocalPort = (flags & localPort) != 0 ? (ushort)Marshal.ReadInt16(netEvent, 52) : 0;
+            parsed.RemotePort = (flags & remotePort) != 0 ? (ushort)Marshal.ReadInt16(netEvent, 54) : 0;
+            parsed.AppPath = (flags & appId) != 0
+                ? ReadAppId(Marshal.ReadIntPtr(netEvent, 72), Marshal.ReadInt32(netEvent, 64)) : "";
+            // The header has no PID. Only interpret the union for a classify drop.
+            parsed.Pid = 0;
+            if (parsed.EventType == UserlandProtocolHeuristics.WfpTypeClassifyDrop)
+            {
+                IntPtr drop = Marshal.ReadIntPtr(netEvent, EventDataOffset);
+                parsed.InboundDrop = drop != IntPtr.Zero &&
+                    Marshal.ReadInt32(drop, DirectionOffset) == Inbound &&
+                    Marshal.ReadInt32(drop, LoopbackOffset) == 0;
             }
+            return true;
         }
 
         private static string ReadAddr(IntPtr p, int offset, int ipVersion)
@@ -2407,7 +2429,7 @@ namespace Gnyida.Core
             {
                 if (ipVersion == 0)
                 {
-                    uint v = (uint)Marshal.ReadInt32(p, offset);
+                    int v = IPAddress.HostToNetworkOrder(Marshal.ReadInt32(p, offset));
                     return new IPAddress(BitConverter.GetBytes(v)).ToString();
                 }
                 var b = new byte[16];

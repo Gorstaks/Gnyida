@@ -54,10 +54,11 @@ namespace Gnyida.Core
         {
             if (string.IsNullOrWhiteSpace(raw)) return "";
             var text = raw!.Trim();
-            if (text.StartsWith("::ffff:", StringComparison.OrdinalIgnoreCase)) text = text.Substring(7);
+
             int pct = text.IndexOf('%');
             if (pct > 0) text = text.Substring(0, pct);
             if (!IPAddress.TryParse(text, out var ip)) return "";
+            if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
             if (IPAddress.IsLoopback(ip) || IPAddress.Any.Equals(ip) || IPAddress.IPv6Any.Equals(ip) || IPAddress.Broadcast.Equals(ip)) return "";
             if (ip.AddressFamily == AddressFamily.InterNetworkV6)
             {
@@ -105,6 +106,10 @@ namespace Gnyida.Core
                 };
             }
         }
+        internal bool RecentlyAlerted(string source, DateTime now)
+        {
+            lock (_gate) return _sources.TryGetValue(source, out var state) && now - state.LastAlert < _cooldown;
+        }
         private void EvictOldest()
         {
             string? oldest = null;
@@ -112,6 +117,70 @@ namespace Gnyida.Core
             foreach (var kv in _sources)
                 if (kv.Value.LastSeen < oldestSeen) { oldestSeen = kv.Value.LastSeen; oldest = kv.Key; }
             if (oldest != null) _sources.Remove(oldest);
+        }
+    }
+    // WFP callbacks can arrive concurrently. Keep a bounded rolling set of address/port
+    // pairs and require breadth per source so many clients retrying one service stay quiet.
+    internal sealed class DistributedPortTracker
+    {
+        internal const int Limit = 4096;
+        private readonly object _gate = new();
+        private readonly Queue<(DateTime At, string Source, int Port)> _events = new();
+        private readonly Dictionary<(string, int), int> _pairs = new();
+        private readonly Dictionary<string, int> _sources = new();
+        private readonly Dictionary<int, int> _ports = new();
+        private int _broadSources;
+        private DateTime _lastAlert, _lastSeen;
+        internal int Count { get { lock (_gate) return _events.Count; } }
+
+        private void Update(string source, int port, int delta)
+        {
+            _pairs.TryGetValue((source, port), out int pair);
+            if (pair + delta == 0) _pairs.Remove((source, port));
+            else _pairs[(source, port)] = pair + delta;
+            if (pair > 0 && pair + delta > 0) return;
+
+            _ports.TryGetValue(port, out int breadth);
+            if (breadth + delta == 0) _ports.Remove(port);
+            else _ports[port] = breadth + delta;
+
+            _sources.TryGetValue(source, out int count);
+            if (count + delta == 0) _sources.Remove(source);
+            else _sources[source] = count + delta;
+            if (count == 3 && delta == 1) _broadSources++;
+            if (count == 4 && delta == -1) _broadSources--;
+        }
+
+        internal DetectionEvent? Observe(string source, int port, DateTime now)
+        {
+            source = PortScanTracker.NormalizeSource(source);
+            if (source.Length == 0 || port < 1 || port > 65535) return null;
+            lock (_gate)
+            {
+                if (now < _lastSeen) return null;
+                _lastSeen = now;
+                while (_events.Count >= Limit || (_events.Count != 0 && now - _events.Peek().At > TimeSpan.FromMinutes(5)))
+                {
+                    var old = _events.Dequeue();
+                    Update(old.Source, old.Port, -1);
+                }
+                _events.Enqueue((now, source, port));
+                Update(source, port, 1);
+                if (_broadSources < 8 || _ports.Count < 32 || now - _lastAlert < TimeSpan.FromMinutes(15)) return null;
+                _lastAlert = now;
+                return new DetectionEvent
+                {
+                    RuleName = "Recon: Multi-source inbound port activity",
+                    ProcessName = "SYSTEM",
+                    SignalType = SignalType.Generic,
+                    Confidence = 0.5,
+                    Tier = DetectionTier.Tier2Indicator,
+                    AuthorizedResponse = ResponseAction.LogOnly,
+                    Evidence = $"Firewall drops covered {_ports.Count} local ports in five minutes. {_broadSources} addresses each reached at least four ports.",
+                    Reasoning = "Distributed probes and legitimate inventory jobs can look alike. Check the original firewall events.",
+                    Metadata = new Dictionary<string, string> { ["Technique"] = "T1046", ["PortObservation"] = "true" }
+                };
+            }
         }
     }
 }

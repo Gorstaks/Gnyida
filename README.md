@@ -14,6 +14,10 @@ Gnyida warns about repeated failures from one address and failures spread across
 
 If the dashboard reports missing logs, check Windows auditing, channel permissions and application logging. Gnyida reports these gaps without changing audit policy. A quiet dashboard cannot confirm that every login was recorded. [See the evidence required and what Windows can miss](docs/CAPABILITY_MATRIX.md#remote-sign-in-evidence).
 
+## What a firewall warning means
+
+Windows may drop traffic to several ports on your PC. Gnyida looks for rapid probes, slower patterns and activity from multiple addresses. The dashboard reports what Windows dropped and warns if the event subscription fails. Authorized inventory tools can trigger the same warnings. [See which events count and where coverage ends](docs/CAPABILITY_MATRIX.md#inbound-firewall-activity).
+
 ## Before you install
 
 - You need Windows 10 or 11, 64-bit, .NET Framework 4.8 and administrator access. The installer adds a background service, a watchdog that restarts it, a tray app and scheduled checks for Windows security fixes.

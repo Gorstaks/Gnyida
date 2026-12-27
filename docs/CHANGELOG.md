@@ -1,5 +1,10 @@
 # Changelog
 
+## [4.3.6] - 2026-12-27
+- Corrected the x64 firewall event layout, IPv4 address order and inbound direction checks. Added an SDK layout check to Windows CI.
+- Added log-only warnings for slower and multi-source port activity, including high ports. Limited repeat drop notices.
+- Added dashboard evidence and subscription gap notices. Tested loopback, outbound traffic, shared services, expiration and bounded history.
+
 ## [4.3.5] - 2026-12-27
 - Added log-only warnings for failures spread across addresses against one or several usernames on a single PC.
 - Added independent readers for Windows OpenSSH and SQL Server login failures.

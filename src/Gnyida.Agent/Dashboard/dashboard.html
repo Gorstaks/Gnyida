@@ -1389,8 +1389,8 @@ function renderEvents(events, containerId) {
                     }
                 }
             }
-            if (type === 'detection' && d.Metadata && d.Metadata.AuthenticationObservation === 'true') {
-                detail = 'Log only. ' + (d.Evidence || 'Review the sign-in logs.');
+            if (type === 'detection' && d.Metadata && (d.Metadata.AuthenticationObservation === 'true' || d.Metadata.PortObservation === 'true')) {
+                detail = 'Log only. ' + (d.Evidence || 'Review the original logs.');
             }
             if (type === 'detection' && d.Metadata && d.Metadata.PrivacyActivity === 'true') {
                 if (d.Metadata.ReviewPriority === 'High') title = 'High-priority review: ' + title;
