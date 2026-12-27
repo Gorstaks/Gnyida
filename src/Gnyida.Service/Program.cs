@@ -758,6 +758,7 @@ namespace Gnyida.Service
                             ("RemoteLogonHardeningGuard",       s => s.GetRequiredService<RemoteLogonHardeningGuard>()),
                             ("RemoteSessionGuard",              s => s.GetRequiredService<RemoteSessionGuard>()),
                             ("BruteForceLogonMonitor",          s => s.GetRequiredService<BruteForceLogonMonitor>()),
+                            ("ApplicationLogonMonitor",         s => s.GetRequiredService<ApplicationLogonMonitor>()),
                             ("LogonGuessingExposureMonitor",    s => s.GetRequiredService<LogonGuessingExposureMonitor>()),
                             ("TokenPrivilegeAuditMonitor",      s => s.GetRequiredService<TokenPrivilegeAuditMonitor>())
                         );
@@ -787,6 +788,7 @@ namespace Gnyida.Service
                     services.AddSingleton<RemoteLogonHardeningGuard>();
                     services.AddSingleton<RemoteSessionGuard>();
                     services.AddSingleton<BruteForceLogonMonitor>();
+                    services.AddSingleton<ApplicationLogonMonitor>();
                     services.AddSingleton<LogonGuessingExposureMonitor>();
                     services.AddSingleton<TokenPrivilegeAuditMonitor>();
 

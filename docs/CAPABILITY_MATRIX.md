@@ -25,7 +25,7 @@ A detection records what the sensor saw. A response records what Gnyida attempte
 | New files and scans | File events provide metadata. Explicit scans and process-start checks can add file and model evidence. | There is no comprehensive scan of every new file before execution. Repeatedly reading files during creation can interfere with installers. |
 | Injection and memory | Image-load events, module identity and bounded inspection of executable memory | Protected processes, limited permissions, brief allocations and unsupported providers create gaps. An unfamiliar module alone does not establish injection. |
 | Credentials | Credential-store access can be correlated with other evidence from the same process lifetime. | A read does not prove theft. A blocked process cannot retract a token already sent. |
-| Online password guessing (Hydra class) | [Burst and sustained failed sign-ins per address](#remote-sign-in-evidence), command lines that have the shape of a login cracker, and processes that open many short connections to one logon port. A read-only check reports whether failed-logon auditing, account lockout and Network Level Authentication are set. | The source address is the peer the PC saw, so NAT and proxies hide the real origin. Private addresses are reported but never firewalled. Inbound tracking requires readable failed-logon events. Guessing from inside WSL2 is visible only through its command line. Slow outbound attempts can stay below connection thresholds. A pooled database client can look the same, so database ports are observation only. |
+| Online password guessing (Hydra class) | [Burst, sustained and distributed failures on this host](#remote-sign-in-evidence), command lines that have the shape of a login cracker, and processes that open many short connections to one logon port. A read-only check reports whether success and failure auditing, account lockout and Network Level Authentication are set. | The source address is the peer the PC saw, so NAT and proxies hide the real origin. Private addresses are reported but never firewalled. Inbound tracking requires readable failed-logon events. Guessing from inside WSL2 is visible only through its command line. Slow outbound attempts can stay below connection thresholds. A pooled database client can look the same, so database ports are observation only. |
 | Offensive tools from the Kali toolset | Command lines that match a known tool by its executable name and its attack arguments: other login crackers, DNS, ICMP and HTTP tunnels, LLMNR and ARP poisoners, pass-the-hash clients, PowerShell attack frameworks in script-block logs. Hosts that probe many closed ports are reported from firewall drop events. Scanners, offline crackers and similar tools are logged without any response. | A renamed binary with unusual arguments is missed, though connection behavior can still catch a login cracker. A scan only shows when the firewall drops the probes, and the source address can be hidden by NAT. Tools that run on another machine or inside WSL2 are not visible. Name matches alone never stop a process. |
 | Process response | Policy checks process identity, can stop a process tree and records observed effects. | Reused process IDs, access denial and children created during response can complicate attribution or leave work running. |
 | Connections and DNS | DNS and socket events, connection polling, firewall policy and adapter changes | Polling can miss short connections. An IP can represent many customers. VPN routes alone do not prove interception. Gnyida does not decrypt general TLS traffic. |
@@ -71,4 +71,29 @@ The service reads Windows Security events 4625 and 4771 for failures and 4624 fo
 
 Missing or generic failure codes can contribute to warnings only. The longer sampling window never supplies evidence for a block. Saved credentials, shared gateways and matching usernames in different domains can still confuse attribution. Verify the source, user and successful session.
 
-The polling window covers 30 seconds, up to 5,000 new records per poll. Backlogs, service restarts, audit gaps and late events can lose evidence. A detected record-number restart clears previous history. State is bounded to 2,048 sources and 512 recent failures per source. Distributed attempts and application logins outside the Windows Security log can go unseen.
+The polling window covers 30 seconds, up to 5,000 new records per poll. Backlogs, service restarts, audit gaps and late events can lose evidence. A detected record-number restart clears previous history. State is bounded to 2,048 sources and 512 recent failures per source.
+
+### Distributed sign-ins
+
+Gnyida keeps independent 15-minute windows for Windows Security, OpenSSH and SQL Server on this PC. A window holds up to 4,096 failures. SQL instances on the same host share one window. Windows records must identify bad passwords, invalid Kerberos pre-authentication or unknown accounts.
+
+| Log-only signal | Minimum failures | Distinct addresses | Distinct usernames |
+| --- | ---: | ---: | ---: |
+| One username | 12 | 5 | 1 |
+| Multiple usernames | 24 | 8 | 6 |
+
+The dashboard reports aggregate counts. No address from this comparison is selected for isolation. Usernames are compared without regard to case. A shared account, roaming devices or repeated retries across a fleet can produce a warning. Hosts do not pool their logs. Proxies and shared addresses can hide the spread.
+
+### Application sign-ins
+
+The application reader polls every 15 seconds and examines up to 2,048 matching records from the past two minutes per channel. It works independently of the Security log. All application findings are log only. A matching Windows event can still be evaluated independently by the Windows rule.
+
+- **OpenSSH** reads server password failures in OpenSSH/Operational event 4 with a recognized English message and remote IP. Key failures, file-only logs and other message layouts may be missed.
+- **SQL Server** reads [event 18456](https://learn.microsoft.com/en-us/sql/relational-databases/errors-events/mssqlserver-18456-database-engine-error) in the Application log from the default or a named SQL instance. It requires a username and a remote IP in the client field. Permissions or a database configuration problem can also cause this error.
+- Neither reader collects passwords or forwards raw application messages. Unsupported web forms, cloud identity providers, other databases and custom application logs require separate monitoring.
+
+### When events are missing
+
+The service checks Windows logon audit policy every 15 minutes. It distinguishes missing success auditing, missing failure auditing and a policy it cannot read. The dashboard reports reader failures and recovery. An absent optional OpenSSH installation is expected. Readable channels can still be empty, misconfigured or missing records.
+
+After a Security reader outage, the service drops prior response evidence. With an existing record cursor it looks back up to five minutes on the first successful poll. Older records can contribute only to distributed warnings. Evidence more than 30 seconds old cannot authorize a response. Records never written or already overwritten cannot be recovered. Check the original logs and permissions before interpreting a quiet period.

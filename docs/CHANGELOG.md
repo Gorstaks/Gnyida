@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.3.5] - 2026-12-27
+- Added log-only warnings for failures spread across addresses against one or several usernames on a single PC.
+- Added independent readers for Windows OpenSSH and SQL Server login failures.
+- Reported missing audit policy coverage, log interruptions and recovery. Cleared response history across outages.
+- Updated the dashboard to show the evidence for sign-in warnings and added tests for sparse data, shared addresses, unsupported messages and recovery.
+
 ## [4.3.4] - 2026-12-27
 - Added a log-only warning for sustained failed remote sign-ins and clarified dashboard response limits.
 - Required account-specific password evidence before a successful login can trigger isolation. Separated unrelated users, unknown accounts and generic failures.

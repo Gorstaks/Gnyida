@@ -585,3 +585,12 @@ test('Tools > Diagnostics loads recovery and metrics, Activity loads incident hi
   assert.ok(pages.find(p => p.id === 'page-events').className.includes('active'));
   assert.ok(calls.includes('loadEventHistory'));
 });
+
+test('authentication observations show escaped evidence instead of the SYSTEM placeholder', () => {
+  const html = render('detection', {
+    RuleName: 'Distributed sign-in failures', ProcessName: 'SYSTEM', ProcessId: 0,
+    Metadata: { AuthenticationObservation: 'true' }, Evidence: '12 failures from 5 addresses <review>'
+  });
+  assert.match(html, /Log only\. 12 failures from 5 addresses &lt;review&gt;/);
+  assert.doesNotMatch(html, /PID 0|<review>/);
+});

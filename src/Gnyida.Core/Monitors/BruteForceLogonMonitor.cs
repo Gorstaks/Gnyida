@@ -36,6 +36,8 @@ namespace Gnyida.Core
         private readonly GnyidaConfig _config;
         private readonly ILogger<BruteForceLogonMonitor> _logger;
         private BruteForceTracker _tracker = new();
+        private DistributedLogonTracker _distributed = new();
+        private readonly LoginLogHealth _health = new();
         private long _lastRecordId;
         public BruteForceLogonMonitor(DetectionEngine detectionEngine, GnyidaConfig config, ILogger<BruteForceLogonMonitor> logger)
         {
@@ -53,7 +55,7 @@ namespace Gnyida.Core
             {
                 try
                 {
-                    await PollAsync(ct).ConfigureAwait(false);
+                    await PollAsync(loggedUnavailable, ct).ConfigureAwait(false);
                     loggedUnavailable = false;
                 }
                 catch (OperationCanceledException) { break; }
@@ -67,14 +69,21 @@ namespace Gnyida.Core
                     if (!loggedUnavailable) _logger.LogWarning(ex, "[BruteForceLogonMonitor] Poll failed; will retry");
                     loggedUnavailable = true;
                 }
+                var transition = _health.Update("Windows Security", !loggedUnavailable);
+                if (transition != null) await _detectionEngine.EmitAsync(transition).ConfigureAwait(false);
                 try { await Task.Delay(PollInterval, ct).ConfigureAwait(false); }
                 catch (OperationCanceledException) { break; }
             }
         }
         internal static bool LogRestarted(long cursor, long newest) => newest > 0 && newest < cursor;
 
-        private async Task PollAsync(CancellationToken ct)
+        internal static bool EligibleForResponseTracking(DateTime eventUtc, DateTime nowUtc)
+            => eventUtc >= nowUtc.AddSeconds(-30) && eventUtc <= nowUtc;
+
+        private async Task PollAsync(bool recovering, CancellationToken ct)
         {
+            // Never authorize isolation from evidence straddling a blind interval.
+            if (recovering) _tracker = new BruteForceTracker();
             if (_lastRecordId > 0)
             {
                 var latest = new EventLogQuery("Security", PathType.LogName, "*") { ReverseDirection = true };
@@ -85,13 +94,17 @@ namespace Gnyida.Core
                     _logger.LogWarning("Security log record numbers restarted. Clearing remote logon history.");
                     _lastRecordId = 0;
                     _tracker = new BruteForceTracker();
+                    _distributed = new DistributedLogonTracker();
+                    await _detectionEngine.EmitAsync(LoginNotice.Create("Security log restarted", "Windows Security",
+                        "Record numbers restarted. Prior sign-in history was cleared and some events may be missing.")).ConfigureAwait(false);
                 }
             }
             // Filter before applying the batch limit so overlapping polls cannot
             // spend their entire budget rereading records already processed.
             var cursor = _lastRecordId.ToString(CultureInfo.InvariantCulture);
+            int lookback = recovering && _lastRecordId > 0 ? 300000 : 30000;
             var query = new EventLogQuery("Security", PathType.LogName,
-                $"*[System[EventRecordID > {cursor} and (EventID=4625 or EventID=4771 or EventID=4624) and TimeCreated[timediff(@SystemTime) <= 30000]]]");
+                $"*[System[EventRecordID > {cursor} and (EventID=4625 or EventID=4771 or EventID=4624) and TimeCreated[timediff(@SystemTime) <= {lookback}]]]");
             var observations = new List<LogonObservation>();
             using (var reader = new EventLogReader(query))
             {
@@ -116,9 +129,15 @@ namespace Gnyida.Core
             }
             foreach (var obs in observations)
             {
-                var verdict = _tracker.Observe(obs);
-                if (verdict.Kind == BruteForceKind.None) continue;
-                await EmitAsync(verdict).ConfigureAwait(false);
+                var now = DateTime.UtcNow;
+                if (obs.TimeUtc > now) continue;
+                if (EligibleForResponseTracking(obs.TimeUtc, now))
+                {
+                    var verdict = _tracker.Observe(obs);
+                    if (verdict.Kind != BruteForceKind.None) await EmitAsync(verdict).ConfigureAwait(false);
+                }
+                var distributed = _distributed.Observe(obs, "Windows Security");
+                if (distributed != null) await _detectionEngine.EmitAsync(distributed).ConfigureAwait(false);
             }
         }
         /// <summary>
@@ -220,6 +239,7 @@ namespace Gnyida.Core
                     Metadata = metadata
                 });
             }
+            metadata["AuthenticationObservation"] = "true";
             string rule = v.Kind == BruteForceKind.Sustained
                 ? "Credential Attack: Sustained Remote Logon Failures"
                 : v.Kind == BruteForceKind.Spray

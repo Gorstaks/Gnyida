@@ -13,7 +13,7 @@ namespace Gnyida.Core
     /// Read-only check of the host conditions that decide whether an online login cracker (THC Hydra and similar)
     /// can work against this machine and whether Gnyida can see it:
     ///   - Failed-logon auditing off: <see cref="BruteForceLogonMonitor"/> reads the Security log, so with failure
-    ///     auditing disabled it sees nothing. This is the most important finding.
+    ///     auditing disabled, remote failures may be absent from that channel.
     ///   - No account lockout: nothing slows a guesser. (Lockout also lets an attacker lock the owner out on purpose,
     ///     so this monitor reports and never changes it. The owner decides.)
     ///   - Remote Desktop enabled without Network Level Authentication: the guesser can reach the logon screen.
@@ -22,10 +22,10 @@ namespace Gnyida.Core
     /// </summary>
     public sealed class LogonGuessingExposureMonitor : BackgroundService
     {
-        private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(6);
+        private static readonly TimeSpan CheckInterval = TimeSpan.FromMinutes(15);
         private static readonly TimeSpan ReemitInterval = TimeSpan.FromHours(24);
         private static readonly Guid LogonSubcategory = new("0CCE9215-69AE-11D9-BED3-505054503030");
-        private const uint AuditFailure = 2;
+        private const uint AuditSuccess = 1, AuditFailure = 2;
         private static readonly Dictionary<int, string> RemoteLogonPorts = new()
         {
             [21] = "FTP", [22] = "SSH", [23] = "Telnet", [445] = "SMB", [3389] = "Remote Desktop", [5900] = "VNC",
@@ -57,7 +57,7 @@ namespace Gnyida.Core
         private async Task CheckAsync()
         {
             var findings = Collect();
-            if (findings.Count == 0) return;
+            if (findings.Count == 0) { _lastFingerprint = ""; return; }
             var fingerprint = string.Join("|", findings);
             var now = DateTime.UtcNow;
             if (fingerprint == _lastFingerprint && now - _lastEmit < ReemitInterval) return;
@@ -78,6 +78,7 @@ namespace Gnyida.Core
                             "Gnyida reports them and changes nothing. Account lockout in particular can be used to lock the owner out, so the owner decides.",
                 Metadata = new Dictionary<string, string>
                 {
+                    ["AuthenticationObservation"] = "true",
                     ["FindingCount"] = findings.Count.ToString(CultureInfo.InvariantCulture),
                     ["Technique"] = "T1110"
                 }
@@ -86,9 +87,7 @@ namespace Gnyida.Core
         internal static List<string> Collect()
         {
             var findings = new List<string>();
-            var audit = ReadLogonFailureAuditing();
-            if (audit == false)
-                findings.Add("Failed-logon auditing is off, so failed remote logons are not recorded and password guessing against this PC is invisible to Gnyida.");
+            findings.AddRange(AuditFindings(ReadLogonAuditFlags()));
             var lockout = ReadLockoutThreshold();
             if (lockout == 0)
                 findings.Add("No account lockout is configured, so nothing slows an online password guesser.");
@@ -99,15 +98,27 @@ namespace Gnyida.Core
                 findings.Add("Remote logon services listening on all interfaces: " + string.Join(", ", exposed) + ".");
             return findings;
         }
-        /// <summary>True when failure auditing is on, false when off, null when it could not be read.</summary>
-        internal static bool? ReadLogonFailureAuditing()
+        internal static IEnumerable<string> AuditFindings(uint? flags)
+        {
+            if (!flags.HasValue)
+            {
+                yield return "Windows logon audit policy could not be read. Sign-in coverage is unknown.";
+                yield break;
+            }
+            if ((flags.Value & AuditFailure) == 0)
+                yield return "Windows logon failure auditing is off. Event 4625 may be missing.";
+            if ((flags.Value & AuditSuccess) == 0)
+                yield return "Windows logon success auditing is off. Event 4624 may be missing, preventing success correlation.";
+        }
+
+        private static uint? ReadLogonAuditFlags()
         {
             IntPtr buffer = IntPtr.Zero;
             try
             {
                 if (!AuditQuerySystemPolicy(new[] { LogonSubcategory }, 1, out buffer) || buffer == IntPtr.Zero) return null;
                 var info = Marshal.PtrToStructure<AuditPolicyInformation>(buffer);
-                return (info.AuditingInformation & AuditFailure) != 0;
+                return info.AuditingInformation;
             }
             catch (Exception) { return null; }
             finally { if (buffer != IntPtr.Zero) AuditFree(buffer); }

@@ -8,7 +8,11 @@ That can stop an attack. A mistake can also close a legitimate program, lose uns
 
 ## What a sign-in warning means
 
-A burst of failed logins or repeated failures over an hour produces a warning. A stale saved password can look the same. Check the user and device before assuming an attack. A successful sign-in after repeated password failures for that user can lead to a public IP block. Shared addresses can affect other people. [See the evidence required and what Windows can miss](docs/CAPABILITY_MATRIX.md#remote-sign-in-evidence).
+Gnyida warns about repeated failures from one address and failures spread across several addresses on this PC. It also checks supported Windows OpenSSH and SQL Server events. A stale saved password or a misconfigured service can look like an attack.
+
+**Log only** means Gnyida recorded a warning. Distributed and application warnings cannot block anyone. A separate Windows rule may block a public IP after repeated password failures and a successful login for the same user from that IP. This can affect other people behind a shared address.
+
+If the dashboard reports missing logs, check Windows auditing, channel permissions and application logging. Gnyida reports these gaps without changing audit policy. A quiet dashboard cannot confirm that every login was recorded. [See the evidence required and what Windows can miss](docs/CAPABILITY_MATRIX.md#remote-sign-in-evidence).
 
 ## Before you install
 
