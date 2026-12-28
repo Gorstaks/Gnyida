@@ -58,6 +58,10 @@ try {
     Write-Host "Private WinRM endpoint ready"
     & "$PSScriptRoot\LiveForwarding.ps1" -RemoteSource $address -ExpectedMarker $token -ProbePassword $secret
 }
+catch {
+    docker exec $name wevtutil qe Microsoft-Windows-WinRM/Operational /rd:true /c:10 /f:text
+    throw
+}
 finally {
     docker rm -f $name
     Set-Item WSMan:\localhost\Client\TrustedHosts -Value ([string]$trusted) -Force

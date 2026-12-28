@@ -63,6 +63,8 @@ try {
     wecutil cs $xmlFile
     if ($LASTEXITCODE) { throw 'Subscription creation failed' }
     if ($RemoteSource) {
+        wecutil ss $subscription /tp:5985 /ct:Negotiate
+        if ($LASTEXITCODE) { throw "Cannot set remote WinRM transport" }
         wecutil ss $subscription /esa:$source /un:gnyidasource\EventProbe /up:$ProbePassword
         if ($LASTEXITCODE) { throw "Source credentials rejected" }
     }
@@ -76,7 +78,13 @@ try {
         Start-Sleep 3
         $events = Get-WinEvent -FilterHashtable @{LogName='ForwardedEvents';Id=437} -MaxEvents 10 -ErrorAction SilentlyContinue
         if ($events | Where-Object { $_.ProviderName -eq 'GnyidaLiveProbe' -and (!$RemoteSource -or $_.MachineName -eq "gnyidasource") -and $_.ToXml().Contains($marker) }) { $delivered = $true; break }
-        if ($i -eq 3) { wecutil gr $subscription }
+        if ($i -eq 3) {
+            wecutil gr $subscription
+            if ($RemoteSource) {
+                wecutil gs $subscription
+                netstat -an | Select-String -SimpleMatch $source
+            }
+        }
     }
     wecutil gr $subscription
     if (!$delivered) {
