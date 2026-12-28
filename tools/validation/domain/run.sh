@@ -14,7 +14,7 @@ test "$(stat -c %s server.iso)" = 5044094976
 echo '3e4fa6d8507b554856fc9ca6079cc402df11a8b79344871669f0251535255325  server.iso' | sha256sum -c -
 secret="Tmp!9$(openssl rand -hex 18)"
 echo "::add-mask::$secret"
-sudo -u "$USER" -g kvm test -w /dev/kvm
+sudo runuser -u "$USER" -g kvm -- test -w /dev/kvm
 # No uplink, host IP, forwarding or exposed VM management port.
 sudo ip link add labbr type bridge
 sudo sysctl -q -w net.ipv6.conf.labbr.disable_ipv6=1
@@ -38,7 +38,7 @@ for n in "${nodes[@]}"; do
   sudo ip link set "gt$i" master labbr up
   qemu-img create -q -f qcow2 "$n.img" 42G
   touch "$n.log"
-  sudo -u "$USER" -g kvm qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 3400 -rtc base=utc -display none -daemonize \
+  sudo runuser -u "$USER" -g kvm -- qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 3400 -rtc base=utc -display none -daemonize \
     -monitor unix:"$n.sock",server=on,wait=off -serial file:"$n.log" -boot order=c,once=d \
     -drive file="$n.img",format=qcow2,if=ide,index=0,cache=writeback \
     -drive file=server.iso,media=cdrom,if=ide,index=2,readonly=on \
@@ -57,6 +57,7 @@ for tick in {1..120}; do
   if ((tick % 8 == 0)); then
     for n in "${nodes[@]}"; do
       du -h "$n.img"
+      if ((tick >= 24)) && [[ $(du -m "$n.img" | cut -f1) -lt 100 ]]; then exit 1; fi
       if [[ ! -s "$n.log" ]]; then
         echo 'screendump screen.ppm' | socat - UNIX-CONNECT:"$n.sock" >/dev/null
         tesseract screen.ppm stdout 2>/dev/null | grep -Ei 'setup|install|error|language|select|getting|prepar|device|disk|windows|region' | head -8 || true
