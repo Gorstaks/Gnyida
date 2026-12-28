@@ -10,10 +10,14 @@ using Xunit;
 
 namespace Gnyida.Tests
 {
+    [CollectionDefinition("Process deadlines", DisableParallelization = true)]
+    public sealed class ProcessDeadlineCollection { }
+
     /// <summary>
     /// Regression guards for the flag and encoding audit: culture-sensitive path trust checks, locale-dependent regex
     /// matching, and a process read whose timeout could never fire.
     /// </summary>
+    [Collection("Process deadlines")]
     public class LocaleAndLaunchAuditTests
     {
         private const string SoftHyphen = "\u00AD";
@@ -138,18 +142,21 @@ namespace Gnyida.Tests
         [Fact]
         public void BoundedProcess_TimeoutFiresOnAChildThatNeverCloses_AndKillsIt()
         {
-            // ping -t never ends. The old ReadToEnd-then-WaitForExit(timeout) pattern would block here forever.
-            var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "ping.exe"), "-t 127.0.0.1")
-            { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
+            // Keep stdin open so set /p waits indefinitely after emitting a locale-independent marker.
+            var psi = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+                "/d /q /c \"echo audit-ready& set /p input=\"")
+            { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardInput = true };
             using var p = Process.Start(psi)!;
-            var clock = Stopwatch.StartNew();
-            string output;
-            try { output = BoundedProcess.ReadOutput(p, 5000); } // generous: a loaded CI runner can take >1.5 s to print the first ping line
+            try
+            {
+                var clock = Stopwatch.StartNew();
+                string output = BoundedProcess.ReadOutput(p, 5000);
+                clock.Stop();
+                Assert.InRange(clock.Elapsed, TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(10));
+                Assert.True(p.WaitForExit(5000), "the hung child was not killed");
+                Assert.Contains("audit-ready", output);
+            }
             finally { if (!p.HasExited) { try { p.Kill(); } catch { } } }
-            clock.Stop();
-            Assert.True(clock.Elapsed < TimeSpan.FromSeconds(10), "returned after " + clock.Elapsed);
-            Assert.True(p.WaitForExit(5000), "the hung child was not killed");
-            Assert.Contains("Pinging", output); // what arrived before the deadline is kept
         }
 
         [Fact]

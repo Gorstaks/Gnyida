@@ -1,6 +1,7 @@
 # Changelog
 
 ## [4.3.8] - 2026-12-28
+- Isolated the process timeout test from concurrent workloads and checked child termination before cleanup using a language-independent output marker.
 - Fixed a false ransomware alert when a PowerShell documentation writer passed command examples as literal JSON data. Added regression tests for commands before and after the data.
 - Checked individual Windows Event Collector sources after a live test showed that an active subscription could still be denied access.
 - Updated the dashboard to distinguish limited coverage from a stopped reader.
