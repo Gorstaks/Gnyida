@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.4.4] - 2026-12-28
+- Fixed PowerShell search-list false positives, event 4104 process attribution and false network correlation. Removed raw text from script and IDS summaries.
+- Restricted process inspection rights and minimized data read by input hooks.
+- Replaced shell-based folder mapping checks with direct session queries. Require corroboration and an exact target before removing a mapping. Verify EFI partition identity before changing drive letters.
+- Updated the Protections dashboard and documented remaining limits.
+
 ## [4.4.3] - 2026-12-28
 Moved the chat-app and wallet vocabulary out of `Gnyida.Core.dll` after a Kaspersky heuristic labeled it a Discord-related trojan. No detection or protection behavior changed.
 - **Why:** the library listed, as plain text, the data folders of every Discord build (stable, PTB, Canary, development), the Telegram Desktop folder, the LevelDB file suffix and a crypto-wallet brand. Gnyida uses them to recognize chat clients, to avoid false alarms and to catch programs that read chat session files. Token-stealing malware carries the same list.

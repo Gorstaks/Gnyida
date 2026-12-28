@@ -33,12 +33,56 @@ namespace Gnyida.Core
             return false;
         }
 
+        // Accept only a complete assignment to an ordinary variable. Never strip
+        // substrings from a larger command, interpolated strings, or qualified names.
+        internal static bool IsLiteralAssignment(string? text)
+        {
+            if (string.IsNullOrEmpty(text) || text!.Length > 32768) return false;
+            int i = 0;
+            void Space() { while (i < text.Length && (text[i] == ' ' || text[i] == '\t')) i++; }
+            bool Take(char c)
+            {
+                if (i >= text.Length || text[i] != c) return false;
+                i++;
+                return true;
+            }
+            Space();
+            if (!Take('$') || i >= text.Length || !char.IsLetter(text[i])) return false;
+            while (i < text.Length && (char.IsLetterOrDigit(text[i]) || text[i] == '_')) i++;
+            Space();
+            if (!Take('=')) return false;
+            do
+            {
+                Space();
+                if (!Take('\'')) return false;
+                while (i < text.Length && text[i] != '\'')
+                {
+                    // PowerShell also recognizes typographic quotation marks.
+                    if (text[i] < ' ' || text[i] > '~') return false;
+                    i++;
+                }
+                if (!Take('\'')) return false;
+                Space();
+            } while (Take(','));
+            return i == text.Length;
+        }
+
+        internal static bool IsPowerShellData(ProcessTelemetry pt)
+        {
+            var name = pt.ProcessName ?? "";
+            return !pt.IsScriptBlockFragment && (pt.IsScriptBlockText || name.Equals("powershell", StringComparison.OrdinalIgnoreCase) ||
+                    name.Equals("powershell.exe", StringComparison.OrdinalIgnoreCase) ||
+                    name.Equals("pwsh", StringComparison.OrdinalIgnoreCase) ||
+                    name.Equals("pwsh.exe", StringComparison.OrdinalIgnoreCase)) &&
+                IsLiteralAssignment(pt.CommandLine);
+        }
+
         public DetectionEvent? Evaluate(FusedTelemetryContext context)
         {
             if (context.TriggeringEvent is ProcessTelemetry pt)
             {
-                var cmd = (pt.CommandLine ?? "").ToLowerInvariant();
-                var image = pt.ImagePath;
+                var cmd = IsPowerShellData(pt) ? "" : (pt.CommandLine ?? "").ToLowerInvariant();
+                var image = (pt.ImagePath ?? "").ToLowerInvariant();
 
                 // Custom check for symlink/junction abuse targeting system folders (BlueHammer, etc.)
                 if ((cmd.Contains("mklink") || 
@@ -73,7 +117,7 @@ namespace Gnyida.Core
                         // to avoid false positives from substring matches
                         if (category.StartsWith("APTTool:", StringComparison.Ordinal))
                         {
-                            var fileName = Path.GetFileNameWithoutExtension(pt.ImagePath).ToLowerInvariant();
+                            var fileName = Path.GetFileNameWithoutExtension(image).ToLowerInvariant();
                             bool isExactFilename = fileName.Equals(pattern);
                             // Check for word boundary in command line: pattern preceded/followed by non-alphanumeric
                             bool hasWordBoundary = HasWordBoundaryMatch(cmd, pattern);

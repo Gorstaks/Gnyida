@@ -128,7 +128,8 @@ namespace Gnyida.Core
 
             if (currentSignals.Count < 2) return;
 
-            var types = new HashSet<SignalType>(currentSignals.Select(s => s.SignalType));
+            var types = new HashSet<SignalType>(currentSignals.Where(s => s.SignalType != SignalType.NetworkC2 ||
+                s.RuleName != nameof(AttackToolsRule)).Select(s => s.SignalType));
             var distinctRules = currentSignals.Select(s => s.RuleName).Distinct().Count();
 
             // Highest confidence composites first (return on match).

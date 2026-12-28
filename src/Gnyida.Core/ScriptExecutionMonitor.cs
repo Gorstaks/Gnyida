@@ -147,19 +147,15 @@ namespace Gnyida.Core
                 {
                     using (record)
                     {
-                        var scriptBlock = record.Properties?.Count > 2
-                            ? record.Properties[2]?.Value?.ToString()
-                            : null;
-
-                        if (string.IsNullOrEmpty(scriptBlock)) continue;
+                        var fields = record.Properties;
+                        if (fields == null || fields.Count < 3) continue;
+                        var scriptBlock = fields[2].Value?.ToString();
+                        if (string.IsNullOrEmpty(scriptBlock) ||
+                            IsDataOnlyBlock(scriptBlock!, fields[0].Value, fields[1].Value)) continue;
 
                         var matchedPatterns = MatchMaliciousPatterns(scriptBlock!);
 
                         if (matchedPatterns.Count == 0) continue;
-
-                        var alertKey = $"ScriptBlock:{matchedPatterns[0]}";
-                        if (_recentAlerts.ContainsKey(alertKey)) continue;
-                        _recentAlerts[alertKey] = DateTime.UtcNow;
 
                         // Scale confidence with pattern count
                         double confidence = matchedPatterns.Count switch
@@ -174,20 +170,29 @@ namespace Gnyida.Core
                         // Tier1 kill for AMSI bypass, credential theft, or Gnyida targeting
                         bool isCritical = IsCriticalScriptMatch(matchedPatterns);
 
-                        int pid = 0;
+                        // 4104 payload field zero is the fragment number. Only the event header identifies the writer.
+                        int pid = record.ProcessId ?? 0;
                         string processName = "powershell";
                         try
                         {
-                            pid = Convert.ToInt32(record.Properties?[0]?.Value ?? 0);
-                            processName = GetProcessNameSafe(pid);
+                            if (pid > 0 && record.TimeCreated.HasValue)
+                            {
+                                using var process = Process.GetProcessById(pid);
+                                if (process.StartTime.ToUniversalTime() <= record.TimeCreated.Value.ToUniversalTime())
+                                    processName = process.ProcessName;
+                                else pid = 0;
+                            }
+                            else pid = 0;
                         }
-                        catch (Exception ex) { _logger.LogDebug(ex, "[ScriptExecutionMonitor] CheckScriptBlockLogging failed"); }
+                        catch (Exception ex) { pid = 0; _logger.LogDebug(ex, "Cannot verify script event process"); }
+                        isCritical &= pid > 0;
+                        var alertKey = $"ScriptBlock:{pid}:{isCritical}:{matchedPatterns[0]}";
+                        if (!_recentAlerts.TryAdd(alertKey, DateTime.UtcNow)) continue;
 
                         await _detectionEngine.EmitAsync(new DetectionEvent
                         {
                             RuleName = "Script: Malicious PowerShell Script Block",
-                            Evidence = $"Matched {matchedPatterns.Count} patterns: [{string.Join(", ", matchedPatterns.Take(5))}]. " +
-                                       $"Script snippet: {scriptBlock![..Math.Min(200, scriptBlock!.Length)]}...",
+                            Evidence = $"Matched {matchedPatterns.Count} patterns: [{string.Join(", ", matchedPatterns.Take(5))}].",
                             Reasoning = "PowerShell Script Block Logging (Event 4104) captured deobfuscated script content " +
                                         "containing known attack tool signatures. This bypasses command-line obfuscation " +
                                         "since the AMSI/ScriptBlock layer sees the final decoded content.",
@@ -530,15 +535,9 @@ namespace Gnyida.Core
             return matchedPatterns.Any(p => CriticalScriptMarkers.Any(m => p.Contains(m)));
         }
 
-        private static string GetProcessNameSafe(int pid)
-        {
-            try
-            {
-                using var p = Process.GetProcessById(pid);
-                return p.ProcessName;
-            }
-            catch { return "unknown"; }
-        }
+        // Never disregard a fragment of a larger script, even when it resembles a literal assignment.
+        internal static bool IsDataOnlyBlock(string text, object? number, object? total) =>
+            number?.ToString() == "1" && total?.ToString() == "1" && AttackToolsRule.IsLiteralAssignment(text);
 
         private static string GetProcessCommandLine(int pid)
         {

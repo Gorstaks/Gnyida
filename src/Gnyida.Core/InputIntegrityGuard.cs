@@ -196,6 +196,9 @@ namespace Gnyida.Core
 
         private const int WH_KEYBOARD_LL = 13;
         private const int WH_MOUSE_LL = 14;
+        private static readonly int KeyboardFlagsOffset = Marshal.OffsetOf<KBDLLHOOKSTRUCT>(nameof(KBDLLHOOKSTRUCT.flags)).ToInt32();
+        private static readonly int MouseFlagsOffset = Marshal.OffsetOf<MSLLHOOKSTRUCT>(nameof(MSLLHOOKSTRUCT.flags)).ToInt32();
+
         private const uint LLKHF_INJECTED = 0x10;
         private const uint LLMHF_INJECTED = 0x01;
         private const uint WM_QUIT = 0x0012;
@@ -378,8 +381,7 @@ namespace Gnyida.Core
             {
                 if (nCode >= 0)
                 {
-                    var data = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
-                    if ((data.flags & LLKHF_INJECTED) != 0)
+                    if (lParam != IntPtr.Zero && (Marshal.ReadInt32(lParam, KeyboardFlagsOffset) & LLKHF_INJECTED) != 0)
                     {
                         _injectedKeyEvents.Enqueue(DateTime.UtcNow);
                         Interlocked.Increment(ref _injectedKeyTotal);
@@ -397,8 +399,7 @@ namespace Gnyida.Core
             {
                 if (nCode >= 0)
                 {
-                    var data = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
-                    if ((data.flags & LLMHF_INJECTED) != 0)
+                    if (lParam != IntPtr.Zero && (Marshal.ReadInt32(lParam, MouseFlagsOffset) & LLMHF_INJECTED) != 0)
                     {
                         _injectedMouseEvents.Enqueue(DateTime.UtcNow);
                         Interlocked.Increment(ref _injectedMouseTotal);

@@ -11,6 +11,83 @@ namespace Gnyida.Tests
     /// </summary>
     public class AttackPatternTests
     {
+        [Theory]
+        [InlineData("$lex='cobalt|beacon|ransom|DownloadString'")]
+        [InlineData("$terms = 'cobalt', 'beacon', 'DownloadString'")]
+        public void SearchDataDoesNotTriggerProcessRules(string text)
+        {
+            var pt = new ProcessTelemetry { ProcessId = 42, ProcessName = "powershell",
+                ImagePath = @"C:\Windows\powershell.exe", CommandLine = text };
+            var ctx = MakeContext(pt);
+            Assert.Null(new AttackToolsRule().Evaluate(ctx));
+            Assert.Null(new IdsCommandLineRule().Evaluate(ctx));
+            Assert.True(ScriptExecutionMonitor.IsDataOnlyBlock(text, 1, 1));
+            Assert.False(ScriptExecutionMonitor.IsDataOnlyBlock(text, 1, 2));
+            Assert.False(ScriptExecutionMonitor.IsDataOnlyBlock(text, 2, 2));
+            pt.IsScriptBlockText = pt.IsScriptBlockFragment = true;
+            Assert.NotNull(new AttackToolsRule().Evaluate(ctx));
+            Assert.NotNull(new AttackToolsRule().Evaluate(MakeContext(new ProcessTelemetry
+            {
+                ProcessName = "powershell", ImagePath = @"C:\Temp\cobalt.exe", CommandLine = text
+            })));
+        }
+
+        [Theory]
+        [InlineData("$terms='a'; cobalt")]
+        [InlineData("cobalt; $terms='a'")]
+        [InlineData("$terms='a' + (cobalt)")]
+        [InlineData("$terms=\"$(cobalt)\"")]
+        [InlineData("$terms='cobalt")]
+        [InlineData("$terms='x\u2019; cobalt; # '")]
+        [InlineData("$env:Path='cobalt'")]
+        public void MixedAndAmbiguousCommandsStillReachTheRule(string text)
+        {
+            Assert.False(AttackToolsRule.IsLiteralAssignment(text));
+            var hit = new AttackToolsRule().Evaluate(MakeContext(new ProcessTelemetry
+            {
+                ProcessName = "pwsh.exe", ImagePath = @"C:\Tools\pwsh.exe", CommandLine = text
+            }));
+            Assert.NotNull(hit);
+            Assert.Equal(ResponseAction.KillProcessTree, hit!.AuthorizedResponse);
+        }
+
+        [Fact]
+        public async System.Threading.Tasks.Task ToolTextDoesNotSupplyNetworkEvidence()
+        {
+            var engine = new BehavioralCorrelationEngine();
+            var names = new System.Collections.Generic.List<string>();
+            engine.Initialize(e => { names.Add(e.RuleName); return System.Threading.Tasks.Task.CompletedTask; });
+            DetectionEvent Signal(string rule, SignalType type) => new DetectionEvent
+            {
+                RuleName = rule, SignalType = type, ProcessId = 9123, ProcessName = "powershell",
+                Timestamp = DateTime.UtcNow, Confidence = 0.9
+            };
+            await engine.RegisterSignalAsync(Signal("IdsCommandLineRule", SignalType.SuspiciousProcess));
+            await engine.RegisterSignalAsync(Signal("AttackToolsRule", SignalType.NetworkC2));
+            Assert.DoesNotContain("Dropped Payload Active", names);
+            await engine.RegisterSignalAsync(Signal("Network beacon monitor", SignalType.NetworkC2));
+            Assert.Contains("Dropped Payload Active", names);
+        }
+
+        [Fact]
+        public void InspectionAccessAndSubstTargetsAreRestricted()
+        {
+            Assert.True(VolumeMountMonitor.IsEfiType("{C12A7328-F81F-11D2-BA4B-00A0C93EC93B}"));
+            Assert.False(VolumeMountMonitor.IsEfiType("EFI"));
+            Assert.False(VolumeMountMonitor.IsEfiType(null));
+            Assert.True(NativeProcessMemory.IsInspectionAccess(0x410));
+            Assert.True(NativeProcessMemory.IsInspectionAccess(0x40));
+            foreach (uint mask in new uint[] { 0, 1, 2, 8, 0x20, 0x50, 0x1fffff })
+                Assert.False(NativeProcessMemory.IsInspectionAccess(mask));
+            const string mapping = @"\??\D:\work";
+            Assert.True(VolumeMountMonitor.MayRemoveMapping(mapping, mapping));
+            Assert.False(VolumeMountMonitor.MayRemoveMapping(mapping, @"\??\D:\other"));
+            Assert.False(VolumeMountMonitor.MayRemoveMapping(mapping, null));
+            Assert.False(VolumeMountMonitor.IsSubstTarget(@"\Device\HarddiskVolume1"));
+            Assert.False(VolumeMountMonitor.IsSubstTarget(@"\??\Volume{abc}"));
+            Assert.False(VolumeMountMonitor.IsSubstTarget(mapping + "\0old"));
+        }
+
         private static FusedTelemetryContext MakeContext(TelemetryEvent te)
         {
             return new FusedTelemetryContext

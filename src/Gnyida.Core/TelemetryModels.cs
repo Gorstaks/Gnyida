@@ -24,6 +24,7 @@ namespace Gnyida.Core
         /// (detection rules, documentation, test fixtures), so keyword matches on it are not behavior.
         /// </summary>
         public bool IsScriptBlockText { get; set; }
+        public bool IsScriptBlockFragment { get; set; }
     }
 
     public class NetworkTelemetry : TelemetryEvent

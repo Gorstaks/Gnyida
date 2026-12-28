@@ -6,6 +6,12 @@ That can stop an attack. A mistake can also close a legitimate program, lose uns
 
 [Download Gnyida](https://github.com/Gorstaks/Gnyida/releases/latest) · [What it can and cannot stop](docs/CAPABILITY_MATRIX.md) · [What changed](docs/CHANGELOG.md)
 
+## Why a PowerShell command can trigger a warning
+
+Gnyida checks script text as well as running programs. A list of search terms can contain names of attack tools. The tool rules now ignore a standalone assignment of plain, single-quoted strings. Commands mixed with those strings still get checked. An alert naming a tool does not prove that the PC contacted a remote server.
+
+Gnyida also reports new drive letters mapped to folders. Developers use these mappings too. [See the response limits and privacy details](docs/CAPABILITY_MATRIX.md#script-and-device-checks).
+
 ## What a sign-in warning means
 
 Gnyida warns about repeated failures from one address and failures spread across several addresses on this PC. It also checks supported Windows OpenSSH, SQL Server and IIS web and FTP logs. The dashboard shows separate IIS web and FTP failure counts for the last 15 minutes. A stale saved password or a misconfigured service can look like an attack.

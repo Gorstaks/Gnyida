@@ -6,7 +6,7 @@ namespace Gnyida.Core
 {
     /// <summary>
     /// Remote process inspection primitives used by the EDR engine.
-    /// Standard read-only inspection and handle operations - transparent to AV scanners.
+    /// Allows query and read access or a dedicated handle-duplication request.
     /// </summary>
     internal static class NativeProcessMemory
     {
@@ -88,8 +88,16 @@ namespace Gnyida.Core
             return !(SkipGameProcesses && SecurityValidation.IsGameOrAntiCheatPath(imagePath));
         }
 
+        internal static bool IsInspectionAccess(uint access)
+        {
+            const uint duplicateHandle = 0x0040;
+            return access == duplicateHandle ||
+                (access != 0 && (access & ~(AccessQuery | AccessQueryLimited | AccessVmRead)) == 0);
+        }
+
         public static IntPtr OpenRemoteHandle(uint access, int pid)
         {
+            if (pid <= 0 || !IsInspectionAccess(access)) return IntPtr.Zero;
             // Central gate: never grant VM_READ to game / unresolved PIDs.
             if ((access & AccessVmRead) != 0 && !CanInspect(pid))
                 return IntPtr.Zero;

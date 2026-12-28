@@ -523,7 +523,7 @@ namespace Gnyida.Core
 
             // 4104 v1: MessageNumber(uint32), MessageTotal(uint32), ScriptBlockText,
             // ScriptBlockId, Path. Never reinterpret the binary counters as script text.
-            string scriptBlock = PowerShellScriptBlockPayload.Read(evt);
+            string scriptBlock = PowerShellScriptBlockPayload.Read(evt, out bool fragment);
             if (string.IsNullOrEmpty(scriptBlock)) return;
 
             int pid = evt.ProcessId;
@@ -538,6 +538,7 @@ namespace Gnyida.Core
                 ProcessId = pid,
                 CommandLine = scriptBlock,
                 IsScriptBlockText = true,
+                IsScriptBlockFragment = fragment,
                 ImagePath = "",
                 ParentProcessName = "",
                 Timestamp = evt.Timestamp

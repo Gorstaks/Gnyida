@@ -43,15 +43,11 @@ namespace Gnyida.Core
         public DetectionEvent? Evaluate(FusedTelemetryContext context)
         {
             if (context.TriggeringEvent is not ProcessTelemetry pt) return null;
-            if (string.IsNullOrEmpty(pt.CommandLine)) return null;
+            if (string.IsNullOrEmpty(pt.CommandLine) || AttackToolsRule.IsPowerShellData(pt)) return null;
 
             foreach (var (patternName, rx) in Patterns)
             {
                 if (!rx.IsMatch(pt.CommandLine)) continue;
-
-                // Truncate the command line in the evidence to keep logs bounded.
-                var cmd = pt.CommandLine!;
-                var truncated = cmd.Length > 200 ? cmd.Substring(0, 200) + "..." : cmd;
 
                 return new DetectionEvent
                 {
@@ -62,7 +58,7 @@ namespace Gnyida.Core
                     Confidence         = 0.60,
                     Tier               = DetectionTier.Tier2Indicator, // Tier 2 - LogOnly, feeds correlation
                     AuthorizedResponse = ResponseAction.LogOnly,
-                    Evidence           = $"IDS command-line pattern '{patternName}' matched: {truncated}",
+                    Evidence           = $"IDS command-line pattern '{patternName}' matched.",
                     Reasoning          = "Command line matches a known LOLBin / evasion pattern. This is a " +
                                          "Tier2 indicator only (LogOnly) - a command-line pattern alone never " +
                                          "authorizes a response; it feeds the correlation engine."
