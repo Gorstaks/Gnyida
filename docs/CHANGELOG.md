@@ -1,5 +1,9 @@
 # Changelog
 
+## [4.4.5] - 2026-12-28
+Made DLL-unload detection operational on a running system.
+- **Fixed:** `MemoryBehaviorAnalyzer` enumerated every process's modules and ran the unload identity check only ONCE, on the first timer tick (`if (baseline)`). After startup it did nothing but prune caches, so a DLL injected into an already-running process was never re-examined and never unloaded unless an ETW ImageLoad event happened to catch it. It now re-enumerates on every 5s tick. The per-PID first-sight cache means only newly mapped modules do real work, so steady-state cost stays low while post-startup injections are now caught and remediated.
+
 ## [4.4.4] - 2026-12-28
 - Fixed PowerShell search-list false positives, event 4104 process attribution and false network correlation. Removed raw text from script and IDS summaries.
 - Restricted process inspection rights and minimized data read by input hooks.

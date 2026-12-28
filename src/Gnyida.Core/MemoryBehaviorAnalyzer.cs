@@ -45,29 +45,29 @@ namespace Gnyida.Core
         {
             try
             {
-                bool baseline = Interlocked.Exchange(ref _baselineEnumDone, 1) == 0;
-                if (baseline)
+                // Re-enumerate EVERY tick, not just the first. A DLL injected after startup must
+                // still be caught; the per-PID first-sight cache inside CheckAndUnloadAsync means
+                // only newly mapped modules do real work, so the steady-state cost stays low.
+                Interlocked.Exchange(ref _baselineEnumDone, 1);
+                foreach (var proc in Process.GetProcesses())
                 {
-                    foreach (var proc in Process.GetProcesses())
+                    try
                     {
-                        try
-                        {
-                            if (proc.Id <= 4) continue;
-                            var name = proc.ProcessName;
-                            var path = SecurityValidation.GetProcessImagePath(proc.Id);
-                            if (!NativeProcessMemory.CanInspect(proc.Id, path))
-                                continue;
-                            _ = _dllUnloadEngine
-                                .CheckAndUnloadAsync(proc.Id, name)
-                                .GetAwaiter().GetResult();
-                        }
-                        catch (System.ComponentModel.Win32Exception ex) { _logger.LogDebug(ex, "[MemoryBehaviorAnalyzer] ScanMemory failed"); }
-                        catch (InvalidOperationException ex) { _logger.LogDebug(ex, "[MemoryBehaviorAnalyzer] ScanMemory failed"); }
-                        catch (Exception ex) { _logger.LogDebug(ex, "[MemoryBehaviorAnalyzer] ScanMemory failed"); }
-                        finally
-                        {
-                            proc.Dispose();
-                        }
+                        if (proc.Id <= 4) continue;
+                        var name = proc.ProcessName;
+                        var path = SecurityValidation.GetProcessImagePath(proc.Id);
+                        if (!NativeProcessMemory.CanInspect(proc.Id, path))
+                            continue;
+                        _ = _dllUnloadEngine
+                            .CheckAndUnloadAsync(proc.Id, name)
+                            .GetAwaiter().GetResult();
+                    }
+                    catch (System.ComponentModel.Win32Exception ex) { _logger.LogDebug(ex, "[MemoryBehaviorAnalyzer] ScanMemory failed"); }
+                    catch (InvalidOperationException ex) { _logger.LogDebug(ex, "[MemoryBehaviorAnalyzer] ScanMemory failed"); }
+                    catch (Exception ex) { _logger.LogDebug(ex, "[MemoryBehaviorAnalyzer] ScanMemory failed"); }
+                    finally
+                    {
+                        proc.Dispose();
                     }
                 }
 
