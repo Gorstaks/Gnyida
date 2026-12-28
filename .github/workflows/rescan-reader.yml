@@ -35,7 +35,7 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.run }}
       - name: Scan archived reader without loading it
-        shell: powershell
+        shell: pwsh
         run: |
           $file = Join-Path $env:RUNNER_TEMP 'reader\Gnyida.Core.dll'
           Write-Host "Reader SHA256 $((Get-FileHash -LiteralPath $file).Hash)"
