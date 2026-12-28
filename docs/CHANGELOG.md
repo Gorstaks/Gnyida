@@ -1,5 +1,10 @@
 # Changelog
 
+## [4.3.9] - 2026-12-28
+- Show separate IIS web and FTP failure counts in the dashboard and clarify which forwarded Security events are read.
+- Verified one real IIS FTP rejection and replayed the logged row at both sides of the alert threshold. Fixed test adapter selection on multi-adapter runners.
+- Verified remote collector delivery from a Server Core container over private WinRM. Set the subscription transport explicitly after a live timeout. See [test limits](CAPABILITY_MATRIX.md#live-reader-validation).
+
 ## [4.3.8] - 2026-12-28
 - Isolated the process timeout test from concurrent workloads and checked child termination before cleanup using a language-independent output marker.
 - Fixed a false ransomware alert when a PowerShell documentation writer passed command examples as literal JSON data. Added regression tests for commands before and after the data.
