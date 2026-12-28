@@ -56,13 +56,45 @@ try {
         $writer.Flush()
         if ($reader.ReadLine() -notlike '221*') { throw 'IIS FTP did not close the session' }
     } finally { $client.Dispose() }
+    $appcmd = "$env:windir\System32\inetsrv\appcmd.exe"
+    & $appcmd set site GnyidaFtp /ftpServer.security.authentication.basicAuthentication.enabled:true /ftpServer.security.ssl.controlChannelPolicy:SslAllow /ftpServer.security.ssl.dataChannelPolicy:SslAllow
+    if ($LASTEXITCODE) { throw 'Loopback FTP configuration failed' }
+    # One deliberately nonexistent identity. Never submit an actual account or secret.
+    $request = [Net.FtpWebRequest]::Create('ftp://127.0.0.1:18438/')
+    $request.Proxy = $null
+    $request.Timeout = 10000
+    $request.Method = [Net.WebRequestMethods+Ftp]::ListDirectory
+    $request.Credentials = [Net.NetworkCredential]::new(('ci' + [guid]::NewGuid().ToString('N').Substring(0,14)), 'invalid-fixture')
+    try { $request.GetResponse().Dispose(); throw 'Unexpected FTP access' }
+    catch [Net.WebException] {
+        $reply = $_.Exception.Response
+        if (!$reply -or [int]$reply.StatusCode -ne 530) { throw }
+        $reply.Dispose()
+    }
     Stop-Service FTPSVC
     $ftpDir = Join-Path $env:SystemDrive 'inetpub\logs\LogFiles\FTPSVC438'
     $file = Get-ChildItem $ftpDir -Filter '*.log' | Select-Object -First 1
     if (!$file -or !(Select-String -LiteralPath $file.FullName -Pattern 'QUIT|ControlChannelClosed')) { throw 'No FTP log evidence' }
     $ftpRead = Invoke-LiveRead $monitor
     if ($ftpRead.Scope -notlike 'Reviewed 2 *' -or $ftpRead.Events.RuleName -match 'FTPSVC') { throw 'FTP baseline failed' }
-    Write-Host 'IIS FTP log read and ordinary disconnect ignored'
+    $rows = Get-Content $file.FullName
+    $header = $rows | Where-Object { $_ -like '#Fields:*' } | Select-Object -Last 1
+    $failure = @($rows | Where-Object { $_ -match ' PASS ' -and $_ -match ' 530 ' })
+    if ($failure.Count -ne 1 -or !$header) { throw 'Expected one rejected FTP PASS record' }
+    # Replay only the observed row with a documentation address. Preserve loopback exclusion.
+    $row = $failure[0].Replace(' 127.0.0.1 ', ' 192.0.2.45 ')
+    $fixture = Join-Path $env:SystemDrive 'inetpub\logs\LogFiles\FTPSVC439'
+    New-Item $fixture -ItemType Directory | Out-Null
+    $path = Join-Path $fixture 'replay.log'
+    @($header) + (@($row) * 9) | Set-Content -Encoding ASCII $path
+    if ((Invoke-LiveRead $monitor).Events.RuleName -match 'FTPSVC') { throw 'Early FTP alert' }
+    Add-Content -Encoding ASCII $path $row
+    if ((Invoke-LiveRead $monitor).Events.RuleName -notcontains 'Repeated sign-in failures on FTPSVC439') {
+        Write-Host $header
+        Write-Host ($row -replace '[^ 0-9]+','x')
+        throw 'Real IIS FTP failure format missed'
+    }
+    Write-Host 'FTP rejection verified, loopback ignored, replay threshold passed'
 }
 finally {
     if (Test-Path 'IIS:\Sites\GnyidaFtp') { Remove-Website -Name GnyidaFtp }

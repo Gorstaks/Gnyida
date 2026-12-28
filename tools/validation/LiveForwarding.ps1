@@ -1,9 +1,10 @@
+param($RemoteSource, $ExpectedMarker, $ProbePassword)
 . "$PSScriptRoot\LiveReader.ps1"
 $monitor = New-LiveReader ForwardedSignInMonitor
 $subscription = 'GnyidaLoopback'
 $marker = [guid]::NewGuid().ToString()
 $xmlFile = Join-Path $env:RUNNER_TEMP 'GnyidaLoopback.xml'
-# The only source is localhost. Use the existing Windows collector service identity.
+$source = if ($RemoteSource) { $RemoteSource } else { "localhost" }
 Set-Service WinRM -StartupType Manual
 Start-Service WinRM
 if (!(Get-ChildItem WSMan:\localhost\Listener)) {
@@ -13,7 +14,7 @@ wecutil qc /q
 if ($LASTEXITCODE) { throw 'WEC setup failed' }
 wevtutil sl ForwardedEvents /e:true
 if ($LASTEXITCODE) { throw 'Cannot enable collector channel' }
-New-EventLog -LogName Application -Source GnyidaLiveProbe
+if (!$RemoteSource) { New-EventLog -LogName Application -Source GnyidaLiveProbe } else { $marker = $ExpectedMarker }
 @'
 <Subscription xmlns="http://schemas.microsoft.com/2006/03/windows/events/subscription">
   <SubscriptionId>GnyidaLoopback</SubscriptionId>
@@ -35,6 +36,7 @@ $serviceSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-20')
 $principal = $serviceSid.Translate([Security.Principal.NTAccount]).Value
 $groups = @()
 try {
+    if (!$RemoteSource) {
     foreach ($sid in 'S-1-5-32-573','S-1-5-32-580') {
         if (!(Get-LocalGroupMember -SID $sid | Where-Object { $_.SID -eq $serviceSid })) {
             Add-LocalGroupMember -SID $sid -Member $principal
@@ -52,19 +54,28 @@ try {
     Set-Item -LiteralPath $acl.PSPath -Value $descriptor.GetSddlForm('All') -Force
     Stop-Service Wecsvc
     Restart-Service WinRM -Force
+    } else {
+        $config = [xml](Get-Content $xmlFile -Raw)
+        $config.Subscription.EventSources.EventSource.Address = $source
+        $config.Save($xmlFile)
+    }
     Start-Service Wecsvc
     wecutil cs $xmlFile
     if ($LASTEXITCODE) { throw 'Subscription creation failed' }
+    if ($RemoteSource) {
+        wecutil ss $subscription /esa:$source /un:gnyidasource\EventProbe /up:$ProbePassword
+        if ($LASTEXITCODE) { throw "Source credentials rejected" }
+    }
     wecutil ss $subscription /e:true
     if ($LASTEXITCODE) { throw 'Cannot configure local event source' }
-    Write-EventLog -LogName Application -Source GnyidaLiveProbe -EventId 437 -EntryType Information -Message $marker
+    if (!$RemoteSource) { Write-EventLog -LogName Application -Source GnyidaLiveProbe -EventId 437 -EntryType Information -Message $marker }
     $initial = Invoke-LiveRead $monitor
     if ($initial.Scope -like 'Standby*') { throw 'Collector channel was not read' }
     $delivered = $false
     for ($i=0; $i -lt 24; $i++) {
         Start-Sleep 3
         $events = Get-WinEvent -FilterHashtable @{LogName='ForwardedEvents';Id=437} -MaxEvents 10 -ErrorAction SilentlyContinue
-        if ($events | Where-Object { $_.ProviderName -eq 'GnyidaLiveProbe' -and $_.ToXml().Contains($marker) }) { $delivered = $true; break }
+        if ($events | Where-Object { $_.ProviderName -eq 'GnyidaLiveProbe' -and (!$RemoteSource -or $_.MachineName -eq "gnyidasource") -and $_.ToXml().Contains($marker) }) { $delivered = $true; break }
         if ($i -eq 3) { wecutil gr $subscription }
     }
     wecutil gr $subscription
@@ -77,12 +88,12 @@ try {
     $result = Invoke-LiveRead $monitor
     if ($result.Scope -notlike 'Reviewed*') { throw 'Delivered marker but runtime status was not healthy' }
     if ($result.Events.Count) { throw 'An unrelated event produced an alert' }
-    wecutil ss $subscription /esa:localhost /ese:false
+    wecutil ss $subscription /esa:$source /ese:false
     if ($LASTEXITCODE) { throw 'Cannot disable test source' }
     Start-Sleep 3
     $gap = Invoke-LiveRead $monitor
     if ($gap.Scope -notlike 'Limited:*') { throw 'Disabled source was reported healthy' }
-    wecutil ss $subscription /esa:localhost /ese:true
+    wecutil ss $subscription /esa:$source /ese:true
     if ($LASTEXITCODE) { throw 'Cannot enable test source' }
     Stop-Service Wecsvc
     $stopped = Invoke-LiveRead $monitor
@@ -98,7 +109,7 @@ try {
 finally {
     Start-Service Wecsvc
     wecutil ds $subscription
-    if ($acl) { Set-Item -LiteralPath $acl.PSPath -Value $original -Force }
+    if (!$RemoteSource -and $acl) { Set-Item -LiteralPath $acl.PSPath -Value $original -Force }
     foreach ($sid in $groups) { Remove-LocalGroupMember -SID $sid -Member $principal }
     $monitor.Dispose()
 }

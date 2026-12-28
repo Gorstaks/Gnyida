@@ -285,7 +285,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [LiveIis, LiveForwarding]
+        fixture: [LiveIis, LiveForwarding, LiveRemote]
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
