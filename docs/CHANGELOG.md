@@ -10,6 +10,9 @@ Moved more detection vocabulary out of `Gnyida.Core.dll` after VirusTotal engine
 - **What changed:** those lists now live in the compressed indicator resource, as the attack-tool names already did. The code reads them at start-up and matches exactly as before.
 - **Not changed:** the input-hook monitor, process-memory scanner and token functions still need their Windows imports. Signing the binaries is the remaining step that would help most.
 ## [4.4.1] - 2026-12-28
+- Added a disposable domain test for live member 4625 and domain controller 4771 delivery. See [validation and limitations](CAPABILITY_MATRIX.md#disposable-domain-validation).
+- Split the dashboard counts by event ID and added guidance for unavailable sources reporting WEF error 5004.
+
 Reduced what antivirus engines see in `Gnyida.Core.dll`. No detection or protection behavior changed.
 - **Imports:** the three private copies of the Windows data-protection (DPAPI) imports in the config, cache and verdict stores now use the framework's `ProtectedData`. Existing encrypted files still decrypt. Reputation engines treat a decrypt-data import in an unsigned library as a credential-stealer feature.
 - **Fix:** one store released the system-allocated decrypt output with the wrong free function. The framework call removes that mismatch.
