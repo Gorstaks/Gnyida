@@ -131,6 +131,34 @@ namespace Gnyida.Tests
         }
 
         [Theory]
+        [InlineData(1, 0, 0)]
+        [InlineData(2, 1, 0)]
+        [InlineData(3, 1, 1)]
+        [InlineData(4, 1, 1)]
+        public void SubscriptionHealthRequiresEnabledActiveSources(int state, int expected, int failures)
+        {
+            var health = new CollectorHealth.Summary { Enabled = 1 };
+            health.AddSource(state);
+            Assert.Equal(expected, health.Checked);
+            Assert.Equal(failures, health.Unavailable);
+            Assert.Equal(state == 2, health.Warning() == null);
+        }
+
+        [Fact]
+        public void OneActiveSourceCannotMaskARetryingPeerOrIncompleteRead()
+        {
+            var health = new CollectorHealth.Summary();
+            Assert.NotNull(health.Warning());
+            health.Enabled = 1;
+            health.AddSource(2);
+            Assert.Null(health.Warning());
+            health.Partial = true;
+            Assert.NotNull(health.Warning());
+            health.Partial = false;
+            health.AddSource(4);
+            Assert.Contains("1 of 2", health.Warning());
+        }
+        [Theory]
         [InlineData(1101)]
         [InlineData(1102)]
         [InlineData(1104)]

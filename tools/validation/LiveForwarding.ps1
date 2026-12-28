@@ -18,7 +18,7 @@ New-EventLog -LogName Application -Source GnyidaLiveProbe
 <Subscription xmlns="http://schemas.microsoft.com/2006/03/windows/events/subscription">
   <SubscriptionId>GnyidaLoopback</SubscriptionId>
   <SubscriptionType>CollectorInitiated</SubscriptionType>
-  <Enabled>true</Enabled>
+  <Enabled>false</Enabled>
   <Uri>http://schemas.microsoft.com/wbem/wsman/1/windows/EventLog</Uri>
   <ConfigurationMode>Custom</ConfigurationMode>
   <Delivery Mode="Pull"><Batching><MaxItems>1</MaxItems><MaxLatencyTime>1000</MaxLatencyTime></Batching></Delivery>
@@ -27,7 +27,7 @@ New-EventLog -LogName Application -Source GnyidaLiveProbe
   <TransportName>http</TransportName>
   <ContentFormat>Events</ContentFormat>
   <LogFile>ForwardedEvents</LogFile>
-  <CredentialsType>Default</CredentialsType>
+  <CredentialsType>Negotiate</CredentialsType>
   <EventSources><EventSource Enabled="true"><Address>localhost</Address></EventSource></EventSources>
 </Subscription>
 '@ | Set-Content -Encoding UTF8 $xmlFile
@@ -37,9 +37,22 @@ Write-Host "::add-mask::$password"
 $user = New-LocalUser -Name $name -Password (ConvertTo-SecureString $password -AsPlainText -Force)
 try {
     Add-LocalGroupMember -SID 'S-1-5-32-573' -Member $user
-    Add-LocalGroupMember -SID 'S-1-5-32-580' -Member $user
-    wecutil cs $xmlFile "/cun:$env:COMPUTERNAME\$name" "/cup:$password"
+    # Grant just the event forwarding endpoint to the short-lived reader in this VM.
+    $endpoint = 'WSMan:\localhost\Plugin\Event Forwarding Plugin\Resources'
+    $acl = Get-ChildItem -LiteralPath $endpoint -Recurse | Where-Object Name -eq Sddl | Select-Object -First 1
+    if (!$acl) { throw 'WinRM EventLog resource security descriptor not found' }
+    $original = $acl.Value
+    $base = if ($original) { $original } else { (Get-Item WSMan:\localhost\Service\RootSDDL).Value }
+    $descriptor = [Security.AccessControl.CommonSecurityDescriptor]::new($false,$false,$base)
+    $descriptor.DiscretionaryAcl.AddAccess([Security.AccessControl.AccessControlType]::Allow,$user.SID,-1610612736,
+        [Security.AccessControl.InheritanceFlags]::None,[Security.AccessControl.PropagationFlags]::None)
+    Set-Item -LiteralPath $acl.PSPath -Value $descriptor.GetSddlForm('All') -Force
+    Restart-Service WinRM -Force
+    Start-Service Wecsvc
+    wecutil cs $xmlFile
     if ($LASTEXITCODE) { throw 'Subscription creation failed' }
+    wecutil ss $subscription /esa:localhost "/un:$env:COMPUTERNAME\$name" "/up:$password" /e:true
+    if ($LASTEXITCODE) { throw 'Cannot configure local event source' }
     Write-EventLog -LogName Application -Source GnyidaLiveProbe -EventId 437 -EntryType Information -Message $marker
     $initial = Invoke-LiveRead $monitor
     if ($initial.Scope -like 'Standby*') { throw 'Collector channel was not read' }
@@ -77,6 +90,7 @@ try {
 finally {
     Start-Service Wecsvc
     wecutil ds $subscription
+    if ($acl) { Set-Item -LiteralPath $acl.PSPath -Value $original -Force }
     Remove-LocalUser -Name $name
     $monitor.Dispose()
 }
