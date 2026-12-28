@@ -1,6 +1,6 @@
 # Changelog
 
-## [4.3.10] - 2026-12-28
+## [4.4.0] - 2026-12-28
 - Fixed forwarded sign-in counts that included duplicates and ineligible evidence. The dashboard separates reviewed records from eligible failures.
 - Verified local forwarding of a live Security 4625 and exclusion of the loopback login from remote alerts.
 - Added a manual private-lab domain delivery check. No independent domain lab was available for this release.
