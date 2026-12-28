@@ -48,13 +48,16 @@ done
 tail -n+1 -F DC1.log SOURCE1.log COLLECT1.log &
 for tick in {1..120}; do
   sleep 15
-  if grep -q 'LAB PASSED' COLLECT1.log; then cat COLLECT1.log
+  if grep -q 'Forwarded 4771' COLLECT1.log && [[ ! -f matched ]]; then
     stamp=$(awk '/Source 4625/{print $NF}' SOURCE1.log)
     [[ -n "$stamp" && "$stamp" == "$(awk '/Forwarded 4625/{print $NF}' COLLECT1.log)" ]]
     stamp=$(awk '/Source 4771/{print $NF}' DC1.log)
     [[ -n "$stamp" && "$stamp" == "$(awk '/Forwarded 4771/{print $NF}' COLLECT1.log)" ]]
     echo "Matched both source and collector timestamps"
-    exit 0; fi
+    touch matched
+    echo 'Both domain Security events matched at the collector.' >> "$GITHUB_STEP_SUMMARY"
+  fi
+  if grep -q 'LAB PASSED' COLLECT1.log; then test -f matched; cat COLLECT1.log; exit 0; fi
   if grep -q 'LAB FAILED' *.log; then cat DC1.log SOURCE1.log COLLECT1.log; exit 1; fi
   if ((tick % 8 == 0)); then
     for n in "${nodes[@]}"; do

@@ -163,6 +163,14 @@ try {
     if (!$ticket -or $ticket.MachineName -ne 'dc1.gnyida.test') { throw 'Missing Kerberos record' }
     Report "Forwarded 4771 $($ticket.TimeCreated.ToUniversalTime().Ticks)"
     $drive = (Get-Volume -FileSystemLabel GNYLAB).DriveLetter
+    $before = Get-MpComputerStatus
+    Report "Defender initial signatures $($before.AntivirusSignatureVersion)"
+    $update = Start-Process -FilePath ($drive + ':\reader\mpam-fe.exe') -ArgumentList '-q' -Wait -PassThru
+    $after = Get-MpComputerStatus
+    Report "Defender signatures $($after.AntivirusSignatureVersion), update exit $($update.ExitCode)"
+    if (!$after.RealTimeProtectionEnabled -or !$after.AntivirusEnabled -or $update.ExitCode -ne 0) { throw 'Collector protection check failed' }
+    Start-MpScan -ScanType CustomScan -ScanPath ($drive + ':\reader\Gnyida.Core.dll')
+    if (Get-MpThreatDetection | Where-Object { $_.Resources -match 'Gnyida.Core.dll' }) { throw 'Reader flagged by Defender' }
     $assembly = [Reflection.Assembly]::LoadFrom($drive + ':\reader\Gnyida.Core.dll')
     $type = $assembly.GetType('Gnyida.Core.ForwardedSignInMonitor',$true)
     $monitor = [Activator]::CreateInstance($type,[object[]]@($null,$null))
@@ -173,5 +181,7 @@ try {
     if ($scope -notmatch '4625: 1, 4771: [1-9]\d*\). [1-9]\d* eligible failures from 1 computer' -or $events.Count) { throw 'Unexpected classification' }
     Report 'LAB PASSED'
 } catch {
-    Report "LAB FAILED line $($_.InvocationInfo.ScriptLineNumber) $($_.Exception.Message)"
+    $failure = $_
+    Get-MpThreat -ErrorAction SilentlyContinue | ForEach-Object { Report "Defender finding $($_.ThreatName)" }
+    Report "LAB FAILED line $($failure.InvocationInfo.ScriptLineNumber) $($failure.Exception.Message)"
 } finally { $port.Close() }

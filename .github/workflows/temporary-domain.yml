@@ -24,10 +24,22 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: dotnet build tests/Gnyida.Tests/Gnyida.Tests.csproj -c Release -warnaserror
+      - name: Verify Microsoft offline Defender update for the isolated collector
+        shell: pwsh
+        run: |
+          $bin = 'tests/Gnyida.Tests/bin/Release/net48-windows'
+          curl.exe -fsSL --proto '=https' --retry 3 'https://go.microsoft.com/fwlink/?LinkID=121721&arch=x64' -o "$bin/mpam-fe.exe"
+          if ($LASTEXITCODE) { throw 'Defender update unavailable' }
+          $sig = Get-AuthenticodeSignature "$bin/mpam-fe.exe"
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch '(^|, )O=Microsoft Corporation(,|$)') {
+            throw 'Microsoft signature check failed'
+          }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: reader
-          path: tests/Gnyida.Tests/bin/Release/net48-windows/*.dll
+          path: |
+            tests/Gnyida.Tests/bin/Release/net48-windows/*.dll
+            tests/Gnyida.Tests/bin/Release/net48-windows/mpam-fe.exe
           if-no-files-found: error
           retention-days: 1
 

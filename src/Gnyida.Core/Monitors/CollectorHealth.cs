@@ -11,7 +11,7 @@ namespace Gnyida.Core
     // The local service can be running while every individual source is retrying.
     internal static class CollectorHealth
     {
-        private const int ActiveStatus = 0, EventSources = 5, Disabled = 1, Active = 2;
+        private const int ActiveStatus = 0, LastError = 1, EventSources = 5, Disabled = 1, Active = 2;
         private const int MaxSubscriptions = 64, MaxSources = 256;
         private const int BufferSize = 65536;
 
@@ -27,7 +27,7 @@ namespace Gnyida.Core
 
         internal sealed class Summary
         {
-            internal int Enabled, Checked, Unavailable;
+            internal int Enabled, Checked, Unavailable, ChannelErrors;
             internal bool Partial;
 
             internal void AddSource(int status)
@@ -39,6 +39,7 @@ namespace Gnyida.Core
 
             internal string? Warning()
             {
+                if (ChannelErrors > 0) return $"{Unavailable} of {Checked} collector source(s) unavailable. {ChannelErrors} reported WEF error 5004. Check channel names, subscription filters and read permissions.";
                 if (Unavailable > 0) return $"{Unavailable} of {Checked} checked collector source(s) are inactive or retrying. Check subscription runtime status and event read permissions.";
                 if (Partial) return "Some collector subscription or source states could not be verified.";
                 if (Enabled == 0) return "No active Windows Event Collector subscriptions were found.";
@@ -76,7 +77,14 @@ namespace Gnyida.Core
                         {
                             ct.ThrowIfCancellationRequested();
                             if (result.Checked >= MaxSources) { result.Partial = true; return result; }
-                            try { result.AddSource(ReadStatus(subscription, source)); }
+                            try
+                            {
+                                int state = ReadStatus(subscription, source);
+                                result.AddSource(state);
+                                // Count the outage even if the second native call fails. Ignore stale errors on recovered sources.
+                                if (state != Active && state != Disabled && ReadStatus(subscription, source, LastError) == 5004)
+                                    result.ChannelErrors++;
+                            }
                             catch (Win32Exception) { result.Partial = true; }
                         }
                     }
@@ -87,12 +95,12 @@ namespace Gnyida.Core
             return result;
         }
 
-        private static int ReadStatus(string subscription, string? source)
+        private static int ReadStatus(string subscription, string? source, int property = ActiveStatus)
         {
             var buffer = Marshal.AllocHGlobal(16);
             try
             {
-                if (!EcGetSubscriptionRunTimeStatus(subscription, ActiveStatus, source, 0, 16, buffer, out int used))
+                if (!EcGetSubscriptionRunTimeStatus(subscription, property, source, 0, 16, buffer, out int used))
                     throw new Win32Exception(Marshal.GetLastWin32Error());
                 if (used < 16 || Marshal.ReadInt32(buffer, 12) != 2) throw new Win32Exception(13);
                 return Marshal.ReadInt32(buffer);

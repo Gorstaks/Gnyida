@@ -149,6 +149,18 @@ namespace Gnyida.Tests
         }
 
         [Fact]
+        public void ChannelReadErrorPreservesOutageAndShowsSpecificAdvice()
+        {
+            var health = new CollectorHealth.Summary { Enabled = 1, ChannelErrors = 1 };
+            health.AddSource(2);
+            health.AddSource(4);
+            health.AddSource(4);
+            Assert.Contains("2 of 3", health.Warning());
+            Assert.Contains("1 reported WEF error 5004", health.Warning());
+            Assert.Contains("read permissions", health.Warning());
+        }
+
+        [Fact]
         public void OneActiveSourceCannotMaskARetryingPeerOrIncompleteRead()
         {
             var health = new CollectorHealth.Summary();
