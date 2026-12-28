@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.4.7] - 2026-12-28
+New dashboard look and stricter handling of unsigned DLLs loaded from another program's folder.
+- **Dashboard:** restyled to match DriversGet, with a navy gradient background, purple-to-cyan accents, rounded glowing cards and new checkboxes. Status shows a radar sweep while checking, a pulse when protected and an alarm pulse when stopped. A radar appears while a scan runs. Pages animate in when you switch tabs. Every tab, tool and option works as before. Only styling changed. Dark is now the default theme; Light and "Same as Windows" are still in the theme menu. Animations use transform and opacity only and respect the Windows "reduce motion" setting.
+- **DLL unload:** a module loaded into a process from another application's folder was always review-only. It is now review-only only when it has a valid Authenticode signature, such as a real plugin or overlay. When it is also unsigned or untrusted it goes to the eject path, so it is removed from the live process. A file that cannot be verified counts as unsigned (fail-closed). The existing eject safeguards from 4.4.6 still apply: game and anti-cheat hosts, OS-core modules, WOW64 targets and modules without a resolved base are never ejected.
+- **Not shipped:** `ui/` holds an experimental standalone WinForms dashboard prototype. It is not part of the solution or the installer.
+
 ## [4.4.6] - 2026-12-28
 Active remote DLL ejection: a proven-hostile module is now removed from the running process, not just quarantined on disk while still loaded.
 - **What:** when a module mapped into a live host fails identity, the engine calls the host's own `FreeLibrary` against the module through a remote thread (looped until the module is no longer mapped), then quarantines the DLL file. Success is verified by the thread exit code plus re-enumerating the module list. A module that ejects cleanly is removed from the "unverified unloads" list; one that cannot be ejected stays flagged so the report never claims a removal that did not happen.
