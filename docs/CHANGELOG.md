@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.3.8] - 2026-12-28
+- Fixed a false ransomware alert when a PowerShell documentation writer passed command examples as literal JSON data. Added regression tests for commands before and after the data.
+- Checked individual Windows Event Collector sources after a live test showed that an active subscription could still be denied access.
+- Updated the dashboard to distinguish limited coverage from a stopped reader.
+- Added live Windows CI tests for IIS web and FTP logs, collector delivery, source health and recovery.
+
 ## [4.3.7] - 2026-12-27
 - Added local adapter and driver capture-mode warnings without inspecting packets.
 - Added sign-in correlation for existing Windows Event Collectors and local IIS web and FTP W3C logs.

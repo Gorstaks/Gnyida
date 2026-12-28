@@ -86,16 +86,55 @@ namespace Gnyida.Core
             "YOUR_FILES", "FILESAFEENCRYPTED",
         };
 
+        // A PowerShell writer can pass an entire document as a literal JSON payload.
+        // Match executable text on both sides, including any later invocation of a tool.
+        // Unrecognized, interpolated, malformed or oversized input stays unchanged.
+        private static string CommandEvidence(string? process, string command)
+        {
+            if (command.Length > 131072 || command.IndexOf("@'", StringComparison.Ordinal) < 0)
+                return command;
+            switch ((process ?? "").ToLowerInvariant())
+            {
+                case "powershell": case "powershell.exe": case "pwsh": case "pwsh.exe": break;
+                default: return command;
+            }
+
+            var text = command.Replace("\r\n", "\n");
+            int open = text.IndexOf("@'\n", StringComparison.Ordinal);
+            if (open <= 0 || !text.Substring(0, open).TrimEnd().EndsWith("=", StringComparison.Ordinal)) return command;
+            int start = open + 3;
+            int end = text.IndexOf('\n', start);
+            if (end <= start || !text.Substring(end).StartsWith("\n'@", StringComparison.Ordinal)) return command;
+            string tail = text.Substring(end + 3).TrimStart(' ', '\t');
+            if (!tail.StartsWith("|", StringComparison.Ordinal)) return command;
+            tail = tail.Substring(1).TrimStart(' ', '\t');
+            const string parser = "ConvertFrom-Json";
+            if (!tail.StartsWith(parser, StringComparison.OrdinalIgnoreCase) ||
+                (tail.Length > parser.Length && " \t\n;|".IndexOf(tail[parser.Length]) < 0)) return command;
+            try
+            {
+                using var data = System.Text.Json.JsonDocument.Parse(text.Substring(start, end - start));
+                var kind = data.RootElement.ValueKind;
+                if (kind != System.Text.Json.JsonValueKind.Array && kind != System.Text.Json.JsonValueKind.Object)
+                    return command;
+                return text.Substring(0, start) + text.Substring(end);
+            }
+            catch (System.Text.Json.JsonException) { return command; }
+        }
+
         public DetectionEvent? Evaluate(FusedTelemetryContext context)
         {
             // --- 1. Shadow copy / backup deletion and boot-recovery tampering ---
             if (context.TriggeringEvent is ProcessTelemetry pt)
             {
-                var cmd = (pt.CommandLine ?? "").ToLowerInvariant();
+                var command = pt.CommandLine ?? "";
+                string? executable = null;
 
                 foreach (var (pattern, description) in ShadowKillPatterns)
                 {
-                    if (cmd.Contains(pattern.ToLowerInvariant()))
+                    if (command.IndexOf(pattern, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                    executable ??= CommandEvidence(pt.ProcessName, command);
+                    if (executable.IndexOf(pattern, StringComparison.OrdinalIgnoreCase) >= 0)
                     {
                         return new DetectionEvent
                         {
@@ -107,7 +146,7 @@ namespace Gnyida.Core
                             Confidence = 0.98,
                             Tier = DetectionTier.Tier1Behavioral,
                             AuthorizedResponse = ResponseAction.KillProcessTree,
-                            Evidence = $"Shadow copy / backup deletion command: {pt.CommandLine}",
+                            Evidence = $"Shadow copy / backup deletion command: {description}",
                             Reasoning = $"{description}. " +
                                         "Ransomware operators delete volume shadow copies and backup catalogs " +
                                         "immediately before or during encryption to prevent file recovery. " +

@@ -22,7 +22,7 @@ Windows may drop traffic to several ports on your PC. Gnyida looks for rapid pro
 
 Gnyida can flag a local network adapter set to receive extra traffic. A legitimate diagnostic tool can do that too. **A silent listener somewhere else on your network can remain invisible.** Gnyida does not read packet contents for this check.
 
-To spot login failures on other computers, this PC needs to receive their Windows Security events through an existing Windows Event Forwarding setup. Gnyida reads the local collector. It does not connect to those computers or change their settings.
+To spot login failures on other computers, this PC needs to receive their Windows Security events through an existing Windows Event Forwarding setup. Gnyida reads the local collector. It does not connect to those computers or change their settings. A running collector can still have disconnected sources. If the dashboard shows **Limited**, check the source status in Event Viewer under Subscriptions.
 
 The Protections page shows **Waiting for data** for optional sources without input and **Limited** when records or adapter checks are incomplete. [See the required events, IIS fields and limits](docs/CAPABILITY_MATRIX.md#additional-coverage-and-blind-spots).
 

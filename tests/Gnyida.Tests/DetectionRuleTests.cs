@@ -98,6 +98,27 @@ namespace Gnyida.Tests
         #endregion
 
         #region RansomwareDetectionRule Tests
+        [Theory]
+        [InlineData("\n")]
+        [InlineData("\r\n")]
+        public void RansomwareRule_DocumentationInLiteralJsonIsData(string newline)
+        {
+            var rule = new RansomwareDetectionRule();
+            var example = "vss" + "admin" + " delete " + "shadows";
+            var payload = System.Text.Json.JsonSerializer.Serialize(new[] { new { text = "Example: " + example } });
+            var command = "$items = @'" + newline + payload + newline + "'@ | ConvertFrom-Json; Write-Output $items";
+            DetectionEvent? Check(string text) => rule.Evaluate(MakeContext(new ProcessTelemetry
+            {
+                ProcessName = "powershell.exe", CommandLine = text, ProcessId = 400
+            }));
+
+            Assert.Null(Check(command));
+            Assert.Equal(ResponseAction.KillProcessTree, Check(example + "; " + command)!.AuthorizedResponse);
+            Assert.Equal(ResponseAction.KillProcessTree, Check(command + "; " + example)!.AuthorizedResponse);
+            Assert.NotNull(Check(command.Replace("ConvertFrom-Json", "OtherCommand")));
+            Assert.NotNull(Check(command.Replace(payload, "invalid " + example)));
+        }
+
 
         [Theory]
         [InlineData("vssadmin.exe delete shadows /all /quiet")]

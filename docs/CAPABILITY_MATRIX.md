@@ -134,6 +134,10 @@ This feature needs an existing [Windows Event Collector](https://learn.microsoft
 
 Shared proxies and service credentials can trigger these warnings. Check the original events for affected users. A quiet channel cannot prove every source is forwarding. Check subscription scope, collector service, clock alignment and delivery delay. Disabled forwarding leaves other hosts outside this check.
 
+Gnyida queries the local Windows Event Collector runtime once per minute. It checks up to 64 subscriptions and 256 enabled source entries. A retrying or inactive source produces **Limited** even if Windows reports its parent subscription as active. A stopped service, missing active subscriptions and incomplete status reads are also coverage gaps. These are collector-wide counts. One computer on two subscriptions can count twice, and a healthy source can be forwarding unrelated events.
+
+For a gap, open Event Viewer, select Subscriptions and inspect Runtime Status for the individual computers. Verify that the intended Security records arrive in ForwardedEvents. Check the subscription filter, permissions and delivery delay before assuming there were no failures. The agent never grants permissions or starts Windows Event Collector.
+
 ### IIS web and FTP failures
 
 The reader uses local W3C files under the system drive’s inetpub/logs/LogFiles directory. It recognizes W3SVC and FTPSVC folders with numeric suffixes. It requires a #Fields header, UTC date and time, c-ip and sc-status. It skips unfinished lines and ignores loopback addresses.
@@ -149,3 +153,14 @@ The reader checks up to 16 sites, two recent files per site and the last 512 KiB
 Security events 1101, 1102, 1104 and 1108 from Microsoft-Windows-Eventlog warn of dropped, cleared, full or failed audit logging. The sign-in monitor clears prior correlation evidence when it sees one of these interruptions. The warning depends on the event itself reaching the reader.
 
 On the dashboard, Waiting for data means a required input is absent or idle. Limited means a reader could examine only part of its inputs. A successful read confirms that the reader ran, not that every source delivered its events. No reader can reconstruct records that were never logged.
+
+### Live reader validation
+
+The main-branch [Build & Test workflow](../.github/workflows/build.yml) uses separate disposable Windows runners. The fixtures refuse to run on a normal workstation.
+
+- [IIS](../tools/validation/LiveIis.ps1) serves a test page that deliberately returns controlled 401.0 and 401.1 responses. Gnyida must ignore twelve normal challenges and report ten 401.1 records in real W3C files. A separate local FTP connection checks that a greeting and disconnect produce a readable log without an alert. The FTP password-failure threshold is tested with synthetic rows.
+- [Windows Event Forwarding](../tools/validation/LiveForwarding.ps1) uses a local collector-initiated subscription and requires a unique Application marker in ForwardedEvents. The reader must ignore that unrelated event, detect an unavailable source and a stopped collector, and recover when service resumes. The marker tests transport. Security-event correlation across computers is tested with synthetic records. This does not certify domain permissions, remote connectivity or delivery across multiple computers.
+
+### Interpreting ransomware alerts
+
+A command-pattern alert records a match. It cannot establish that files were encrypted or that backups were removed. Check the original process, the response receipt and independent file activity. A refused response does not confirm containment. Version 4.3.8 distinguishes a narrow form of literal PowerShell JSON documentation from executable commands. Other quoted examples can still match. Keep evidence packs private because process telemetry can include full command lines.
