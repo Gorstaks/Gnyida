@@ -192,24 +192,7 @@ namespace Gnyida.Core
                 "WMI Persistence + Policy Rewrite",
             }),
             // v3.1.5: Ransomware - shadow copy deletion, wbadmin, mass encryption
-            ("Ransomware", new[]
-            {
-                "Ransomware",
-                "Shadow Copy Deletion",
-                "delete shadows",
-                "shadowcopy delete",
-                "wbadmin delete",
-                "bcdedit /set",
-                "bcdedit.exe /set",
-                "recover off",
-                "Mass-Encryption Chain",
-                "Active Mass-Encryption",
-                "RansomwareDetectionRule",
-                "SlidingWindowRansomware",
-                "SlidingWindowMassDeletion",
-                "Wiper I/O",
-                "wipeout",
-            }),
+            ("Ransomware", IndicatorCatalog.List("terminal.Ransomware")),
             // v3.1.5: Raw disk access / MBR sector wiper
             ("RawDiskAccess", new[]
             {

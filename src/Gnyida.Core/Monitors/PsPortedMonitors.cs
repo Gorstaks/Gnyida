@@ -681,13 +681,7 @@ namespace Gnyida.Core
         private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(10);
         private static readonly TimeSpan AlertCooldown = TimeSpan.FromMinutes(10);
 
-        private static readonly string[] ScarewarePatterns =
-        {
-            "encrypted", "bitcoin", "decrypt", "ransom", "pay to unlock",
-            "your files have been", "restore your files", "microsoft support",
-            "pay fine", "your computer has been locked", "all your files",
-            "send bitcoin", "crypto locker"
-        };
+        private static readonly string[] ScarewarePatterns = IndicatorCatalog.List("scareware.windowTitleKeywords");
 
         private static readonly string[] FakeSystemPatterns =
         {

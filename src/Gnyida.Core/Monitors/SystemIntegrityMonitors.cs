@@ -2142,20 +2142,8 @@ namespace Gnyida.Core
 
         // Domains that should never be redirected away from their real IPs -
         // if someone points these at 127.0.0.1 or another IP, it's likely malware blocking security updates
-        private static readonly HashSet<string> ProtectedDomains = new(StringComparer.OrdinalIgnoreCase)
-        {
-            // Windows Update
-            "windowsupdate.com", "update.microsoft.com", "download.microsoft.com",
-            "windowsupdate.microsoft.com", "ntservicepack.microsoft.com",
-            // Security vendors
-            "microsoft.com", "defender.microsoft.com",
-            "virustotal.com", "malwarebytes.com", "kaspersky.com",
-            "avast.com", "avg.com", "eset.com", "bitdefender.com",
-            "norton.com", "symantec.com", "mcafee.com", "trendmicro.com",
-            // Certificate revocation
-            "ocsp.digicert.com", "crl.microsoft.com", "ocsp.msocsp.com",
-            "mscrl.microsoft.com", "crl3.digicert.com", "crl4.digicert.com",
-        };
+        private static readonly HashSet<string> ProtectedDomains =
+            new(IndicatorCatalog.List("hosts.protectedDomains"), StringComparer.OrdinalIgnoreCase);
 
         public HostsFileGuard(DetectionEngine de, GnyidaConfig config, ILogger<HostsFileGuard> l,
             RuntimeBlocklistService? runtimeBlocklist = null)

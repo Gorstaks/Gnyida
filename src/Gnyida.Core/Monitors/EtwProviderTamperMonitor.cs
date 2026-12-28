@@ -61,21 +61,12 @@ namespace Gnyida.Core
         };
 
         // Command patterns indicating ETW manipulation
-        private static readonly (string Pattern, string Description, double Confidence)[] EtwManipulationPatterns = new[]
-        {
-            ("logman stop", "ETW session stop via logman", 0.88),
-            ("logman delete", "ETW session delete via logman", 0.92),
-            ("logman update.*-ets", "ETW session modification via logman", 0.82),
-            ("wevtutil cl security", "Security event log cleared", 0.95),
-            ("wevtutil cl system", "System event log cleared", 0.90),
-            ("wevtutil sl.*enabled:false", "Event log channel disabled", 0.88),
-            ("sc stop eventlog", "EventLog service stop attempt", 0.92),
-            ("sc config eventlog.*disabled", "EventLog service disabled", 0.95),
-            ("Set-EtwTraceSession.*-AutologgerDisabled", "ETW autologger disabled via PowerShell", 0.85),
-            ("Remove-EtwTraceProvider", "ETW trace provider removed via PowerShell", 0.88),
-            ("logman.*Microsoft-Windows-Threat-Intelligence", "Threat Intelligence ETW provider targeted", 0.95),
-            ("logman.*Microsoft-Windows-Kernel-Process", "Kernel Process ETW provider targeted", 0.92),
-        };
+        private static readonly (string Pattern, string Description, double Confidence)[] EtwManipulationPatterns =
+            IndicatorCatalog.Pairs("etw.manipulationCommands").Select(p =>
+            {
+                int bar = p.Value.LastIndexOf('|');
+                return (p.Key, p.Value.Substring(0, bar), double.Parse(p.Value.Substring(bar + 1), System.Globalization.CultureInfo.InvariantCulture));
+            }).ToArray();
 
         // P/Invoke for ETW session enumeration
         [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]

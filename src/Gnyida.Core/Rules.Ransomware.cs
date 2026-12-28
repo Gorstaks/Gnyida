@@ -28,63 +28,15 @@ namespace Gnyida.Core
         // Covers: vssadmin, wmic, wbadmin, bcdedit variants used by
         // LockBit, BlackCat, Ryuk, WannaCry, Hive, etc.
         private static readonly (string Pattern, string Description)[] ShadowKillPatterns =
-        {
-            // vssadmin - most common
-            ("vssadmin delete shadows",       "Volume shadow copy deletion via vssadmin"),
-            ("vssadmin.exe delete shadows",   "Volume shadow copy deletion via vssadmin"),
-            // wmic - common alternative
-            ("wmic shadowcopy delete",        "Volume shadow copy deletion via wmic"),
-            ("wmic.exe shadowcopy delete",    "Volume shadow copy deletion via wmic"),
-            // wbadmin - backup catalog / system state
-            ("wbadmin delete catalog",        "Backup catalog deletion via wbadmin"),
-            ("wbadmin delete systemstatebackup", "System-state backup deletion via wbadmin"),
-            // bcdedit - boot recovery disable
-            ("bcdedit /set recoveryenabled no",  "Boot recovery disabled via bcdedit"),
-            ("bcdedit.exe /set recoveryenabled no", "Boot recovery disabled via bcdedit"),
-            ("bcdedit /set safeboot",         "Safe-boot configuration tampered via bcdedit"),
-            ("bcdedit.exe /set safeboot",     "Safe-boot configuration tampered via bcdedit"),
-        };
+            IndicatorCatalog.Pairs("ransomware.shadowCommands").Select(p => (p.Key, p.Value)).ToArray();
 
         // ---- known ransomware file extensions ----
         // Acts on RENAME events to <ext> where the source file was plaintext.
         private static readonly HashSet<string> RansomwareExtensions =
-            new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            // Classic lockers
-            ".locked", ".enc", ".crypto", ".crypt", ".encrypted",
-            // Named ransomware families
-            ".locky", ".zepto", ".odin", ".cerber", ".cerber2", ".cerber3",
-            ".ccc", ".vvv", ".xxx", ".zzz", ".abc", ".aaa", ".xtr",
-            ".lockbit", ".lnkbit",
-            ".ryuk", ".ryk",
-            ".hive",
-            ".blackcat", ".alphv",
-            ".conti",
-            ".maze",
-            ".revil", ".sodinokibi",
-            ".wannacry", ".wcry", ".wncry",
-            ".darkside",
-            ".egregor",
-            ".cl0p", ".clop",
-            ".phobos",
-            ".dharma",
-            ".crysis",
-            ".makop",
-            ".stop", ".djvu",
-            // Generic coin-locker suffixes
-            ".pay2key",
-            ".pay2dec",
-            ".payme",
-            ".ransom",
-        };
+            new HashSet<string>(IndicatorCatalog.List("ransomware.extensions"), StringComparer.OrdinalIgnoreCase);
 
         // ---- ransom note file name prefixes ----
-        private static readonly string[] RansomNotePrefixes =
-        {
-            "README", "DECRYPT", "HOW_TO_DECRYPT", "HOW_TO_RESTORE",
-            "HOW_TO_PAY", "READ_ME", "HELP_DECRYPT", "RECOVERY",
-            "YOUR_FILES", "FILESAFEENCRYPTED",
-        };
+        private static readonly string[] RansomNotePrefixes = IndicatorCatalog.List("ransomware.notePrefixes");
 
         // A PowerShell writer can pass an entire document as a literal JSON payload.
         // Match executable text on both sides, including any later invocation of a tool.

@@ -1,5 +1,10 @@
 # Changelog
 
+## [4.4.2] - 2026-12-28
+Moved more detection vocabulary out of `Gnyida.Core.dll` after VirusTotal engines labeled it a trojan, an antivirus killer and ransomware (AhnLab, Elastic, Huorong, Kaspersky, Tamiza). No detection or protection behavior changed.
+- **Why:** the library carried, as plain text, the names of third-party antivirus processes, the shadow-copy and recovery-disable commands that ransomware uses, ransomware file extensions and note names, and scareware phrases. Gnyida needs them only to recognize those attacks. The same strings in a program also match what antivirus signatures look for in malware.
+- **What changed:** those lists now live in the compressed indicator resource, as the attack-tool names already did. The code reads them at start-up and matches exactly as before.
+- **Not changed:** the input-hook monitor, process-memory scanner and token functions still need their Windows imports. Signing the binaries is the remaining step that would help most.
 ## [4.4.1] - 2026-12-28
 Reduced what antivirus engines see in `Gnyida.Core.dll`. No detection or protection behavior changed.
 - **Imports:** the three private copies of the Windows data-protection (DPAPI) imports in the config, cache and verdict stores now use the framework's `ProtectedData`. Existing encrypted files still decrypt. Reputation engines treat a decrypt-data import in an unsigned library as a credential-stealer feature.

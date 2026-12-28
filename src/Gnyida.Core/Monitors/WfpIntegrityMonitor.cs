@@ -47,17 +47,7 @@ namespace Gnyida.Core
         private readonly HashSet<string> _alertedFilters = new(StringComparer.OrdinalIgnoreCase);
 
         // Known EDR/security process names commonly targeted by EDRSilencer/EDRKillShifter
-        private static readonly string[] KnownEdRTargets = new[]
-        {
-            "MsMpEng", "MsSense", "SenseCncProxy", "SenseIR",
-            "windefend", "csfalconservice", "csfalconcontainer",
-            "cb", "CbDefense", "CylanceSvc", "GnyidaAgent",
-            "GnyidaOne", "Tanium", "TaniumClient",
-            "elasticendpoint", "elastic-agent", "elastic-endpoint",
-            "CrowdStrike", "falcon", "FortiEDR",
-            "ESET", "ekrn", "egui",
-            "Sophos", "SophosAgent",
-        };
+        private static readonly string[] KnownEdRTargets = IndicatorCatalog.List("wfp.edrTargets");
 
         // Regex to find application path in WFP filter XML output
         private static readonly Regex AppIdRegex = new(

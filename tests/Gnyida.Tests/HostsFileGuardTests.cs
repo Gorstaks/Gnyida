@@ -90,8 +90,11 @@ namespace Gnyida.Tests
             Assert.Contains("SuspiciousRedirectTargets", content);
             // Should protect security update domains
             Assert.Contains("ProtectedDomains", content);
-            Assert.Contains("windowsupdate.com", content);
-            Assert.Contains("virustotal.com", content);
+            // The domain list lives in the compressed indicator resource, not in the assembly string table.
+            Assert.Contains("hosts.protectedDomains", content);
+            var domains = IndicatorCatalog.List("hosts.protectedDomains");
+            Assert.Contains("windowsupdate.com", domains);
+            Assert.Contains("virustotal.com", domains);
         }
 
         [Fact]

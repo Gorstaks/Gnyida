@@ -1325,3 +1325,206 @@ armitage => T2~NONE~T1210~Exploit framework front end~-
 beef-xss => T2~NONE~T1189~Browser exploitation framework~-
 windows-privesc-check => T2~NONE~T1068~Privilege escalation checker~-
 windows-privesc-check2 => T2~NONE~T1068~Privilege escalation checker~-
+# RansomwareDetectionRule.ShadowKillPatterns: "command => description" (case-insensitive substring of the process command line).
+[ransomware.shadowCommands]
+vssadmin delete shadows => Volume shadow copy deletion via vssadmin
+vssadmin.exe delete shadows => Volume shadow copy deletion via vssadmin
+wmic shadowcopy delete => Volume shadow copy deletion via wmic
+wmic.exe shadowcopy delete => Volume shadow copy deletion via wmic
+wbadmin delete catalog => Backup catalog deletion via wbadmin
+wbadmin delete systemstatebackup => System-state backup deletion via wbadmin
+bcdedit /set recoveryenabled no => Boot recovery disabled via bcdedit
+bcdedit.exe /set recoveryenabled no => Boot recovery disabled via bcdedit
+bcdedit /set safeboot => Safe-boot configuration tampered via bcdedit
+bcdedit.exe /set safeboot => Safe-boot configuration tampered via bcdedit
+# RansomwareDetectionRule.RansomwareExtensions: file extensions renamed-to by known families.
+[ransomware.extensions]
+.locked
+.enc
+.crypto
+.crypt
+.encrypted
+.locky
+.zepto
+.odin
+.cerber
+.cerber2
+.cerber3
+.ccc
+.vvv
+.xxx
+.zzz
+.abc
+.aaa
+.xtr
+.lockbit
+.lnkbit
+.ryuk
+.ryk
+.hive
+.blackcat
+.alphv
+.conti
+.maze
+.revil
+.sodinokibi
+.wannacry
+.wcry
+.wncry
+.darkside
+.egregor
+.cl0p
+.clop
+.phobos
+.dharma
+.crysis
+.makop
+.stop
+.djvu
+.pay2key
+.pay2dec
+.payme
+.ransom
+# RansomwareDetectionRule.RansomNotePrefixes: ransom-note file name prefixes.
+[ransomware.notePrefixes]
+README
+DECRYPT
+HOW_TO_DECRYPT
+HOW_TO_RESTORE
+HOW_TO_PAY
+READ_ME
+HELP_DECRYPT
+RECOVERY
+YOUR_FILES
+FILESAFEENCRYPTED
+# EtwProviderTamperMonitor.EtwManipulationPatterns: "command regex => description|confidence".
+[etw.manipulationCommands]
+logman stop => ETW session stop via logman|0.88
+logman delete => ETW session delete via logman|0.92
+logman update.*-ets => ETW session modification via logman|0.82
+wevtutil cl security => Security event log cleared|0.95
+wevtutil cl system => System event log cleared|0.90
+wevtutil sl.*enabled:false => Event log channel disabled|0.88
+sc stop eventlog => EventLog service stop attempt|0.92
+sc config eventlog.*disabled => EventLog service disabled|0.95
+Set-EtwTraceSession.*-AutologgerDisabled => ETW autologger disabled via PowerShell|0.85
+Remove-EtwTraceProvider => ETW trace provider removed via PowerShell|0.88
+logman.*Microsoft-Windows-Threat-Intelligence => Threat Intelligence ETW provider targeted|0.95
+logman.*Microsoft-Windows-Kernel-Process => Kernel Process ETW provider targeted|0.92
+# WfpIntegrityMonitor.KnownEdRTargets: security-product process names whose network blocking is reported.
+[wfp.edrTargets]
+MsMpEng
+MsSense
+SenseCncProxy
+SenseIR
+windefend
+csfalconservice
+csfalconcontainer
+cb
+CbDefense
+CylanceSvc
+GnyidaAgent
+GnyidaOne
+Tanium
+TaniumClient
+elasticendpoint
+elastic-agent
+elastic-endpoint
+CrowdStrike
+falcon
+FortiEDR
+ESET
+ekrn
+egui
+Sophos
+SophosAgent
+# HardeningModule.ThirdPartySecurityProductNames: VPN, security and password-manager process names that get no response.
+[hardening.thirdPartyProductNames]
+GVPN
+openvpn
+wireguard
+tailscaled
+tailscale-ipn
+mullvad-daemon
+NordVPN
+nordvpn-service
+ProtonVPN
+bdagent
+bdservicehost
+avp
+AvastSvc
+AVGSvc
+mbamservice
+mbam
+ekrn
+egui
+CSFalconService
+CSFalconContainer
+GnyidaAgent
+GnyidaServiceHost
+CylanceSvc
+SAVService
+ccSvcHst
+MsSense
+1Password
+Bitwarden
+KeePass
+veeam.backup.service
+# HostsFileGuard.ProtectedDomains: update, revocation and security-vendor domains that must not be redirected in the hosts file.
+[hosts.protectedDomains]
+windowsupdate.com
+update.microsoft.com
+download.microsoft.com
+windowsupdate.microsoft.com
+ntservicepack.microsoft.com
+microsoft.com
+defender.microsoft.com
+virustotal.com
+malwarebytes.com
+kaspersky.com
+avast.com
+avg.com
+eset.com
+bitdefender.com
+norton.com
+symantec.com
+mcafee.com
+trendmicro.com
+ocsp.digicert.com
+crl.microsoft.com
+ocsp.msocsp.com
+mscrl.microsoft.com
+crl3.digicert.com
+crl4.digicert.com
+# ScarewareWindowMonitor.ScarewarePatterns: window-title keywords of locker and scareware screens (lower-case).
+[scareware.windowTitleKeywords]
+encrypted
+bitcoin
+decrypt
+ransom
+pay to unlock
+your files have been
+restore your files
+microsoft support
+pay fine
+your computer has been locked
+all your files
+send bitcoin
+crypto locker
+# ResponsePolicy.TerminalOutcomes: rule-name fragments that classify a detection as Ransomware.
+[terminal.Ransomware]
+Ransomware
+Shadow Copy Deletion
+delete shadows
+shadowcopy delete
+wbadmin delete
+bcdedit /set
+bcdedit.exe /set
+recover off
+Mass-Encryption Chain
+Active Mass-Encryption
+RansomwareDetectionRule
+SlidingWindowRansomware
+SlidingWindowMassDeletion
+Wiper I/O
+wipeout

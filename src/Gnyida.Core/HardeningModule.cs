@@ -651,13 +651,8 @@ namespace Gnyida.Core
             "spoolsv", "TrustedInstaller", "WmiPrvSE", "audiodg", "fontdrvhost", "lsm", "sihost", "taskhostw",
         };
 
-        private static readonly HashSet<string> ThirdPartySecurityProductNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-        {
-            "GVPN", "openvpn", "wireguard", "tailscaled", "tailscale-ipn", "mullvad-daemon", "NordVPN", "nordvpn-service", "ProtonVPN",
-            "bdagent", "bdservicehost", "avp", "AvastSvc", "AVGSvc", "mbamservice", "mbam", "ekrn", "egui",
-            "CSFalconService", "CSFalconContainer", "GnyidaAgent", "GnyidaServiceHost", "CylanceSvc",
-            "SAVService", "ccSvcHst", "MsSense", "1Password", "Bitwarden", "KeePass", "veeam.backup.service",
-        };
+        private static readonly HashSet<string> ThirdPartySecurityProductNames =
+            new HashSet<string>(IndicatorCatalog.List("hardening.thirdPartyProductNames"), StringComparer.OrdinalIgnoreCase);
 
         internal static bool IsThirdPartySecurityProductName(string? name)
             => !string.IsNullOrEmpty(name) && ThirdPartySecurityProductNames.Contains(name!);
