@@ -1,0 +1,26 @@
+name: Temporary domain lab
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check disposable runner virtualization and storage
+        run: |
+          set -eu
+          free -h
+          df -h / /mnt
+          ls -l /dev/kvm
+          sudo python3 - <<'PY'
+          import fcntl, os
+          with open('/dev/kvm','r+b',buffering=0) as kvm:
+              assert fcntl.ioctl(kvm,0xae00,0)==12
+              os.close(fcntl.ioctl(kvm,0xae01,0))
+              print("KVM guest creation available")
+          PY
