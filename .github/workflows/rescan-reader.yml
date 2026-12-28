@@ -1,0 +1,49 @@
+name: Rescan domain reader
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: Temporary domain lab run ID
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  scan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Validate artifact provenance
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run }}
+        run: |
+          if ($env:RUN_ID -notmatch '^[0-9]+$') { throw 'Invalid run' }
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:RUN_ID" | ConvertFrom-Json
+          if ($run.path -ne '.github/workflows/temporary-domain.yml' -or $run.event -ne 'workflow_dispatch' -or $run.head_branch -ne 'main') { throw 'Unexpected source' }
+          Write-Host "Reader commit $($run.head_sha)"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: reader
+          path: ${{ runner.temp }}/reader
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.run }}
+      - name: Scan archived reader without loading it
+        shell: powershell
+        run: |
+          $file = Join-Path $env:RUNNER_TEMP 'reader\Gnyida.Core.dll'
+          Write-Host "Reader SHA256 $((Get-FileHash -LiteralPath $file).Hash)"
+          ./tools/validation/WindowsDefenderScan.ps1 -InputPaths @($file)
+      - name: Report engine and verdict
+        if: always()
+        shell: powershell
+        run: |
+          Get-MpComputerStatus | Select-Object AMEngineVersion,AntivirusSignatureVersion,RealTimeProtectionEnabled
+          Get-MpThreat | Select-Object ThreatID,ThreatName,IsActive
+          if (Test-Path TestResults/Defender/defender-scan.json) { Get-Content TestResults/Defender/defender-scan.json }
