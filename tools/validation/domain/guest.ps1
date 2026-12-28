@@ -56,6 +56,17 @@ try {
             if ($node -eq 'DC1') { Add-ADGroupMember -Identity $group -Members (Get-ADComputer COLLECT1) }
             else { Add-LocalGroupMember -Group $group -Member 'GNYIDA\COLLECT1$' }
         }
+        # Explicit Security-channel read access, confined to these two disposable source VMs.
+        $channel = [Diagnostics.Eventing.Reader.EventLogConfiguration]::new('Security')
+        try {
+            $sd = [Security.AccessControl.CommonSecurityDescriptor]::new($false,$false,$channel.SecurityDescriptor)
+            foreach ($readerSid in $sid,([Security.Principal.SecurityIdentifier]::new('S-1-5-20'))) {
+                $sd.DiscretionaryAcl.AddAccess('Allow',$readerSid,1,'None','None')
+            }
+            $channel.SecurityDescriptor = $sd.GetSddlForm('All')
+            $channel.SaveChanges()
+        } finally { $channel.Dispose() }
+        Report 'Security read permissions applied'
         Start-Service WinRM
         $acl = Get-ChildItem -LiteralPath 'WSMan:\localhost\Plugin\Event Forwarding Plugin\Resources' -Recurse | Where-Object Name -eq Sddl | Select-Object -First 1
         $base = if ($acl.Value) { $acl.Value } else { (Get-Item WSMan:\localhost\Service\RootSDDL).Value }
@@ -129,7 +140,7 @@ try {
   <Enabled>false</Enabled><Uri>http://schemas.microsoft.com/wbem/wsman/1/windows/EventLog</Uri>
   <ConfigurationMode>Custom</ConfigurationMode>
   <Delivery Mode="Pull"><Batching><MaxItems>1</MaxItems><MaxLatencyTime>1000</MaxLatencyTime></Batching></Delivery>
-  <Query><![CDATA[<QueryList><Query Id="0" Path="Security"><Select Path="Security">*[System[Provider[@Name='Microsoft-Windows-Security-Auditing'] and EventID=4625] and EventData[Data[@Name='TargetUserName']='GnyidaLabProbe']]</Select><Select Path="Security">*[System[Provider[@Name='Microsoft-Windows-Security-Auditing'] and EventID=4771] and EventData[Data[@Name='TargetUserName']='GnyidaAudit']]</Select></Query></QueryList>]]></Query>
+  <Query><![CDATA[<QueryList><Query Id="0" Path="Security"><Select Path="Security">*[System[Provider[@Name='Microsoft-Windows-Security-Auditing'] and (EventID=4625 or EventID=4771)] and EventData[Data[@Name='TargetUserName']='GnyidaLabProbe' or Data[@Name='TargetUserName']='GnyidaAudit']]</Select></Query></QueryList>]]></Query>
   <ReadExistingEvents>true</ReadExistingEvents><TransportName>http</TransportName>
   <ContentFormat>Events</ContentFormat><LogFile>ForwardedEvents</LogFile>
   <CredentialsType>Default</CredentialsType>
@@ -138,7 +149,7 @@ try {
 '@ | Set-Content C:\lab.xml -Encoding UTF8
     wecutil cs C:\lab.xml
     if ($LASTEXITCODE) { throw 'Subscription create failed' }
-    wecutil ss Lab /tp:5985 /e:true
+    wecutil ss Lab /tp:5985 /ct:LocalMachine /e:true
     if ($LASTEXITCODE) { throw 'Subscription enable failed' }
     for ($i=0; $i -lt 45; $i++) {
         Start-Sleep 4
