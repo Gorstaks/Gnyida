@@ -1,26 +1,47 @@
 name: Temporary domain lab
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      evaluation:
+        description: I accept the Microsoft Server 2022 evaluation terms for this disposable test
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
 
 jobs:
-  preflight:
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+  reader:
+    if: github.ref == 'refs/heads/main' && inputs.evaluation
+    runs-on: windows-latest
+    timeout-minutes: 10
     steps:
-      - name: Check disposable runner virtualization and storage
-        run: |
-          set -eu
-          free -h
-          df -h / /mnt
-          ls -l /dev/kvm
-          sudo python3 - <<'PY'
-          import fcntl, os
-          with open('/dev/kvm','r+b',buffering=0) as kvm:
-              assert fcntl.ioctl(kvm,0xae00,0)==12
-              os.close(fcntl.ioctl(kvm,0xae01,0))
-              print("KVM guest creation available")
-          PY
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet build tests/Gnyida.Tests/Gnyida.Tests.csproj -c Release -warnaserror
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: reader
+          path: tests/Gnyida.Tests/bin/Release/net48-windows/*.dll
+          if-no-files-found: error
+          retention-days: 1
+
+  domain:
+    needs: reader
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: reader
+          path: reader
+      - name: Run three isolated Windows guests
+        run: bash tools/validation/domain/run.sh
