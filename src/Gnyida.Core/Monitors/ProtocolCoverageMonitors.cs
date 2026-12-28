@@ -50,27 +50,8 @@ namespace Gnyida.Core
             "xwizard", "dnscmd", "diskshadow", "expand", "ftp", "tftp",
         };
 
-        internal static readonly HashSet<string> KnownCommsProcesses = new(StringComparer.OrdinalIgnoreCase)
-        {
-            "discord", "discordptb", "discordcanary", "discorddevelopment",
-            "teams", "ms-teams", "msteams", "ms-teamsupdate",
-            "zoom", "cpthost", "zcrashreport",
-            "skype", "lync", "communicator",
-            "slack", "slack-update",
-            "whatsapp", "telegram", "telegram-desktop",
-            "signal", "element", "wire", "viber",
-            // Desktop clients of the webhook platforms (identity still needs install path or a valid signature).
-            "guilded", "dingtalk", "feishu", "lark", "wxwork", "line", "mattermost", "rocket.chat", "zulip",
-            "linphone", "microsip", "3cx", "zoiper", "bria",
-            "xlite", "eyebeam", "phoner", "jitsi", "ringcentral",
-            "webex", "atmgr", "ciscocollabhost",
-            "chrome", "msedge", "msedgewebview2", "firefox",
-            "brave", "opera", "vivaldi", "chromium",
-            "steam", "steamwebhelper", "steamservice",
-            "epicgameslauncher", "epicwebhelper",
-            "obs64", "obs32", "obs", "streamlabs obs", "streamlabs",
-            "spotify",
-        };
+        internal static readonly HashSet<string> KnownCommsProcesses =
+            new(IndicatorCatalog.List("comms.knownProcesses"), StringComparer.OrdinalIgnoreCase);
 
         internal static readonly HashSet<string> VpnOrIkeProcesses = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -133,43 +114,7 @@ namespace Gnyida.Core
         /// Install trees for the real comms/browser/Steam/OBS apps. Name-only
         /// is not identity - discord.exe in Temp is the attack.
         /// </summary>
-        internal static readonly string[] CommsInstallPathFragments =
-        {
-            @"\appdata\local\discord\",
-            @"\appdata\local\discordptb\",
-            @"\appdata\local\discordcanary\",
-            @"\appdata\local\discorddevelopment\",
-            @"\appdata\roaming\discord\",
-            @"\program files\google\chrome\",
-            @"\program files (x86)\google\chrome\",
-            @"\appdata\local\google\chrome\",
-            @"\program files\mozilla firefox\",
-            @"\program files (x86)\mozilla firefox\",
-            @"\appdata\local\microsoft\edge\",
-            @"\program files (x86)\microsoft\edge\",
-            @"\program files\microsoft\edge\",
-            @"\appdata\local\bravesoftware\",
-            @"\program files\brave\",
-            @"\appdata\local\vivaldi\",
-            @"\appdata\local\opera software\",
-            @"\program files\steam\",
-            @"\program files (x86)\steam\",
-            @"\steamapps\common\",
-            @"\appdata\roaming\telegram desktop\",
-            @"\appdata\roaming\zoom\",
-            @"\program files\zoom\",
-            @"\appdata\roaming\slack\",
-            @"\appdata\local\slack\",
-            @"\appdata\local\microsoft\teams\",
-            @"\appdata\local\microsoft\teamsmeetingaddin\",
-            @"\windowsapps\",
-            @"\program files\obs-studio\",
-            @"\appdata\local\programs\obs-studio\",
-            @"\appdata\roaming\spotify\",
-            @"\program files\windowsapps\",
-            @"\appdata\local\programs\signal\",
-            @"\appdata\roaming\whatsapp\",
-        };
+        internal static readonly string[] CommsInstallPathFragments = IndicatorCatalog.List("comms.installPathFragments");
 
         internal static readonly string[] VpnInstallPathFragments =
         {

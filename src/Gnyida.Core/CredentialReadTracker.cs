@@ -71,6 +71,8 @@ namespace Gnyida.Core
         private static readonly string[] ChatSessionStores = IndicatorCatalog.List("credRead.chatSessionStores");
         private static readonly string[] BrowserStorageFragments = IndicatorCatalog.List("credRead.browserStorageFragments");
         private static readonly string[] BrowserProfileRoots = IndicatorCatalog.List("credRead.browserProfileRoots");
+        private static readonly string[] SessionStoreSuffixes = IndicatorCatalog.List("credRead.sessionStoreSuffixes");
+        private static bool HasSessionStoreSuffix(string path) => SessionStoreSuffixes.Any(s => path.EndsWith(s, StringComparison.Ordinal));
 
         /// <summary>
         /// Browser web-app session storage: Chromium / WebView2 / Opera localStorage database files and Firefox's
@@ -82,7 +84,7 @@ namespace Gnyida.Core
         {
             if (string.IsNullOrEmpty(path)) return false;
             var p = path!.Replace('/', '\\').ToLowerInvariant();
-            if (p.EndsWith(".ldb", StringComparison.Ordinal) || p.EndsWith(".log", StringComparison.Ordinal))
+            if (HasSessionStoreSuffix(p))
                 return BrowserStorageFragments.Any(f => p.Contains(f)) && BrowserProfileRoots.Any(r => p.Contains(r));
             return p.Contains("\\mozilla\\firefox\\profiles\\") && p.Contains("\\storage\\default\\") &&
                    p.EndsWith("\\ls\\data.sqlite", StringComparison.Ordinal);
@@ -95,7 +97,7 @@ namespace Gnyida.Core
                 SensitiveSuffixes.Any(s => p.EndsWith(s, StringComparison.Ordinal)) ||
                 (p.Contains("\\.ssh\\") && SshKeySuffixes.Any(s => p.EndsWith(s, StringComparison.Ordinal))) ||
                 (ChatSessionStores.Any(s => p.Contains(s)) &&
-                 (p.EndsWith(".ldb", StringComparison.Ordinal) || p.EndsWith(".log", StringComparison.Ordinal)));
+                 (HasSessionStoreSuffix(p)));
         }
 
         private static bool IsWindowsVaultPath(string path)

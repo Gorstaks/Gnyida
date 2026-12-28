@@ -43,17 +43,8 @@ namespace Gnyida.Core
         private static readonly Regex[] KnownBadPatterns = IndicatorCatalog.List("namedPipe.knownBadPatterns").Select(p => new Regex(p, RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)).ToArray();
 
         // Well-known legitimate pipe patterns to never alert on
-        private static readonly HashSet<string> LegitimatePatterns = new(StringComparer.OrdinalIgnoreCase)
-        {
-            "lsass", "ntsvcs", "scerpc", "samr", "netlogon", "wkssvc", "srvsvc",
-            "browser", "atsvc", "eventlog", "InitShutdown", "LSM_API_service",
-            "ROUTER", "epmapper", "spoolss", "winreg", "DAV RPC SERVICE",
-            "MsFteWds", "SearchTextHarvester", "trkwks", "W32TIME_ALT",
-            "vgauth-service", "wsnm", "PIPE_EVENTROOT", "gecko-crash-server-pipe",
-            "chrome.", "chromium.", "crashpad_", "mojo_", "discord-ipc-",
-            "dotnet-diagnostic-", "clr-debug-", "LOCAL\\edge_", "LOCAL\\chrome.",
-            "docker_engine", "openssh-ssh-agent", "mysql", "TSQL", "pgsignal_",
-        };
+        private static readonly HashSet<string> LegitimatePatterns =
+            new(IndicatorCatalog.List("namedPipe.legitimatePatterns"), StringComparer.OrdinalIgnoreCase);
 
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool GetNamedPipeServerProcessId(IntPtr pipe, out uint serverProcessId);

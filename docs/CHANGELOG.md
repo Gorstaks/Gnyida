@@ -1,5 +1,9 @@
 # Changelog
 
+## [4.4.3] - 2026-12-28
+Moved the chat-app and wallet vocabulary out of `Gnyida.Core.dll` after a Kaspersky heuristic labeled it a Discord-related trojan. No detection or protection behavior changed.
+- **Why:** the library listed, as plain text, the data folders of every Discord build (stable, PTB, Canary, development), the Telegram Desktop folder, the LevelDB file suffix and a crypto-wallet brand. Gnyida uses them to recognize chat clients, to avoid false alarms and to catch programs that read chat session files. Token-stealing malware carries the same list.
+- **What changed:** those lists, the look-alike brand map, the DNS-over-HTTPS signer table and the benign pipe names moved into the compressed indicator resource. The code reads them at start-up and matches as before.
 ## [4.4.2] - 2026-12-28
 Moved more detection vocabulary out of `Gnyida.Core.dll` after VirusTotal engines labeled it a trojan, an antivirus killer and ransomware (AhnLab, Elastic, Huorong, Kaspersky, Tamiza). No detection or protection behavior changed.
 - **Why:** the library carried, as plain text, the names of third-party antivirus processes, the shadow-copy and recovery-disable commands that ransomware uses, ransomware file extensions and note names, and scareware phrases. Gnyida needs them only to recognize those attacks. The same strings in a program also match what antivirus signatures look for in malware.

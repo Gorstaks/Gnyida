@@ -568,11 +568,8 @@ namespace Gnyida.Core
         };
 
         // Chat clients deliver files and links from strangers. None of them needs a shell or script host to run.
-        internal static readonly HashSet<string> ChatParents = new(StringComparer.OrdinalIgnoreCase)
-        {
-            "discord", "discordptb", "discordcanary", "discorddevelopment", "slack", "telegram",
-            "whatsapp", "signal", "element", "guilded", "viber", "skype",
-        };
+        internal static readonly HashSet<string> ChatParents =
+            new(IndicatorCatalog.List("comms.chatParents"), StringComparer.OrdinalIgnoreCase);
 
         private static readonly HashSet<string> OfficeParents = new(StringComparer.OrdinalIgnoreCase)
         {

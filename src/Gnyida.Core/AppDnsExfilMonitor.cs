@@ -73,32 +73,8 @@ namespace Gnyida.Core
         // Previously, DNS resolver tools (nextdns, cloudflared, etc.) were allowed unconditionally
         // without any signature check - an attacker could name malware "cloudflared.exe" and bypass
         // DoH exfiltration detection entirely. Now every entry requires publisher verification.
-        private static readonly Dictionary<string, string[]> AllowedDohApps = new(StringComparer.OrdinalIgnoreCase)
-        {
-            // DNS resolver tools - require known publishers (Cloudflare, NextDNS, etc.)
-            ["nextdns"] = new[] { "NextDNS" },
-            ["cloudflared"] = new[] { "Cloudflare" },
-            ["dnscrypt-proxy"] = new[] { "Frank Denis" },
-            ["stubby"] = new[] { "Sinodun" },
-            ["adguardhome"] = new[] { "AdGuard" },
-            // Steam (Valve signed)
-            ["steamwebhelper"] = new[] { "Valve" },
-            ["steam"] = new[] { "Valve" },
-            ["steamservice"] = new[] { "Valve" },
-            // Game launchers
-            ["epicgameslauncher"] = new[] { "Epic Games" },
-            ["eadesktop"] = new[] { "Electronic Arts" },
-            ["galaxyclient"] = new[] { "GOG sp. z o.o." },
-            ["battle.net"] = new[] { "Blizzard Entertainment" },
-            ["origin"] = new[] { "Electronic Arts" },
-            // Communication apps (Electron/CEF-based)
-            ["discord"] = new[] { "Discord Inc." },
-            ["spotify"] = new[] { "Spotify AB" },
-            ["slack"] = new[] { "Slack Technologies" },
-            ["teams"] = new[] { "Microsoft" },
-            // Generic CEF subprocesses - require known publisher
-            ["cefsharp.browsersubprocess"] = new[] { "Valve", "Discord Inc.", "Spotify AB", "Slack Technologies" },
-        };
+        private static readonly Dictionary<string, string[]> AllowedDohApps =
+            IndicatorCatalog.Pairs("dns.allowedDohApps").ToDictionary(p => p.Key, p => p.Value.Split('|'), StringComparer.OrdinalIgnoreCase);
 
         [DllImport("iphlpapi.dll", SetLastError = true)]
         private static extern int GetExtendedTcpTable(IntPtr pTcpTable, ref int pdwSize, bool bOrder, int ulAf, int TableClass, int Reserved);

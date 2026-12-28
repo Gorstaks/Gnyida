@@ -14,30 +14,8 @@ namespace Gnyida.Core
     {
         // Brand label -> real registrable domains. A label that matches a brand on another TLD
         // (for example brand.net) is not flagged: only imitation is.
-        private static readonly Dictionary<string, string[]> Brands = new(StringComparer.Ordinal)
-        {
-            ["paypal"] = new[] { "paypal.com", "paypal.me" },
-            ["microsoft"] = new[] { "microsoft.com", "microsoftonline.com" },
-            ["google"] = new[] { "google.com", "googleapis.com", "google.co.uk" },
-            ["amazon"] = new[] { "amazon.com", "amazonaws.com", "amazon.co.uk", "amazon.de" },
-            ["apple"] = new[] { "apple.com", "icloud.com" },
-            ["facebook"] = new[] { "facebook.com", "fb.com" },
-            ["instagram"] = new[] { "instagram.com" },
-            ["whatsapp"] = new[] { "whatsapp.com", "whatsapp.net" },
-            ["netflix"] = new[] { "netflix.com", "nflxvideo.net" },
-            ["linkedin"] = new[] { "linkedin.com" },
-            ["twitter"] = new[] { "twitter.com", "x.com" },
-            ["github"] = new[] { "github.com", "githubusercontent.com", "github.io" },
-            ["dropbox"] = new[] { "dropbox.com" },
-            ["discord"] = new[] { "discord.com", "discordapp.com", "discord.gg" },
-            ["steampowered"] = new[] { "steampowered.com" },
-            ["binance"] = new[] { "binance.com" },
-            ["coinbase"] = new[] { "coinbase.com" },
-            ["metamask"] = new[] { "metamask.io" },
-            ["wellsfargo"] = new[] { "wellsfargo.com" },
-            ["bankofamerica"] = new[] { "bankofamerica.com" },
-            ["avast"] = new[] { "avast.com", "avcdn.net" },
-        };
+        private static readonly Dictionary<string, string[]> Brands =
+            IndicatorCatalog.Pairs("lookalike.brands").ToDictionary(p => p.Key, p => p.Value.Split('|'), StringComparer.Ordinal);
         private static readonly HashSet<string> TwoLevelSuffixes = new(StringComparer.Ordinal)
         {
             "co.uk", "org.uk", "ac.uk", "com.au", "net.au", "co.nz", "co.jp", "co.in", "com.br", "com.tr", "co.za", "com.mx",
