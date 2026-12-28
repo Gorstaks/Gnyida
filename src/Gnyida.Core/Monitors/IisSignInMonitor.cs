@@ -45,7 +45,7 @@ namespace Gnyida.Core
             for (var dir = root; dir != null && dir.Parent != null; dir = dir.Parent)
                 if ((dir.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException("Redirected log directory");
             bool partial = false;
-            int sites = 0, reviewed = 0;
+            int sites = 0, reviewed = 0, webFailures = 0, ftpFailures = 0;
             foreach (var site in root.EnumerateDirectories().Where(d => IsSite(d.Name)))
             {
                 ct.ThrowIfCancellationRequested();
@@ -73,6 +73,8 @@ namespace Gnyida.Core
                         partial |= ReadTail(stream, ftp, now, sources, ct);
                         reviewed++;
                     }
+                    if (ftp) ftpFailures += sources.Count;
+                    else webFailures += sources.Count;
                     var finding = Evaluate(sources, site.Name);
                     if (finding != null) results.Add(finding);
                 }
@@ -84,7 +86,7 @@ namespace Gnyida.Core
             if (_seen && sites == 0) partial = true;
             Scope = partial ? "Limited: some IIS records could not be reviewed." :
                 reviewed == 0 ? "Standby: no recent site logs in the default IIS location." :
-                $"Reviewed {reviewed} recent IIS log file(s) in the default location.";
+                $"Reviewed {reviewed} recent IIS log file(s). Matching failures in 15 minutes: web {webFailures}, FTP {ftpFailures}.";
             if (partial) results.Add(Notice("Partial IIS sign-in coverage",
                 "Check IIS log access, W3C fields, site count and log volume. Some records could not be reviewed."));
             return results;

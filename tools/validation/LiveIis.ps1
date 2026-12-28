@@ -89,7 +89,8 @@ try {
     @($header) + (@($row) * 9) | Set-Content -Encoding ASCII $path
     if ((Invoke-LiveRead $monitor).Events.RuleName -match 'FTPSVC') { throw 'Early FTP alert' }
     Add-Content -Encoding ASCII $path $row
-    if ((Invoke-LiveRead $monitor).Events.RuleName -notcontains 'Repeated sign-in failures on FTPSVC439') {
+    $replay = Invoke-LiveRead $monitor
+    if ($replay.Scope -notlike "Reviewed *web 10, FTP 10.*" -or $replay.Events.RuleName -notcontains 'Repeated sign-in failures on FTPSVC439') {
         Write-Host $header
         Write-Host ($row -replace '[^ 0-9]+','x')
         throw 'Real IIS FTP failure format missed'

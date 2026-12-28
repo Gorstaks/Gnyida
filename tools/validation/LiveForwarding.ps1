@@ -1,9 +1,9 @@
 param($RemoteSource, $ExpectedMarker, $ProbePassword)
 . "$PSScriptRoot\LiveReader.ps1"
 $monitor = New-LiveReader ForwardedSignInMonitor
-$subscription = 'GnyidaLoopback'
+$subscription = 'GnyidaReaderProbe'
 $marker = [guid]::NewGuid().ToString()
-$xmlFile = Join-Path $env:RUNNER_TEMP 'GnyidaLoopback.xml'
+$xmlFile = Join-Path $env:RUNNER_TEMP 'GnyidaReaderProbe.xml'
 $source = if ($RemoteSource) { $RemoteSource } else { "localhost" }
 Set-Service WinRM -StartupType Manual
 Start-Service WinRM
@@ -17,7 +17,7 @@ if ($LASTEXITCODE) { throw 'Cannot enable collector channel' }
 if (!$RemoteSource) { New-EventLog -LogName Application -Source GnyidaLiveProbe } else { $marker = $ExpectedMarker }
 @'
 <Subscription xmlns="http://schemas.microsoft.com/2006/03/windows/events/subscription">
-  <SubscriptionId>GnyidaLoopback</SubscriptionId>
+  <SubscriptionId>GnyidaReaderProbe</SubscriptionId>
   <SubscriptionType>CollectorInitiated</SubscriptionType>
   <Enabled>false</Enabled>
   <Uri>http://schemas.microsoft.com/wbem/wsman/1/windows/EventLog</Uri>
@@ -37,23 +37,23 @@ $principal = $serviceSid.Translate([Security.Principal.NTAccount]).Value
 $groups = @()
 try {
     if (!$RemoteSource) {
-    foreach ($sid in 'S-1-5-32-573','S-1-5-32-580') {
-        if (!(Get-LocalGroupMember -SID $sid | Where-Object { $_.SID -eq $serviceSid })) {
-            Add-LocalGroupMember -SID $sid -Member $principal
-            $groups += $sid
+        foreach ($sid in 'S-1-5-32-573','S-1-5-32-580') {
+            if (!(Get-LocalGroupMember -SID $sid | Where-Object { $_.SID -eq $serviceSid })) {
+                Add-LocalGroupMember -SID $sid -Member $principal
+                $groups += $sid
+            }
         }
-    }
-    $endpoint = 'WSMan:\localhost\Plugin\Event Forwarding Plugin\Resources'
-    $acl = Get-ChildItem -LiteralPath $endpoint -Recurse | Where-Object Name -eq Sddl | Select-Object -First 1
-    if (!$acl) { throw 'WinRM EventLog resource security descriptor not found' }
-    $original = $acl.Value
-    $base = if ($original) { $original } else { (Get-Item WSMan:\localhost\Service\RootSDDL).Value }
-    $descriptor = [Security.AccessControl.CommonSecurityDescriptor]::new($false,$false,$base)
-    $descriptor.DiscretionaryAcl.AddAccess([Security.AccessControl.AccessControlType]::Allow,$serviceSid,268435456,
-        [Security.AccessControl.InheritanceFlags]::None,[Security.AccessControl.PropagationFlags]::None)
-    Set-Item -LiteralPath $acl.PSPath -Value $descriptor.GetSddlForm('All') -Force
-    Stop-Service Wecsvc
-    Restart-Service WinRM -Force
+        $endpoint = 'WSMan:\localhost\Plugin\Event Forwarding Plugin\Resources'
+        $acl = Get-ChildItem -LiteralPath $endpoint -Recurse | Where-Object Name -eq Sddl | Select-Object -First 1
+        if (!$acl) { throw 'WinRM EventLog resource security descriptor not found' }
+        $original = $acl.Value
+        $base = if ($original) { $original } else { (Get-Item WSMan:\localhost\Service\RootSDDL).Value }
+        $descriptor = [Security.AccessControl.CommonSecurityDescriptor]::new($false,$false,$base)
+        $descriptor.DiscretionaryAcl.AddAccess([Security.AccessControl.AccessControlType]::Allow,$serviceSid,268435456,
+            [Security.AccessControl.InheritanceFlags]::None,[Security.AccessControl.PropagationFlags]::None)
+        Set-Item -LiteralPath $acl.PSPath -Value $descriptor.GetSddlForm('All') -Force
+        Stop-Service Wecsvc
+        Restart-Service WinRM -Force
     } else {
         $config = [xml](Get-Content $xmlFile -Raw)
         $config.Subscription.EventSources.EventSource.Address = $source
@@ -67,7 +67,7 @@ try {
         if ($LASTEXITCODE) { throw "Source credentials rejected" }
     }
     wecutil ss $subscription /e:true
-    if ($LASTEXITCODE) { throw 'Cannot configure local event source' }
+    if ($LASTEXITCODE) { throw 'Cannot configure event source' }
     if (!$RemoteSource) { Write-EventLog -LogName Application -Source GnyidaLiveProbe -EventId 437 -EntryType Information -Message $marker }
     $initial = Invoke-LiveRead $monitor
     if ($initial.Scope -like 'Standby*') { throw 'Collector channel was not read' }

@@ -11,6 +11,9 @@ $id = docker run -d --isolation process --network nat --hostname $name --name $n
 if ($LASTEXITCODE) { throw 'Server Core source unavailable' }
 try {
     $address = docker inspect -f '{{.NetworkSettings.Networks.nat.IPAddress}}' $name
+    $address = @($address | Where-Object { $_ -match '^\d+\.\d+\.\d+\.\d+$' })
+    if ($address.Count -ne 1) { throw "Expected one private address" }
+    $address = [string]$address[0]
     if ($LASTEXITCODE -or $address -notmatch '^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)') { throw 'Expected private container IP' }
     $setup = {
         $ErrorActionPreference = 'Stop'
