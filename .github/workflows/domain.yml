@@ -1,0 +1,22 @@
+# For an isolated private mirror only. No PR trigger or user-supplied host.
+name: Domain Security delivery
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' && github.event.repository.private && vars.GNYIDA_DOMAIN_LAB == 'enabled'
+    runs-on: [self-hosted, Windows, X64, gnyida-domain-lab]
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Match a fresh Security event on separate domain members
+        shell: powershell
+        env:
+          LAB_SOURCE: ${{ vars.GNYIDA_LAB_SOURCE }}
+        run: ./tools/validation/LiveDomain.ps1

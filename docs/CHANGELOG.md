@@ -1,5 +1,10 @@
 # Changelog
 
+## [4.3.10] - 2026-12-28
+- Fixed forwarded sign-in counts that included duplicates and ineligible evidence. The dashboard separates reviewed records from eligible failures.
+- Verified local forwarding of a live Security 4625 and exclusion of the loopback login from remote alerts.
+- Added a manual private-lab domain delivery check. No independent domain lab was available for this release.
+
 ## [4.3.9] - 2026-12-28
 - Show separate IIS web and FTP failure counts in the dashboard and clarify which forwarded Security events are read.
 - Verified one real IIS FTP rejection and replayed the logged row at both sides of the alert threshold. Fixed test adapter selection on multi-adapter runners.

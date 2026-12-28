@@ -58,7 +58,9 @@ namespace Gnyida.Tests
         public void ForwardedRecords_KeepHostAndSourceDistinct(int count, int hosts, int clients, int expected)
         {
             var batch = Enumerable.Range(0, count).Select(i => Remote(i, hosts, clients)).ToArray();
-            var results = ForwardedSignInMonitor.Evaluate(batch.Concat(batch), Now);
+            var results = ForwardedSignInMonitor.Evaluate(batch.Concat(batch), Now, out int eligible, out int computers);
+            Assert.Equal(count, eligible);
+            Assert.Equal(hosts, computers);
             Assert.Equal(expected, results.Count);
             Assert.All(results, Observation);
         }
@@ -67,7 +69,9 @@ namespace Gnyida.Tests
         public void UnusableEvidenceDoesNotAccumulate()
         {
             var batch = Enumerable.Range(0, 30).Select(i => Remote(i, 3, 1));
-            Assert.Empty(ForwardedSignInMonitor.Evaluate(batch, Now.AddMinutes(16)));
+            Assert.Empty(ForwardedSignInMonitor.Evaluate(batch, Now.AddMinutes(16), out int eligible, out int computers));
+            Assert.Equal(0, eligible);
+            Assert.Equal(0, computers);
             Assert.Empty(ForwardedSignInMonitor.Evaluate(batch, Now.AddSeconds(-1)));
             Assert.Empty(ForwardedSignInMonitor.Evaluate(batch.Select(x => ("<fake>", x.Id, x.Item)), Now));
             Assert.Empty(ForwardedSignInMonitor.Evaluate(batch.Select(x => (x.Host, x.Id,

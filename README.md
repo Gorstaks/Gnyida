@@ -24,6 +24,8 @@ Gnyida can flag a local network adapter set to receive extra traffic. A legitima
 
 To spot login failures on other computers, this PC needs to receive their Windows Security events through an existing Windows Event Forwarding setup. Gnyida reads the local collector. It does not connect to those computers or change their settings. A running collector can still have disconnected sources. Check that the subscription actually includes Security events 4625 or 4771. If the dashboard shows **Limited**, check the source status in Event Viewer under Subscriptions.
 
+For forwarded sign-ins, **reviewed** counts recent 4625 and 4771 records. **Eligible** counts unique failures that pass the detection filters. Zero eligible failures can mean that records were filtered out. [See what was tested](docs/CAPABILITY_MATRIX.md#live-reader-validation).
+
 The Protections page shows **Waiting for data** for optional sources without input and **Limited** when records or adapter checks are incomplete. [See the required events, IIS fields and limits](docs/CAPABILITY_MATRIX.md#additional-coverage-and-blind-spots).
 
 ## Before you install

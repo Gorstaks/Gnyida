@@ -136,6 +136,8 @@ Shared proxies and service credentials can trigger these warnings. Check the ori
 
 Gnyida queries the local Windows Event Collector runtime once per minute. It checks up to 64 subscriptions and 256 enabled source entries. A retrying or inactive source produces **Limited** even if Windows reports its parent subscription as active. A stopped service, missing active subscriptions and incomplete status reads are also coverage gaps. These are collector-wide counts. One computer on two subscriptions can count twice, and a healthy source can be forwarding unrelated events.
 
+On a complete read, the dashboard shows the number of forwarded 4625 and 4771 records reviewed in the 15-minute window. Eligible failures and computer counts use the same evidence filters and duplicate checks as alerting. A loopback failure can increase the reviewed count without contributing to an alert. The number of active collector sources is a separate health check.
+
 For a gap, open Event Viewer, select Subscriptions and inspect Runtime Status for the individual computers. Verify that the intended Security records arrive in ForwardedEvents. Check the subscription filter, permissions and delivery delay before assuming there were no failures. The agent never grants permissions or starts Windows Event Collector.
 
 ### IIS web and FTP failures
@@ -161,7 +163,13 @@ The main-branch [Build & Test workflow](../.github/workflows/build.yml) uses sep
 - [IIS](../tools/validation/LiveIis.ps1) serves a test page that deliberately returns controlled 401.0 and 401.1 responses. Gnyida must ignore twelve normal challenges and report ten 401.1 records in real W3C files. The dashboard shows matching web and FTP failures separately for the last 15 minutes.
 - The FTP test connects to an IIS site bound to loopback. It checks an ordinary disconnect and one rejected login for a random nonexistent user. The live PASS row must produce no alert on loopback. The test replays that row in a separate site log with a documentation IP address. Nine copies must stay quiet, ten must produce a log-only alert, and both dashboard counts must match. This tests one real rejection and replayed volume.
 - [Windows Event Forwarding](../tools/validation/LiveForwarding.ps1) runs against both localhost and a [private Server Core source](../tools/validation/LiveRemote.ps1). The latter has a distinct hostname, account database, IP address and event log. The collector uses WinRM on port 5985 with Negotiate authentication. The test requires the source computer name and a unique Application marker in ForwardedEvents. The reader must ignore that unrelated event, show limited coverage for a disabled source and a stopped collector, and recover when service resumes.
-- The container shares the runner kernel. This exercises network delivery between Windows endpoints on one VM. Separate VMs, domain policies and live Security-event forwarding remain unverified. Multi-computer sign-in correlation uses synthetic Security records. An active source alone cannot prove that the correct events were selected.
+- The container shares the runner kernel. This exercises network delivery between Windows endpoints on one VM. A separate hosted test forwards a live Security 4625 from the IIS fixture to the same machine. It matches the generated identity, source machine and timestamp, then requires one reviewed record and zero eligible remote failures. Live Security delivery between domain members and live Kerberos 4771 delivery remain unverified. Multi-computer sign-in correlation uses synthetic Security records. An active source alone cannot prove that the correct events were selected.
+
+### Optional domain lab
+
+The manual [Domain Security delivery workflow](../.github/workflows/domain.yml) runs only on main in an isolated private mirror. Keep domain runners away from public contributions. Restrict the dedicated runner to this reviewed workflow and protect main. Set GNYIDA_DOMAIN_LAB to enabled and GNYIDA_LAB_SOURCE to the source FQDN. The Windows x64 collector runner needs the gnyida-domain-lab label, Kerberos PowerShell remoting to the source and permission to read the relevant logs. Both domain members need working secure channels, synchronized clocks and an existing WEF subscription delivering Security 4625 to ForwardedEvents.
+
+After the job starts waiting, the lab must supply a fresh Security 4625 for the reserved, nonexistent GnyidaLabProbe identity. The [read-only check](../tools/validation/LiveDomain.ps1) compares domain, computer names and machine identifiers, then requires matching source and collector records within five minutes. It tests transport only. A skipped job or a missing lab is no evidence of delivery.
 
 ### Interpreting ransomware alerts
 
