@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.4.6] - 2026-12-28
+Active remote DLL ejection: a proven-hostile module is now removed from the running process, not just quarantined on disk while still loaded.
+- **What:** when a module mapped into a live host fails identity, the engine calls the host's own `FreeLibrary` against the module through a remote thread (looped until the module is no longer mapped), then quarantines the DLL file. Success is verified by the thread exit code plus re-enumerating the module list. A module that ejects cleanly is removed from the "unverified unloads" list; one that cannot be ejected stays flagged so the report never claims a removal that did not happen.
+- **Why:** the prior behavior preserved the host but only quarantined the file on disk, leaving the hostile module still loaded in memory ("host may still be compromised"). Ejection removes it from the live process.
+- **Safety (fail-closed):** never ejects from a game/anti-cheat host, an OS-core module (ntdll/kernel32/CLR/...), a cross-bitness (WOW64) target, or a module with no resolved base.
+- **AV hygiene:** no plaintext injection-API strings in the shipped library (FreeLibrary resolved via the export table; the remote-thread API name comes from the compressed indicator catalog and is called through a delegate).
+
 ## [4.4.5] - 2026-12-28
 Made DLL-unload detection operational on a running system.
 - **Fixed:** `MemoryBehaviorAnalyzer` enumerated every process's modules and ran the unload identity check only ONCE, on the first timer tick (`if (baseline)`). After startup it did nothing but prune caches, so a DLL injected into an already-running process was never re-examined and never unloaded unless an ETW ImageLoad event happened to catch it. It now re-enumerates on every 5s tick. The per-PID first-sight cache means only newly mapped modules do real work, so steady-state cost stays low while post-startup injections are now caught and remediated.
