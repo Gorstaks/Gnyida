@@ -36,37 +36,6 @@ namespace Gnyida.Core
         private readonly ILogger? _logger;
         private Dictionary<string, string> _overrides = new(StringComparer.OrdinalIgnoreCase);
 
-        private const int CRYPTPROTECT_UI_FORBIDDEN = 0x1;
-        private const int CRYPTPROTECT_LOCAL_MACHINE = 0x4;
-
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        private struct DATA_BLOB
-        {
-            public int cbData;
-            public IntPtr pbData;
-        }
-
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        private struct CRYPTPROTECT_PROMPTSTRUCT
-        {
-            public int cbSize;
-            public int dwPromptFlags;
-            public IntPtr hwndApp;
-            public string szPrompt;
-        }
-
-        [DllImport("crypt32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        private static extern bool CryptProtectData(
-            ref DATA_BLOB pDataIn, string szDataDescr, ref DATA_BLOB pOptionalEntropy,
-            IntPtr pvReserved, ref CRYPTPROTECT_PROMPTSTRUCT pPromptStruct,
-            int dwFlags, ref DATA_BLOB pDataOut);
-
-        [DllImport("crypt32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        private static extern bool CryptUnprotectData(
-            ref DATA_BLOB pDataIn, IntPtr ppszDataDescr, ref DATA_BLOB pOptionalEntropy,
-            IntPtr pvReserved, ref CRYPTPROTECT_PROMPTSTRUCT pPromptStruct,
-            int dwFlags, ref DATA_BLOB pDataOut);
-
         public static string DefaultConfigPath
         {
             get
@@ -311,57 +280,9 @@ namespace Gnyida.Core
             return true;
         }
 
-        private static byte[]? Protect(byte[] data)
-        {
-            var blobIn = new DATA_BLOB();
-            var blobOut = new DATA_BLOB();
-            var blobEntropy = new DATA_BLOB();
-            var prompt = new CRYPTPROTECT_PROMPTSTRUCT { cbSize = Marshal.SizeOf(typeof(CRYPTPROTECT_PROMPTSTRUCT)) };
-            try
-            {
-                blobIn.pbData = Marshal.AllocHGlobal(data.Length);
-                blobIn.cbData = data.Length;
-                Marshal.Copy(data, 0, blobIn.pbData, data.Length);
-                if (!CryptProtectData(ref blobIn, "GnyidaConfig", ref blobEntropy, IntPtr.Zero,
-                        ref prompt, CRYPTPROTECT_UI_FORBIDDEN | CRYPTPROTECT_LOCAL_MACHINE, ref blobOut))
-                    return null;
-                var result = new byte[blobOut.cbData];
-                Marshal.Copy(blobOut.pbData, result, 0, blobOut.cbData);
-                return result;
-            }
-            catch { return null; }
-            finally
-            {
-                if (blobIn.pbData != IntPtr.Zero) Marshal.FreeHGlobal(blobIn.pbData);
-                if (blobOut.pbData != IntPtr.Zero) Marshal.FreeHGlobal(blobOut.pbData);
-            }
-        }
+        private static byte[]? Protect(byte[] data) => Dpapi.TryProtect(data, DataProtectionScope.LocalMachine);
 
-        private static byte[]? Unprotect(byte[] data)
-        {
-            var blobIn = new DATA_BLOB();
-            var blobOut = new DATA_BLOB();
-            var blobEntropy = new DATA_BLOB();
-            var prompt = new CRYPTPROTECT_PROMPTSTRUCT { cbSize = Marshal.SizeOf(typeof(CRYPTPROTECT_PROMPTSTRUCT)) };
-            try
-            {
-                blobIn.pbData = Marshal.AllocHGlobal(data.Length);
-                blobIn.cbData = data.Length;
-                Marshal.Copy(data, 0, blobIn.pbData, data.Length);
-                if (!CryptUnprotectData(ref blobIn, IntPtr.Zero, ref blobEntropy, IntPtr.Zero,
-                        ref prompt, CRYPTPROTECT_UI_FORBIDDEN | CRYPTPROTECT_LOCAL_MACHINE, ref blobOut))
-                    return null;
-                var result = new byte[blobOut.cbData];
-                Marshal.Copy(blobOut.pbData, result, 0, blobOut.cbData);
-                return result;
-            }
-            catch { return null; }
-            finally
-            {
-                if (blobIn.pbData != IntPtr.Zero) Marshal.FreeHGlobal(blobIn.pbData);
-                if (blobOut.pbData != IntPtr.Zero) Marshal.FreeHGlobal(blobOut.pbData);
-            }
-        }
+        private static byte[]? Unprotect(byte[] data) => Dpapi.TryUnprotect(data, DataProtectionScope.LocalMachine);
 
         private static void LockFileAcl(string path)
         {

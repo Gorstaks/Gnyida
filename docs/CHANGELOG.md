@@ -1,5 +1,10 @@
 # Changelog
 
+## [4.4.1] - 2026-12-28
+Reduced what antivirus engines see in `Gnyida.Core.dll`. No detection or protection behavior changed.
+- **Imports:** the three private copies of the Windows data-protection (DPAPI) imports in the config, cache and verdict stores now use the framework's `ProtectedData`. Existing encrypted files still decrypt. Reputation engines treat a decrypt-data import in an unsigned library as a credential-stealer feature.
+- **Fix:** one store released the system-allocated decrypt output with the wrong free function. The framework call removes that mismatch.
+- **Guard:** a test fails if a direct DPAPI import is added to the core library again.
 ## [4.4.0] - 2026-12-28
 - Fixed forwarded sign-in counts that included duplicates and ineligible evidence. The dashboard separates reviewed records from eligible failures.
 - Verified local forwarding of a live Security 4625 and exclusion of the loopback login from remote alerts.

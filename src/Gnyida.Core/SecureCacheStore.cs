@@ -14,49 +14,6 @@ namespace Gnyida.Core
         private readonly string _secureDir;
         private readonly byte[] _hmacKey;
 
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        private struct DATA_BLOB
-        {
-            public int cbData;
-            public IntPtr pbData;
-        }
-
-        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-        private struct CRYPTPROTECT_PROMPTSTRUCT
-        {
-            public int cbSize;
-            public int dwPromptFlags;
-            public IntPtr hwndApp;
-            public string szPrompt;
-        }
-
-        [DllImport("crypt32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        private static extern bool CryptProtectData(
-            ref DATA_BLOB pDataIn,
-            string szDataDescr,
-            ref DATA_BLOB pOptionalEntropy,
-            IntPtr pvReserved,
-            ref CRYPTPROTECT_PROMPTSTRUCT pPromptStruct,
-            int dwFlags,
-            ref DATA_BLOB pDataOut);
-
-        [DllImport("crypt32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        private static extern bool CryptUnprotectData(
-            ref DATA_BLOB pDataIn,
-            IntPtr ppszDataDescr,
-            ref DATA_BLOB pOptionalEntropy,
-            IntPtr pvReserved,
-            ref CRYPTPROTECT_PROMPTSTRUCT pPromptStruct,
-            int dwFlags,
-            ref DATA_BLOB pDataOut);
-
-        [DllImport("kernel32.dll")]
-        private static extern IntPtr LocalFree(IntPtr memory);
-
-        private const int CRYPTPROTECT_UI_FORBIDDEN = 0x1;
-        // v1.6.0: Machine-scope DPAPI - service runs as SYSTEM; bind ciphertext to host.
-        private const int CRYPTPROTECT_LOCAL_MACHINE = 0x4;
-
         public SecureCacheStore(string? customPath = null)
         {
             bool isDefaultPath = string.IsNullOrWhiteSpace(customPath);
@@ -271,57 +228,9 @@ namespace Gnyida.Core
             return secret;
         }
 
-        private static byte[]? ProtectStatic(byte[] data)
-        {
-            var blobIn = new DATA_BLOB();
-            var blobOut = new DATA_BLOB();
-            var blobEntropy = new DATA_BLOB();
-            var prompt = new CRYPTPROTECT_PROMPTSTRUCT { cbSize = Marshal.SizeOf(typeof(CRYPTPROTECT_PROMPTSTRUCT)) };
-            try
-            {
-                blobIn.pbData = Marshal.AllocHGlobal(data.Length);
-                blobIn.cbData = data.Length;
-                Marshal.Copy(data, 0, blobIn.pbData, data.Length);
-                if (!CryptProtectData(ref blobIn, "GnyidaMachineSecret", ref blobEntropy, IntPtr.Zero,
-                        ref prompt, CRYPTPROTECT_UI_FORBIDDEN | CRYPTPROTECT_LOCAL_MACHINE, ref blobOut))
-                    return null;
-                var result = new byte[blobOut.cbData];
-                Marshal.Copy(blobOut.pbData, result, 0, blobOut.cbData);
-                return result;
-            }
-            catch { return null; }
-            finally
-            {
-                if (blobIn.pbData != IntPtr.Zero) Marshal.FreeHGlobal(blobIn.pbData);
-                if (blobOut.pbData != IntPtr.Zero) LocalFree(blobOut.pbData);
-            }
-        }
+        private static byte[]? ProtectStatic(byte[] data) => Dpapi.TryProtect(data, DataProtectionScope.LocalMachine);
 
-        private static byte[]? UnprotectStatic(byte[] data)
-        {
-            var blobIn = new DATA_BLOB();
-            var blobOut = new DATA_BLOB();
-            var blobEntropy = new DATA_BLOB();
-            var prompt = new CRYPTPROTECT_PROMPTSTRUCT { cbSize = Marshal.SizeOf(typeof(CRYPTPROTECT_PROMPTSTRUCT)) };
-            try
-            {
-                blobIn.pbData = Marshal.AllocHGlobal(data.Length);
-                blobIn.cbData = data.Length;
-                Marshal.Copy(data, 0, blobIn.pbData, data.Length);
-                if (!CryptUnprotectData(ref blobIn, IntPtr.Zero, ref blobEntropy, IntPtr.Zero,
-                        ref prompt, CRYPTPROTECT_UI_FORBIDDEN | CRYPTPROTECT_LOCAL_MACHINE, ref blobOut))
-                    return null;
-                var result = new byte[blobOut.cbData];
-                Marshal.Copy(blobOut.pbData, result, 0, blobOut.cbData);
-                return result;
-            }
-            catch { return null; }
-            finally
-            {
-                if (blobIn.pbData != IntPtr.Zero) Marshal.FreeHGlobal(blobIn.pbData);
-                if (blobOut.pbData != IntPtr.Zero) LocalFree(blobOut.pbData);
-            }
-        }
+        private static byte[]? UnprotectStatic(byte[] data) => Dpapi.TryUnprotect(data, DataProtectionScope.LocalMachine);
 
         private bool HasValidIntegrity(string path)
         {
@@ -428,81 +337,13 @@ namespace Gnyida.Core
 
         private static byte[] Protect(byte[] data)
         {
-            var dataIn = new DATA_BLOB { cbData = data.Length, pbData = Marshal.AllocHGlobal(data.Length) };
-            Marshal.Copy(data, 0, dataIn.pbData, data.Length);
-
-            var dataOut = new DATA_BLOB();
-            var entropy = new DATA_BLOB();
-            var prompt = new CRYPTPROTECT_PROMPTSTRUCT
-            {
-                cbSize = Marshal.SizeOf<CRYPTPROTECT_PROMPTSTRUCT>()
-            };
-
-            try
-            {
-                int flags = CRYPTPROTECT_UI_FORBIDDEN | CRYPTPROTECT_LOCAL_MACHINE;
-                if (CryptProtectData(ref dataIn, "GnyidaCache", ref entropy, IntPtr.Zero, ref prompt, flags, ref dataOut))
-                {
-                    var result = new byte[dataOut.cbData];
-                    Marshal.Copy(dataOut.pbData, result, 0, dataOut.cbData);
-                    return result;
-                }
-                throw new CryptographicException("DPAPI encryption failed");
-            }
-            finally
-            {
-                Marshal.FreeHGlobal(dataIn.pbData);
-                if (dataOut.pbData != IntPtr.Zero)
-                {
-                    LocalFree(dataOut.pbData);
-                }
-            }
+            return Dpapi.TryProtect(data, DataProtectionScope.LocalMachine) ?? throw new CryptographicException("DPAPI encryption failed");
         }
 
         private static byte[]? Unprotect(byte[] data)
         {
-            var dataIn = new DATA_BLOB { cbData = data.Length, pbData = Marshal.AllocHGlobal(data.Length) };
-            Marshal.Copy(data, 0, dataIn.pbData, data.Length);
-
-            var dataOut = new DATA_BLOB();
-            var entropy = new DATA_BLOB();
-            var prompt = new CRYPTPROTECT_PROMPTSTRUCT
-            {
-                cbSize = Marshal.SizeOf<CRYPTPROTECT_PROMPTSTRUCT>()
-            };
-
-            try
-            {
-                // Try machine-scope first (v1.6.0+), then user-scope for legacy cache migration
-                int flags = CRYPTPROTECT_UI_FORBIDDEN | CRYPTPROTECT_LOCAL_MACHINE;
-                if (CryptUnprotectData(ref dataIn, IntPtr.Zero, ref entropy, IntPtr.Zero, ref prompt, flags, ref dataOut))
-                {
-                    var result = new byte[dataOut.cbData];
-                    Marshal.Copy(dataOut.pbData, result, 0, dataOut.cbData);
-                    return result;
-                }
-                if (dataOut.pbData != IntPtr.Zero)
-                {
-                    LocalFree(dataOut.pbData);
-                    dataOut.pbData = IntPtr.Zero;
-                }
-                // Legacy fallback (pre-1.6.0 user-scope blobs)
-                if (CryptUnprotectData(ref dataIn, IntPtr.Zero, ref entropy, IntPtr.Zero, ref prompt, CRYPTPROTECT_UI_FORBIDDEN, ref dataOut))
-                {
-                    var result = new byte[dataOut.cbData];
-                    Marshal.Copy(dataOut.pbData, result, 0, dataOut.cbData);
-                    return result;
-                }
-                return null;
-            }
-            finally
-            {
-                Marshal.FreeHGlobal(dataIn.pbData);
-                if (dataOut.pbData != IntPtr.Zero)
-                {
-                    LocalFree(dataOut.pbData);
-                }
-            }
+            // Machine scope first (v1.6.0+), then user scope for legacy cache migration (pre-1.6.0 blobs).
+            return Dpapi.TryUnprotect(data, DataProtectionScope.LocalMachine) ?? Dpapi.TryUnprotect(data, DataProtectionScope.CurrentUser);
         }
 
         /// <summary>
