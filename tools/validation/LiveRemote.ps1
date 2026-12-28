@@ -29,6 +29,11 @@ try {
         $descriptor.DiscretionaryAcl.AddAccess('Allow',$account.SID,268435456,'None','None')
         Set-Item -LiteralPath $acl.PSPath -Value $descriptor.GetSddlForm('All') -Force
         Restart-Service WinRM -Force
+        if ((Get-Service MpsSvc -ErrorAction SilentlyContinue).Status -eq "Running") {
+            New-NetFirewallRule -DisplayName ProbeWinRM -Direction Inbound -LocalPort 5985 -RemoteAddress LocalSubnet -Protocol TCP -Action Allow | Out-Null
+        }
+        winrm enumerate winrm/config/listener
+        netstat -an | Select-String "5985"
         New-EventLog -LogName Application -Source GnyidaLiveProbe
         Write-EventLog -LogName Application -Source GnyidaLiveProbe -EventId 437 -EntryType Information -Message $env:ProbeMarker
     }
@@ -37,6 +42,20 @@ try {
     docker exec -e "ProbeSecret=$secret" -e "ProbeMarker=$token" $name powershell -NoProfile -EncodedCommand $encoded
     if ($LASTEXITCODE) { throw 'Source provisioning failed' }
     Set-Item WSMan:\localhost\Client\TrustedHosts -Value $address -Force
+    $credential = [pscredential]::new("gnyidasource\EventProbe",(ConvertTo-SecureString $secret -AsPlainText -Force))
+    $ready = $false
+    for ($i=0; $i -lt 3; $i++) {
+        try {
+            Test-WSMan -ComputerName $address -Authentication Negotiate -Credential $credential -ErrorAction Stop | Out-Null
+            $ready = $true
+            break
+        } catch { Write-Host $_.Exception.Message; Start-Sleep 3 }
+    }
+    if (!$ready) {
+        Test-NetConnection $address -Port 5985
+        throw "Remote WinRM preflight failed"
+    }
+    Write-Host "Private WinRM endpoint ready"
     & "$PSScriptRoot\LiveForwarding.ps1" -RemoteSource $address -ExpectedMarker $token -ProbePassword $secret
 }
 finally {

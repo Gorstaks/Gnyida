@@ -2,7 +2,11 @@
 $features = Install-WindowsFeature Web-Server,Web-Asp-Net45,Web-Http-Logging,Web-IP-Security,Web-Ftp-Service
 if (!$features.Success) { throw 'IIS feature setup failed' }
 Import-Module WebAdministration
-$ip = (Get-NetIPConfiguration | Where-Object IPv4DefaultGateway | Select-Object -First 1).IPv4Address.IPAddress
+$nic = [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces() |
+    Where-Object { $_.OperationalStatus -eq "Up" -and $_.GetIPProperties().GatewayAddresses.Address.AddressFamily -contains "InterNetwork" } |
+    Select-Object -First 1
+$ip = $nic.GetIPProperties().UnicastAddresses.Address | Where-Object AddressFamily -eq InterNetwork |
+    Select-Object -First 1 -ExpandProperty IPAddressToString
 if (!$ip) { throw 'No local interface for testing' }
 $dir = Join-Path $env:SystemDrive 'inetpub\GnyidaProbe'
 New-Item $dir -ItemType Directory | Out-Null
