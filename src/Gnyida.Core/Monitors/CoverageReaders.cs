@@ -209,9 +209,14 @@ namespace Gnyida.Core
             var results = Evaluate(events, now);
             using var collector = new ServiceController("Wecsvc");
             bool stopped = collector.Status != ServiceControllerStatus.Running;
+            var status = stopped ? null : CollectorHealth.Inspect(ct);
+            var warning = status?.Warning();
+            if (warning != null)
+                results.Add(Notice("Event forwarding coverage gap", warning));
             Scope = stopped ? "Limited: Windows Event Collector is stopped." :
+                warning != null ? "Limited: " + warning :
                 incomplete ? "Limited: some forwarded events were skipped." :
-                $"Reviewed {events.Count} remote sign-in failures from {events.Select(e => e.Host).Distinct(StringComparer.OrdinalIgnoreCase).Count()} reporting computer(s) in 15 minutes. A quiet feed may be incomplete.";
+                $"Reviewed {events.Count} remote sign-in failures from {events.Select(e => e.Host).Distinct(StringComparer.OrdinalIgnoreCase).Count()} reporting computer(s) in 15 minutes. {status?.Checked} collector source(s) active. Delivery may still be incomplete.";
             if (stopped)
                 results.Add(Notice("Event collector stopped", "ForwardedEvents is enabled but Windows Event Collector is not running. Recent events from other computers may be missing."));
             if (incomplete) results.Add(Notice("Partial forwarded sign-in coverage",

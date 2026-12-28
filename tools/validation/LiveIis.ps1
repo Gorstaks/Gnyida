@@ -43,8 +43,29 @@ try {
     $result = Invoke-LiveRead $monitor
     if ($result.Events.RuleName -notcontains 'Repeated sign-in failures on W3SVC437') { throw 'Live IIS 401.1 failures not detected' }
     Write-Host 'IIS challenge and failure checks passed'
+    # Keep FTP on loopback. A greeting and QUIT must never count as a failed sign-in.
+    New-WebFtpSite -Name GnyidaFtp -Id 438 -PhysicalPath $dir -IPAddress 127.0.0.1 -Port 18438 | Out-Null
+    Start-Service FTPSVC
+    $client = [Net.Sockets.TcpClient]::new('127.0.0.1',18438)
+    try {
+        $client.ReceiveTimeout = 5000
+        $reader = [IO.StreamReader]::new($client.GetStream())
+        $writer = [IO.StreamWriter]::new($client.GetStream())
+        if ($reader.ReadLine() -notlike '220*') { throw 'IIS FTP greeting missing' }
+        $writer.WriteLine('QUIT')
+        $writer.Flush()
+        if ($reader.ReadLine() -notlike '221*') { throw 'IIS FTP did not close the session' }
+    } finally { $client.Dispose() }
+    Stop-Service FTPSVC
+    $ftpDir = Join-Path $env:SystemDrive 'inetpub\logs\LogFiles\FTPSVC438'
+    $file = Get-ChildItem $ftpDir -Filter '*.log' | Select-Object -First 1
+    if (!$file -or !(Select-String -LiteralPath $file.FullName -Pattern 'QUIT|ControlChannelClosed')) { throw 'No FTP log evidence' }
+    $ftpRead = Invoke-LiveRead $monitor
+    if ($ftpRead.Scope -notlike 'Reviewed 2 *' -or $ftpRead.Events.RuleName -match 'FTPSVC') { throw 'FTP baseline failed' }
+    Write-Host 'IIS FTP log read and ordinary disconnect ignored'
 }
 finally {
+    if (Test-Path 'IIS:\Sites\GnyidaFtp') { Remove-Website -Name GnyidaFtp }
     if (Test-Path 'IIS:\Sites\GnyidaProbe') { Remove-Website -Name GnyidaProbe }
     $monitor.Dispose()
 }

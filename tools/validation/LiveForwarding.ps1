@@ -3,7 +3,7 @@ $monitor = New-LiveReader ForwardedSignInMonitor
 $subscription = 'GnyidaLoopback'
 $marker = [guid]::NewGuid().ToString()
 $xmlFile = Join-Path $env:RUNNER_TEMP 'GnyidaLoopback.xml'
-# The only source is this runner. No remote hosts, wildcard trust or credentials.
+# The only source is this runner. Use a disposable local account with no administrator membership.
 Set-Service WinRM -StartupType Manual
 Start-Service WinRM
 if (!(Get-ChildItem WSMan:\localhost\Listener)) {
@@ -31,12 +31,18 @@ New-EventLog -LogName Application -Source GnyidaLiveProbe
   <EventSources><EventSource Enabled="true"><Address>localhost</Address></EventSource></EventSources>
 </Subscription>
 '@ | Set-Content -Encoding UTF8 $xmlFile
+$name = 'GnyidaEventReader'
+$password = 'Az7!' + [guid]::NewGuid().ToString('N')
+Write-Host "::add-mask::$password"
+$user = New-LocalUser -Name $name -Password (ConvertTo-SecureString $password -AsPlainText -Force)
 try {
-    wecutil cs $xmlFile
+    Add-LocalGroupMember -SID 'S-1-5-32-573' -Member $user
+    Add-LocalGroupMember -SID 'S-1-5-32-580' -Member $user
+    wecutil cs $xmlFile "/cun:$env:COMPUTERNAME\$name" "/cup:$password"
     if ($LASTEXITCODE) { throw 'Subscription creation failed' }
     Write-EventLog -LogName Application -Source GnyidaLiveProbe -EventId 437 -EntryType Information -Message $marker
     $initial = Invoke-LiveRead $monitor
-    if ($initial.Scope -notlike 'Reviewed*') { throw 'Collector channel was not read' }
+    if ($initial.Scope -like 'Standby*') { throw 'Collector channel was not read' }
     $delivered = $false
     for ($i=0; $i -lt 24; $i++) {
         Start-Sleep 3
@@ -48,16 +54,29 @@ try {
     if (!$delivered) { throw 'Live marker did not reach ForwardedEvents' }
     Write-Host 'Unique marker delivered by Windows Event Collector'
     $result = Invoke-LiveRead $monitor
+    if ($result.Scope -notlike 'Reviewed*') { throw 'Delivered marker but runtime status was not healthy' }
     if ($result.Events.Count) { throw 'An unrelated event produced an alert' }
+    wecutil ss $subscription /esa:localhost /ese:false
+    if ($LASTEXITCODE) { throw 'Cannot disable test source' }
+    Start-Sleep 3
+    $gap = Invoke-LiveRead $monitor
+    if ($gap.Scope -notlike 'Limited:*') { throw 'Disabled source was reported healthy' }
+    wecutil ss $subscription /esa:localhost /ese:true
+    if ($LASTEXITCODE) { throw 'Cannot enable test source' }
     Stop-Service Wecsvc
     $stopped = Invoke-LiveRead $monitor
     if ($stopped.Events.RuleName -notcontains 'Event collector stopped') { throw 'Missing stopped collector warning' }
     Start-Service Wecsvc
-    $resumed = Invoke-LiveRead $monitor
+    for ($i=0; $i -lt 12; $i++) {
+        Start-Sleep 3
+        $resumed = Invoke-LiveRead $monitor
+        if ($resumed.Scope -like 'Reviewed*') { break }
+    }
     if ($resumed.Scope -notlike 'Reviewed*') { throw 'Collector did not recover' }
 }
 finally {
     Start-Service Wecsvc
     wecutil ds $subscription
+    Remove-LocalUser -Name $name
     $monitor.Dispose()
 }
