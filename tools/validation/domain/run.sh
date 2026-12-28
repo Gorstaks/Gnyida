@@ -8,13 +8,13 @@ cd "$(mktemp -d "$RUNNER_TEMP/lab.XXXXXXXX")"
 df -h .
 test "$(df -BG --output=avail . | tail -1 | tr -dc 0-9)" -ge 47
 sudo apt-get update -qq
-sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils genisoimage acl socat tesseract-ocr > install.log
+sudo apt-get install -y --no-install-recommends qemu-system-x86 qemu-utils genisoimage socat tesseract-ocr > install.log
 curl --fail --retry 3 -sSL --proto '=https' --max-time 600 -o server.iso https://software-static.download.prss.microsoft.com/sg/download/888969d5-f34g-4e03-ac9d-1f9786c66749/SERVER_EVAL_x64FRE_en-us.iso
 test "$(stat -c %s server.iso)" = 5044094976
-sha256sum server.iso
+echo '3e4fa6d8507b554856fc9ca6079cc402df11a8b79344871669f0251535255325  server.iso' | sha256sum -c -
 secret="Tmp!9$(openssl rand -hex 18)"
 echo "::add-mask::$secret"
-sudo setfacl -m "u:$USER:rw" /dev/kvm
+sudo -u "$USER" -g kvm test -w /dev/kvm
 # No uplink, host IP, forwarding or exposed VM management port.
 sudo ip link add labbr type bridge
 sudo sysctl -q -w net.ipv6.conf.labbr.disable_ipv6=1
@@ -38,14 +38,14 @@ for n in "${nodes[@]}"; do
   sudo ip link set "gt$i" master labbr up
   qemu-img create -q -f qcow2 "$n.img" 42G
   touch "$n.log"
-  qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 3400 -rtc base=utc -display none -daemonize \
+  sudo -u "$USER" -g kvm qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 3400 -rtc base=utc -display none -daemonize \
     -monitor unix:"$n.sock",server=on,wait=off -serial file:"$n.log" -boot order=c,once=d \
     -drive file="$n.img",format=qcow2,if=ide,index=0,cache=writeback \
     -drive file=server.iso,media=cdrom,if=ide,index=2,readonly=on \
     -drive file="$n.iso",media=cdrom,if=ide,index=3,readonly=on \
     -netdev tap,id=lan,ifname="gt$i",script=no,downscript=no -device e1000,netdev=lan,mac=52:54:00:10:00:0$i
 done
-tail -n+1 -F *.log &
+tail -n+1 -F DC1.log SOURCE1.log COLLECT1.log &
 for tick in {1..120}; do
   sleep 15
   if grep -q 'LAB PASSED' COLLECT1.log; then cat COLLECT1.log
@@ -53,7 +53,7 @@ for tick in {1..120}; do
     [[ -n "$stamp" && "$stamp" == "$(awk '/Forwarded 4625/{print $NF}' COLLECT1.log)" ]]
     echo "Matched source and collector timestamps"
     exit 0; fi
-  if grep -q 'LAB FAILED' *.log; then cat *.log; exit 1; fi
+  if grep -q 'LAB FAILED' *.log; then cat DC1.log SOURCE1.log COLLECT1.log; exit 1; fi
   if ((tick % 8 == 0)); then
     for n in "${nodes[@]}"; do
       du -h "$n.img"

@@ -191,7 +191,7 @@ namespace Gnyida.Core
                 "*[System[Provider[@Name='Microsoft-Windows-Security-Auditing'] and (EventID=4625 or EventID=4771) and TimeCreated[timediff(@SystemTime) <= 900000]]]")
                 { ReverseDirection = true };
             using var reader = new EventLogReader(query);
-            int reviewed = 0;
+            int reviewed = 0, kerberos = 0;
             var events = new List<(string Host, long Id, LogonObservation Item)>();
             bool incomplete = false;
             for (int i = 0; i <= Limit; i++)
@@ -203,6 +203,7 @@ namespace Gnyida.Core
                 try
                 {
                     reviewed++;
+                    if (record.Id == 4771) kerberos++;
                     var item = BruteForceLogonMonitor.ParseLogon(record.ToXml());
                     if (item.HasValue) events.Add((record.MachineName ?? "", record.RecordId ?? 0, item.Value));
                 }
@@ -218,7 +219,7 @@ namespace Gnyida.Core
             Scope = stopped ? "Limited: Windows Event Collector is stopped." :
                 warning != null ? "Limited: " + warning :
                 incomplete ? "Limited: some forwarded events were skipped." :
-                $"Reviewed {reviewed} forwarded Security record(s) in 15 minutes. {eligible} eligible failures from {computers} computer(s). {status?.Checked} collector source(s) active. Delivery may still be incomplete.";
+                $"Reviewed {reviewed} forwarded Security record(s) in 15 minutes (4625: {reviewed - kerberos}, 4771: {kerberos}). {eligible} eligible failures from {computers} computer(s). {status?.Checked} collector source(s) active. Delivery may still be incomplete.";
             if (stopped)
                 results.Add(Notice("Event collector stopped", "ForwardedEvents is enabled but Windows Event Collector is not running. Recent events from other computers may be missing."));
             if (incomplete) results.Add(Notice("Partial forwarded sign-in coverage",

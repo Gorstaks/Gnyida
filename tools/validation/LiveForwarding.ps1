@@ -115,7 +115,7 @@ try {
     if ($result.Scope -notlike 'Reviewed*') { throw 'Delivered marker but runtime status was not healthy' }
     if ($result.Events.Count) { throw 'An unrelated event produced an alert' }
     if ($AuditUser) {
-        if ($result.Scope -notlike "Reviewed 1 forwarded Security record(s)*0 eligible*") { throw "Unexpected audit count or loopback classification" }
+        if ($result.Scope -notlike "Reviewed 1 forwarded Security record(s)*4625: 1, 4771: 0*0 eligible*") { throw "Unexpected audit count or loopback classification" }
         Write-Host "Live Security 4625 delivered, identified and excluded from remote alerts"
         return
     }
