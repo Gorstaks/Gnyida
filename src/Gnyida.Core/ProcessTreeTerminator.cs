@@ -53,7 +53,7 @@ namespace Gnyida.Core
         internal ProcessTreeTerminator(IProcessTreeOperations operations) => _operations = operations;
 
         internal ProcessTreeTerminationResult Terminate(int rootPid, long? expectedCreationTime = null,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default, int preservePid = 0)
         {
             var result = new ProcessTreeTerminationResult { RootProcessId = rootPid };
             var targets = new Dictionary<int, IProcessTreeTarget>();
@@ -62,7 +62,7 @@ namespace Gnyida.Core
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (rootPid <= 4 || rootPid == Process.GetCurrentProcess().Id)
+                if (rootPid == preservePid || rootPid <= 4 || rootPid == Process.GetCurrentProcess().Id)
                 {
                     result.RefusedProcessIds.Add(rootPid);
                     return result;
@@ -95,6 +95,11 @@ namespace Gnyida.Core
                         added = false;
                         foreach (var entry in snapshot)
                         {
+                            if (entry.ProcessId == preservePid && targets.ContainsKey(entry.ParentProcessId))
+                            {
+                                if (!result.RefusedProcessIds.Contains(preservePid)) result.RefusedProcessIds.Add(preservePid);
+                                continue;
+                            }
                             if (targets.ContainsKey(entry.ProcessId) || result.RefusedProcessIds.Contains(entry.ProcessId) ||
                                 !targets.TryGetValue(entry.ParentProcessId, out var parent) ||
                                 !parent.CanTerminate) continue;

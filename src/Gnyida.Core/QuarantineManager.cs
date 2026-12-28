@@ -165,7 +165,7 @@ namespace Gnyida.Core
         ///
         /// <paramref name="hardenedRemoval"/> (opt-in, used only by the aggressive unsigned-module
         /// sweep): when the original cannot be deleted in place because it is mapped into a live
-        /// process or its ACL denies delete, terminate the holder processes and seize ownership
+        /// process or its ACL denies delete, preserve the holders and seize ownership
         /// (takeown/icacls) so the file leaves disk immediately instead of waiting for reboot.
         /// Default callers (signed installers, normal detections) must NOT set this - they keep
         /// the conservative retry-then-delete-on-reboot behavior.
@@ -319,7 +319,7 @@ namespace Gnyida.Core
             {
                 // Opt-in aggressive removal (unsigned-module sweep): the file is still on disk
                 // because it is mapped into a live process (delete lock) or its ACL denies
-                // delete. Mirror the PS DLL remover - terminate the holder processes and seize
+                // delete. Preserve the holders and seize
                 // ownership (takeown/icacls), then retry the delete before deferring to reboot.
                 removedNow = await TryHardenedDeleteAsync(filePath);
             }
@@ -376,7 +376,7 @@ namespace Gnyida.Core
 
         /// <summary>
         /// Aggressive opt-in removal used by the unsigned-module sweep (hardenedRemoval=true).
-        /// Ports the PS DLL remover's locked-file path: kill every process that currently maps
+        /// Ports the PS DLL remover's locked-file path: preserve every process that currently maps
         /// the file, seize ownership and reset the ACL via takeown/icacls, then retry the delete.
         /// Never used by the default callers - signed installers and normal detections keep the
         /// conservative retry-then-reboot behavior. Returns true only if the original is gone.
@@ -385,54 +385,10 @@ namespace Gnyida.Core
         {
             if (!File.Exists(filePath)) return true;
 
-            // 1. Terminate processes that hold the file mapped (Stop-ProcessesUsingDLL parity).
-            try { KillProcessesMappingFile(filePath); }
-            catch (Exception ex) { /* best effort - continue to ownership seize + delete */ BestEffort.Debug(ex, "QuarantineManager.TryHardenedDeleteAsync()"); }
-
-            // Give the OS a moment to unmap after the holders die.
-            if (await TryDeleteWithRetriesAsync(filePath)) return true;
-
-            // 2. Seize ownership + reset ACL (Set-DLLFileOwnership parity), then retry.
             try { SeizeOwnership(filePath); }
             catch (Exception ex) { /* best effort */ BestEffort.Debug(ex, "QuarantineManager.TryHardenedDeleteAsync()"); }
 
             return await TryDeleteWithRetriesAsync(filePath);
-        }
-
-        /// <summary>
-        /// Kills every process whose loaded modules include <paramref name="filePath"/>.
-        /// Mirrors the PS remover's Stop-ProcessesUsingDLL. Uses the hardened
-        /// <see cref="HardeningModule.SafeKillProcessTree"/> so Gnyida's own binaries and
-        /// BSOD-critical system processes are never terminated.
-        /// </summary>
-        private static void KillProcessesMappingFile(string filePath)
-        {
-            var full = Path.GetFullPath(filePath);
-            foreach (var proc in System.Diagnostics.Process.GetProcesses())
-            {
-                try
-                {
-                    if (proc.Id <= 4) continue;
-                    bool maps = false;
-                    foreach (System.Diagnostics.ProcessModule mod in proc.Modules)
-                    {
-                        try
-                        {
-                            if (string.Equals(Path.GetFullPath(mod.FileName), full,
-                                    StringComparison.OrdinalIgnoreCase))
-                            {
-                                maps = true;
-                                break;
-                            }
-                        }
-                        catch (Exception ex) { /* module path unreadable - skip */ BestEffort.Debug(ex, "QuarantineManager.KillProcessesMappingFile()"); }
-                    }
-                    if (maps)
-                        HardeningModule.SafeKillProcessTree(proc.Id);
-                }
-                catch (Exception ex) { /* access denied / process exited - skip */ BestEffort.Debug(ex, "QuarantineManager.KillProcessesMappingFile()"); }
-                finally { try { proc.Dispose(); } catch (Exception ex) { BestEffort.Debug(ex, "QuarantineManager.KillProcessesMappingFile()"); } }
-            }
         }
 
         /// <summary>

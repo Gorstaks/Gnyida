@@ -23,11 +23,12 @@ namespace Gnyida.Core
         private IEnumerable<ProcessTreeTerminationResult> AllContainments => Containment == null
             ? Containments : Containments.Concat(new[] { Containment });
         public bool HostContained => AllContainments.Any() && AllContainments.All(c => c.Success);
-        public bool Success => _files.Count > 0 &&
+        public List<string> UnverifiedUnloads { get; } = new();
+        public bool Success => UnverifiedUnloads.Count == 0 && _files.Count > 0 &&
             DetectedDlls.All(path => _files.ContainsKey(path)) &&
             _files.Values.All(v => v == DllFileOutcome.Quarantined || v == DllFileOutcome.AlreadyAbsent) &&
             AllContainments.All(c => c.Success);
-        public string ContainmentSummary => $"HostContained={HostContained}; " +
+        public string ContainmentSummary => $"HostContained={HostContained}; unverifiedUnloads={UnverifiedUnloads.Count}; " +
             $"quarantined={QuarantinedDlls.Count}; alreadyAbsent={AbsentDlls.Count}; " +
             $"deferred={DeferredDlls.Count}; failed={FailedDlls.Count}; " +
             $"processOutcomes={JsonSerializer.Serialize(AllContainments.ToArray())}";
@@ -41,6 +42,8 @@ namespace Gnyida.Core
                 ProcessId = ProcessId, ProcessName = ProcessName, RequestedAction = action, EffectiveAction = action,
                 CompletedAt = DateTimeOffset.UtcNow, Reason = ContainmentSummary
             };
+            foreach (var path in UnverifiedUnloads)
+                receipt.Add("DllUnload", path, ResponseExecutionStatus.Refused, "Unload unverified. Host may still be compromised.");
             foreach (var tree in AllContainments) receipt.AddProcessTree(tree);
             if (_files.Count == 0)
                 receipt.Add("DllQuarantine", ProcessId.ToString(), ResponseExecutionStatus.Failed, "No file-remediation receipt was recorded.");
@@ -57,6 +60,7 @@ namespace Gnyida.Core
         {
             foreach (var file in other._files) _files[file.Key] = file.Value;
             DetectedDlls.AddRange(other.DetectedDlls);
+            UnverifiedUnloads.AddRange(other.UnverifiedUnloads);
             Containments.AddRange(other.Containments);
         }
         private IReadOnlyList<string> FilesWith(DllFileOutcome outcome)
@@ -66,6 +70,7 @@ namespace Gnyida.Core
         {
             ["ImagePath"] = imagePath,
             ["SideloadedDlls"] = string.Join(";", DetectedDlls),
+            ["UnverifiedUnloads"] = JsonSerializer.Serialize(UnverifiedUnloads),
             ["HostContained"] = HostContained.ToString(),
             ["ProcessContainment"] = JsonSerializer.Serialize(AllContainments.ToArray()),
             ["QuarantinedDlls"] = JsonSerializer.Serialize(QuarantinedDlls),

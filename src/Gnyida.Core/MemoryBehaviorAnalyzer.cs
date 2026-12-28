@@ -12,7 +12,7 @@ namespace Gnyida.Core
     /// <summary>
     /// System-wide process integrity (permanent product law - do not disable):
     /// 1. Every mapped module is identity-checked (path + Microsoft signature).
-    ///    Foreign modules are unloaded immediately via <see cref="DllUnloadEngine"/>
+    ///    Foreign modules trigger disk quarantine and reporting via <see cref="DllUnloadEngine"/>
     ///    (constraint: DLL unloaders may remediate without a chain; Tier1, never demoted).
     /// 2. Missing image path -> Tier2 LogOnly.
     /// Games skipped for handle safety only (Denuvo). Module *count* is not a signal.
@@ -24,7 +24,17 @@ namespace Gnyida.Core
         private readonly System.Threading.Timer _timer;
 
         private static readonly TimeSpan ScanInterval = TimeSpan.FromSeconds(5);
-        private int _baselineEnumDone;
+        private readonly ScanGate _gate = new();
+        internal sealed class ScanGate
+        {
+            private int _running;
+            internal void Run(Action scan)
+            {
+                if (Interlocked.Exchange(ref _running, 1) != 0) return;
+                try { scan(); }
+                finally { Volatile.Write(ref _running, 0); }
+            }
+        }
 
         public MemoryBehaviorAnalyzer(
             TelemetryFusionEngine fusionEngine,
@@ -41,14 +51,13 @@ namespace Gnyida.Core
             _timer = new System.Threading.Timer(ScanMemory, null, ScanInterval, ScanInterval);
         }
 
-        private void ScanMemory(object? state)
+        private void ScanMemory(object? state) => _gate.Run(ScanProcesses);
+
+        private void ScanProcesses()
         {
+            var elapsed = Stopwatch.StartNew();
             try
             {
-                // Re-enumerate EVERY tick, not just the first. A DLL injected after startup must
-                // still be caught; the per-PID first-sight cache inside CheckAndUnloadAsync means
-                // only newly mapped modules do real work, so the steady-state cost stays low.
-                Interlocked.Exchange(ref _baselineEnumDone, 1);
                 foreach (var proc in Process.GetProcesses())
                 {
                     try
@@ -77,6 +86,11 @@ namespace Gnyida.Core
             catch (Exception ex)
             {
                 _logger.LogDebug(ex, "[MemoryBehaviorAnalyzer] Scan error");
+            }
+            finally
+            {
+                if (elapsed.Elapsed >= ScanInterval)
+                    _logger.LogWarning("Module scan exceeded its interval ({ElapsedMs} ms)", elapsed.ElapsedMilliseconds);
             }
         }
 

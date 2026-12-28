@@ -482,6 +482,10 @@ namespace Gnyida.Core
             if (victimScoped && effectiveTier == DetectionTier.Tier1Behavioral && effectiveKillAuthorized)
                 effectiveResponse = ResponseAction.KillProcessTree;
 
+            int targetPid = 0;
+            if (detection.Metadata != null && detection.Metadata.TryGetValue("TargetProcessId", out var targetText))
+                int.TryParse(targetText, out targetPid);
+            bool injectionPair = targetPid > 4 && detection.SignalType == SignalType.ProcessInjection;
             bool ar = _config.ActiveResponse;
             execution.EffectiveAction = effectiveTier == DetectionTier.Tier2Indicator
                 ? nameof(ResponseAction.LogOnly) : effectiveResponse.ToString();
@@ -493,7 +497,7 @@ namespace Gnyida.Core
             // authorized destructive action - it never lowers the bar. It uses non-attacker-
             // controllable anchors only (the OS-recorded process image path + mounted image path),
             // never a filename. If the ISO origin can't be confirmed, we leave the action untouched.
-            if (!victimScoped && ar && effectiveTier == DetectionTier.Tier1Behavioral &&
+            if (!victimScoped && !injectionPair && ar && effectiveTier == DetectionTier.Tier1Behavioral &&
                 (effectiveKillAuthorized ||
                  effectiveResponse is ResponseAction.KillProcess or ResponseAction.KillProcessTree
                      or ResponseAction.Quarantine or ResponseAction.QuarantineAndKill) &&
@@ -514,7 +518,7 @@ namespace Gnyida.Core
             // container-config observation. These run alongside the kill branch below (they do not
             // replace the process kill), so the offending process is still terminated.
             bool killGradeAuthorizedNow =
-                !victimScoped && ar && _isolationResponse != null && effectiveTier == DetectionTier.Tier1Behavioral &&
+                !victimScoped && !injectionPair && ar && _isolationResponse != null && effectiveTier == DetectionTier.Tier1Behavioral &&
                 (effectiveKillAuthorized ||
                  effectiveResponse is ResponseAction.KillProcess or ResponseAction.KillProcessTree
                      or ResponseAction.Quarantine or ResponseAction.QuarantineAndKill);
@@ -774,9 +778,8 @@ namespace Gnyida.Core
                     return;
                 }
 
-                // DLL sideloading/injection: quarantine the malicious DLL, kill the host process
-                var targetPidStr = detection.Metadata!.GetValueOrDefault("TargetProcessId", "0");
-                int.TryParse(targetPidStr, out int targetPid);
+                // DLL sideloading/injection: quarantine the malicious DLL, preserve the DLL host
+
                 
                 string quarantinedInfo = "None";
                 string dllContainmentInfo = "Not attempted";
@@ -784,14 +787,8 @@ namespace Gnyida.Core
                 {
                     var remediateResult = await _dllUnloadEngine.UnloadInjectedDllAsync(targetPid);
                     dllContainmentInfo = remediateResult.ContainmentSummary;
-                    if (remediateResult.Containment != null) execution.AddProcessTree(remediateResult.Containment);
-                    foreach (var file in remediateResult.FileOutcomes)
-                        execution.Add("DllQuarantine", file.Key,
-                            file.Value == DllFileOutcome.Quarantined || file.Value == DllFileOutcome.AlreadyAbsent
-                                ? ResponseExecutionStatus.Verified : file.Value == DllFileOutcome.Deferred
-                                    ? ResponseExecutionStatus.Attempted : ResponseExecutionStatus.Failed, file.Value.ToString());
-                    if (remediateResult.Containment == null)
-                        execution.Add("DllContainment", targetPid.ToString(), ResponseExecutionStatus.Refused, "No eligible mapped-module containment was performed.");
+                    foreach (var effect in remediateResult.CreateExecutionReceipt().Effects)
+                        execution.Effects.Add(effect);
                     if (remediateResult.QuarantinedDlls.Count > 0)
                     {
                         quarantinedInfo = string.Join(", ", remediateResult.QuarantinedDlls);
@@ -807,10 +804,8 @@ namespace Gnyida.Core
                 bool injectorQuarantined = false;
                 try
                 {
-                    using var proc = Process.GetProcessById(detection.ProcessId);
-                    // QUERY_LIMITED only - MainModule uses PROCESS_VM_READ (breaks anti-cheat)
-                    var quarantinePath = SecurityValidation.GetProcessImagePath(detection.ProcessId)
-                                        ?? proc.MainModule?.FileName;
+                    var quarantinePath = detection.ProcessId == targetPid ? null :
+                        SecurityValidation.GetProcessImagePath(detection.ProcessId);
                     if (AlwaysOnPolicies.IsProtectedGamePath(quarantinePath))
                         quarantinePath = null; // never quarantine game binaries from path lookup races
                     if (!string.IsNullOrEmpty(quarantinePath) && File.Exists(quarantinePath))
@@ -831,7 +826,10 @@ namespace Gnyida.Core
                     execution.Add("Quarantine", detection.ProcessId.ToString(), ResponseExecutionStatus.Refused, "Injector file was not eligible or could not be resolved.");
 
                 // Report the injector tree separately from the process hosting the DLL.
-                var injectorContainment = HardeningModule.SafeKillProcessTree(detection.ProcessId);
+                var injectorContainment = injectionPair
+                    ? ContainInjector(detection, targetPid, new WindowsProcessTreeOperations())
+                    : new ProcessTreeTerminator(new WindowsProcessTreeOperations())
+                        .Terminate(detection.ProcessId, preservePid: targetPid);
                 execution.AddProcessTree(injectorContainment);
 
                 stopwatch.Stop();
@@ -1132,6 +1130,12 @@ namespace Gnyida.Core
                     }
                     reasonText += ". Direct socket-shell lifetime containment; no ancestor or backing-file response.";
                 }
+                else if (injectionPair)
+                {
+                    // A host can be an ancestor or descendant of the injector.
+                    execution.AddProcessTree(ContainInjector(detection, targetPid, new WindowsProcessTreeOperations()));
+                    reasonText += ". Target excluded from injector containment.";
+                }
                 else if (_chainTracer != null)
                 {
                     var traceResult = await _chainTracer.TraceAndRespondAsync(detection);
@@ -1313,5 +1317,26 @@ namespace Gnyida.Core
             }
         }
 
+
+        internal static ProcessTreeTerminationResult ContainInjector(
+            DetectionEvent detection, int hostPid, IProcessTreeOperations operations)
+        {
+            int pid = detection.ProcessId;
+            var refused = new ProcessTreeTerminationResult { RootProcessId = pid };
+            refused.RefusedProcessIds.Add(pid);
+            refused.Error = "No distinct injector lifetime could be verified.";
+            if (pid <= 4 || hostPid <= 4 || pid == hostPid) return refused;
+            try
+            {
+                long created = operations.QueryCreationTime(pid);
+                if (created <= 0 || created > detection.Timestamp.ToFileTimeUtc()) return refused;
+                return new ProcessTreeTerminator(operations).Terminate(pid, created, preservePid: hostPid);
+            }
+            catch (Exception ex)
+            {
+                refused.Error = ex.Message;
+                return refused;
+            }
+        }
     }
 }

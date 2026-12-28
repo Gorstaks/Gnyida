@@ -21,7 +21,7 @@ namespace Gnyida.Core
     /// Games skipped for handle safety only. Never terminate lsass/csrss/DISM/NTLite.
     ///
     /// ARCHITECTURE NOTE (v2.3.7): Remote foreign module response uses standard EDR
-    /// Process Containment (KillProcessTree) and atomic disk quarantine.
+    /// disk quarantine without terminating the host.
     /// </summary>
     public sealed class DllUnloadEngine : IDisposable
     {
@@ -84,6 +84,26 @@ namespace Gnyida.Core
             }
 
             return IsOsServicingPath(imagePath);
+        }
+
+        /// <summary>
+        /// OS-core modules that must NEVER be ejected from a live process: removing one crashes
+        /// the host. Active remote ejection checks this before calling the ejector. Fail-closed
+        /// (unknown/empty path -> treated as never-eject).
+        /// </summary>
+        private static readonly HashSet<string> NeverEjectModuleNames = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "ntdll.dll", "kernel32.dll", "kernelbase.dll", "win32u.dll", "user32.dll", "gdi32.dll",
+            "gdi32full.dll", "ucrtbase.dll", "msvcrt.dll", "combase.dll", "rpcrt4.dll", "sechost.dll",
+            "advapi32.dll", "ole32.dll", "oleaut32.dll", "shcore.dll",
+            "wow64.dll", "wow64cpu.dll", "wow64win.dll", "wow64base.dll",
+            "clr.dll", "coreclr.dll", "clrjit.dll", "mscoree.dll", "mscoreei.dll",
+        };
+
+        internal static bool IsNeverEjectModule(string? modulePath)
+        {
+            if (string.IsNullOrEmpty(modulePath)) return true; // unknown: refuse (fail closed)
+            return NeverEjectModuleNames.Contains(System.IO.Path.GetFileName(modulePath));
         }
 
         public static readonly HashSet<string> SideloadTargets = new(StringComparer.OrdinalIgnoreCase)
@@ -197,9 +217,7 @@ namespace Gnyida.Core
                 {
                     // Bound the per-PID set: a busy long-lived host is refreshed on every load, so idle
                     // eviction never reaches it. Reset when oversized (worst case: re-evaluation of a module).
-                    if (cache.Paths.Count >= MaxPathsPerPid)
-                        cache.Paths.Clear();
-                    firstSight = cache.Paths.Add(modulePath!);
+                    firstSight = cache.ShouldInspect(modulePath!, DateTime.UtcNow);
                     // During the startup window, record the module as part of the process's
                     // expected/normal set. These are never treated as late-load anomalies.
                     if (inStartup)
@@ -352,7 +370,7 @@ namespace Gnyida.Core
         /// Hijack-name plant on disk (dbghelp/version/winmm/... outside the OS tree).
         /// Quarantine the file so the loader cannot bind it on next start. Never
         /// kill a process from this path alone (0.5.3 cascade). If a host already mapped
-        /// it, ScanProcessAsync terminates and cleans up.
+        /// it, ScanProcessAsync reports unresolved mappings.
         /// </summary>
         public async Task<DllUnloadResult> OnSideloadDllDroppedAsync(string dllPath, int writerPid = 0, string? writerName = null)
         {
@@ -603,9 +621,7 @@ namespace Gnyida.Core
                         if (string.Equals(mod.Path, imagePath, StringComparison.OrdinalIgnoreCase))
                             continue;
 
-                        bool firstSight;
-                        lock (cache.Paths)
-                            firstSight = cache.Paths.Add(mod.Path);
+                        bool firstSight = cache.ShouldInspect(mod.Path, DateTime.UtcNow);
                         if (!firstSight && !forceRemediate)
                             continue;
 
@@ -623,6 +639,7 @@ namespace Gnyida.Core
                             continue;
                         }
 
+                        cache.ScheduleRetry(mod.Path, DateTime.UtcNow);
                         hostileLoaded.Add((mod.Path, mod.Base, mod.Size));
                     }
                 }
@@ -671,7 +688,7 @@ namespace Gnyida.Core
                 if (!provenLoad && !forceRemediate)
                     return result;
 
-                // Proven: remediate (contain process tree -> quarantine hostile DLL on disk)
+                // Proven: remediate (preserve the host and quarantine the hostile DLL)
                 if (!allowRemediateOnProvenLoad && !forceRemediate)
                     return result;
 
@@ -686,10 +703,35 @@ namespace Gnyida.Core
                 if (pathsToQuarantine.Count == 0) return result;
 
                 result.DetectedDlls.AddRange(pathsToQuarantine);
-                result.Containment = HardeningModule.SafeKillProcessTree(processId, originalCreationTime);
-                // A refused/failed protected-process kill must never fall back to an unchecked kill.
+
+                // ACTIVE REMOTE DLL EJECTION: actually remove the hostile module from the live
+                // host (the host's own FreeLibrary via a remote thread), verified by thread exit
+                // code + module re-enumeration. A path that ejects cleanly is a VERIFIED unload and
+                // is NOT recorded as unverified. A module we cannot eject (game/anti-cheat, OS-core,
+                // cross-bitness, pinned, or no base) stays in UnverifiedUnloads so the report stays
+                // honest ("host may still be compromised"). Disk quarantine still runs for every
+                // hostile path so the file cannot be re-mapped.
+                var ejectedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                if (!NativeProcessMemory.IsGameWorkload(processId, imagePath))
+                {
+                    foreach (var mod in hostileLoaded)
+                    {
+                        if (mod.Base == IntPtr.Zero || IsNeverEjectModule(mod.Path)) continue;
+                        var ejectOutcome = RemoteModuleEjector.Eject(processId, mod.Base, out int calls);
+                        _logger.LogInformation(
+                            "[DllUnloadEngine] active eject PID {Pid} '{Mod}' -> {Outcome} ({Calls} FreeLibrary call(s))",
+                            processId, mod.Path, ejectOutcome, calls);
+                        if (ejectOutcome == RemoteModuleEjector.EjectOutcome.Unloaded)
+                            ejectedPaths.Add(mod.Path);
+                    }
+                }
+                // Only modules NOT verifiably ejected remain "unverified".
+                result.UnverifiedUnloads.AddRange(
+                    hostileLoaded.Select(h => h.Path).Where(p => !ejectedPaths.Contains(p)));
+
                 foreach (var dllPath in pathsToQuarantine)
                 {
+                    cache.ScheduleRetry(dllPath, DateTime.UtcNow);
                     if (!TryConsumeRateLimit())
                     {
                         result.RecordFileOutcome(dllPath, DllFileOutcome.Failed);
@@ -716,7 +758,7 @@ namespace Gnyida.Core
                     Evidence = $"Process '{name}' (PID {processId}) loaded hostile DLL(s): " +
                                string.Join(", ", result.DetectedDlls) + ". " + result.ContainmentSummary,
                     Reasoning = "A mapped module failed path+signer identity. " +
-                                "Process-tree termination and disk quarantine were attempted independently; " +
+                                "Disk quarantine does not unload a live module. " +
                                 "reported outcomes describe verified effects, not inferred success (T1055 / T1574.001).",
                     Confidence = 0.95,
                     Tier = DetectionTier.Tier1Behavioral,
@@ -865,12 +907,8 @@ namespace Gnyida.Core
                     return DllFileOutcome.AlreadyAbsent;
                 }
 
-                // hardenedRemoval: this engine remediates DLLs that are mapped into a live
-                // process - exactly the delete-locked case this method's summary describes. Kill
-                // the holders and seize ownership so the original leaves disk now, instead of the
-                // old retry-then-reboot path that let a mapped DLL survive and be re-detected.
                 var vaultPath = await _quarantineManager.QuarantineFileAtomicAsync(
-                    dllPath, forceQuarantineSigned: true, hardenedRemoval: true);
+                    dllPath, forceQuarantineSigned: true, hardenedRemoval: false);
 
                 if (vaultPath == null || !File.Exists(vaultPath))
                 {
@@ -1019,6 +1057,26 @@ namespace Gnyida.Core
             /// <summary>Process creation time (FILETIME) of the instance this cache belongs to.</summary>
             public readonly long CreationTime;
 
+            private readonly Dictionary<string, DateTime> _retry = new(StringComparer.OrdinalIgnoreCase);
+            internal void ScheduleRetry(string path, DateTime now)
+            {
+                lock (Paths) _retry[path] = now + FailedQuarantineBackoff;
+            }
+            internal bool ShouldInspect(string path, DateTime now)
+            {
+                lock (Paths)
+                {
+                    if (Paths.Count >= MaxPathsPerPid) Paths.Clear();
+                    if (_retry.Count >= MaxPathsPerPid) _retry.Clear();
+                    if (_retry.TryGetValue(path, out var due))
+                    {
+                        if (now < due) return false;
+                        _retry.Remove(path);
+                        Paths.Remove(path);
+                    }
+                    return Paths.Add(path);
+                }
+            }
             public readonly HashSet<string> Paths = new(StringComparer.OrdinalIgnoreCase);
             public DateTime LastSeenUtc;
             public bool DiskPlantsChecked;

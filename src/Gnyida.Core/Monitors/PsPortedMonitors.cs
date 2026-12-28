@@ -356,10 +356,7 @@ namespace Gnyida.Core
     /// explicit System32 pass) for every loadable-module extension (.dll, .winmd, .ocx, .cpl,
     /// .ax, .node, .drv, .acm, .tsp, .mui, .efi - the ModuleIdentity.ModuleExtensions set),
     /// capped per drive, verifies Authenticode, and quarantines validly-unsigned candidates
-    /// through Gnyida's QuarantineManager with hardened removal: like the script's
-    /// Stop-ProcessesUsingDLL + takeown/icacls, a locked module has its holder processes
-    /// terminated and ownership seized so the original leaves disk immediately
-    /// (delete-on-reboot remains the final fallback).
+    /// through QuarantineManager. Locked modules use deferred removal.
     ///
     /// Entirely gated behind GnyidaConfig.EnableAggressiveUnsignedDllSweep (compiled default
     /// FALSE). When the flag is false the monitor returns immediately. Registered in the Service
@@ -598,11 +595,7 @@ namespace Gnyida.Core
             string? quarantined;
             try
             {
-                // The manager still refuses IsOsCriticalPath internally even when forced - rely
-                // on that safety net. hardenedRemoval: match the PS DLL remover - if the module
-                // is mapped into a live process (delete-locked), kill the holders and seize
-                // ownership (takeown/icacls) so the original is removed now, not deferred to
-                // reboot. Scoped to this opt-in sweep only; other callers keep the safe default.
+                // Retry ACL failures without terminating applications that map the file.
                 quarantined = await _quarantine.QuarantineFileAtomicAsync(
                     path, forceQuarantineSigned: true, hardenedRemoval: true);
             }

@@ -56,6 +56,10 @@ namespace Gnyida.Core
 
         public async Task RegisterSignalAsync(DetectionEvent signal)
         {
+            // A DLL response receipt describes the affected host, not the injector.
+            if (signal.RecordedExecution != null && signal.Metadata != null &&
+                signal.Metadata.TryGetValue("PermanentRule", out var receiptRule) &&
+                receiptRule == "ModuleIdentityUnload") return;
             var pid = signal.ProcessId;
             if (pid <= 0)
             {

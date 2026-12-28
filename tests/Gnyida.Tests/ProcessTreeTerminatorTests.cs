@@ -59,6 +59,67 @@ namespace Gnyida.Tests
         }
 
         [Fact]
+        public async System.Threading.Tasks.Task SimulatedInjectorAndHostWithRealInertDllQuarantine()
+        {
+            var ops = new Operations();
+            var injector = ops.Add(500001, 0, 100);
+            var host = ops.Add(500002, injector.ProcessId, 120);
+            var detection = new DetectionEvent { ProcessId = injector.ProcessId, Timestamp = DateTime.UtcNow };
+            var root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "GnyidaFixture_" + Guid.NewGuid());
+            System.IO.Directory.CreateDirectory(root);
+            try
+            {
+                var manager = new QuarantineManager(System.IO.Path.Combine(root, "vault"));
+                var path = System.IO.Path.Combine(root, "fixture.dll");
+                var bytes = Guid.NewGuid().ToByteArray();
+                System.IO.File.WriteAllBytes(path, bytes);
+                var vault = await manager.QuarantineFileAtomicAsync(path, forceQuarantineSigned: true);
+                Assert.True(System.IO.File.Exists(vault));
+                Assert.False(System.IO.File.Exists(path));
+                var result = AdvancedResponseEngine.ContainInjector(detection, host.ProcessId, ops);
+                Assert.Contains(injector.ProcessId, result.ExitedProcessIds);
+                Assert.False(host.HasExited);
+                Assert.Equal(0, host.Attempts);
+                var recovered = System.IO.Path.Combine(root, "recovered.bin");
+                await manager.RestoreAsync(vault!, recovered);
+                Assert.Equal(bytes, System.IO.File.ReadAllBytes(recovered));
+            }
+            finally { System.IO.Directory.Delete(root, true); }
+        }
+
+        [Fact]
+        public void InjectorResponseRejectsReusedPidAndProtectsHost()
+        {
+            var ops = new Operations();
+            var injector = ops.Add(500001, 0, 100);
+            var host = ops.Add(500002, injector.ProcessId, 120);
+            var ev = new DetectionEvent { ProcessId = injector.ProcessId, Timestamp = DateTime.FromFileTimeUtc(90) };
+            AdvancedResponseEngine.ContainInjector(ev, host.ProcessId, ops);
+            Assert.Equal(0, injector.Attempts);
+            ev.Timestamp = DateTime.FromFileTimeUtc(150);
+            AdvancedResponseEngine.ContainInjector(ev, injector.ProcessId, ops);
+            Assert.Equal(0, injector.Attempts);
+            AdvancedResponseEngine.ContainInjector(ev, host.ProcessId, ops);
+            Assert.Equal(1, injector.Attempts);
+            Assert.Equal(0, host.Attempts);
+        }
+
+        [Fact]
+        public void PreservesDllHostAndItsChildren()
+        {
+            var ops = new Operations();
+            var root = ops.Add(500001, 0, 10);
+            var host = ops.Add(500002, root.ProcessId, 20);
+            var child = ops.Add(500003, host.ProcessId, 30);
+            var tree = new ProcessTreeTerminator(ops);
+            tree.Terminate(root.ProcessId, preservePid: host.ProcessId);
+            tree.Terminate(host.ProcessId, preservePid: host.ProcessId);
+            Assert.Equal(0, host.Attempts);
+            Assert.Equal(0, child.Attempts);
+            Assert.Equal(1, root.Attempts);
+        }
+
+        [Fact]
         public void TerminatesChildrenAndGrandchildren_LeavesUnrelatedProcessAlone()
         {
             var ops = new Operations();
