@@ -3,7 +3,7 @@ $monitor = New-LiveReader ForwardedSignInMonitor
 $subscription = 'GnyidaLoopback'
 $marker = [guid]::NewGuid().ToString()
 $xmlFile = Join-Path $env:RUNNER_TEMP 'GnyidaLoopback.xml'
-# The only source is this runner. Use a disposable local account with no administrator membership.
+# The only source is localhost. Use the existing Windows collector service identity.
 Set-Service WinRM -StartupType Manual
 Start-Service WinRM
 if (!(Get-ChildItem WSMan:\localhost\Listener)) {
@@ -27,31 +27,35 @@ New-EventLog -LogName Application -Source GnyidaLiveProbe
   <TransportName>http</TransportName>
   <ContentFormat>Events</ContentFormat>
   <LogFile>ForwardedEvents</LogFile>
-  <CredentialsType>Negotiate</CredentialsType>
+  <CredentialsType>Default</CredentialsType>
   <EventSources><EventSource Enabled="true"><Address>localhost</Address></EventSource></EventSources>
 </Subscription>
 '@ | Set-Content -Encoding UTF8 $xmlFile
-$name = 'GnyidaEventReader'
-$password = 'Az7!' + [guid]::NewGuid().ToString('N')
-Write-Host "::add-mask::$password"
-$user = New-LocalUser -Name $name -Password (ConvertTo-SecureString $password -AsPlainText -Force)
+$serviceSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-20')
+$principal = $serviceSid.Translate([Security.Principal.NTAccount]).Value
+$groups = @()
 try {
-    Add-LocalGroupMember -SID 'S-1-5-32-573' -Member $user
-    # Grant just the event forwarding endpoint to the short-lived reader in this VM.
+    foreach ($sid in 'S-1-5-32-573','S-1-5-32-580') {
+        if (!(Get-LocalGroupMember -SID $sid | Where-Object { $_.SID -eq $serviceSid })) {
+            Add-LocalGroupMember -SID $sid -Member $principal
+            $groups += $sid
+        }
+    }
     $endpoint = 'WSMan:\localhost\Plugin\Event Forwarding Plugin\Resources'
     $acl = Get-ChildItem -LiteralPath $endpoint -Recurse | Where-Object Name -eq Sddl | Select-Object -First 1
     if (!$acl) { throw 'WinRM EventLog resource security descriptor not found' }
     $original = $acl.Value
     $base = if ($original) { $original } else { (Get-Item WSMan:\localhost\Service\RootSDDL).Value }
     $descriptor = [Security.AccessControl.CommonSecurityDescriptor]::new($false,$false,$base)
-    $descriptor.DiscretionaryAcl.AddAccess([Security.AccessControl.AccessControlType]::Allow,$user.SID,-1610612736,
+    $descriptor.DiscretionaryAcl.AddAccess([Security.AccessControl.AccessControlType]::Allow,$serviceSid,268435456,
         [Security.AccessControl.InheritanceFlags]::None,[Security.AccessControl.PropagationFlags]::None)
     Set-Item -LiteralPath $acl.PSPath -Value $descriptor.GetSddlForm('All') -Force
+    Stop-Service Wecsvc
     Restart-Service WinRM -Force
     Start-Service Wecsvc
     wecutil cs $xmlFile
     if ($LASTEXITCODE) { throw 'Subscription creation failed' }
-    wecutil ss $subscription /esa:localhost "/un:$env:COMPUTERNAME\$name" "/up:$password" /e:true
+    wecutil ss $subscription /e:true
     if ($LASTEXITCODE) { throw 'Cannot configure local event source' }
     Write-EventLog -LogName Application -Source GnyidaLiveProbe -EventId 437 -EntryType Information -Message $marker
     $initial = Invoke-LiveRead $monitor
@@ -64,7 +68,11 @@ try {
         if ($i -eq 3) { wecutil gr $subscription }
     }
     wecutil gr $subscription
-    if (!$delivered) { throw 'Live marker did not reach ForwardedEvents' }
+    if (!$delivered) {
+        Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-WinRM/Operational';Level=@(2,3)} -MaxEvents 5 -ErrorAction SilentlyContinue |
+            ForEach-Object { Write-Host "WinRM event $($_.Id): $($_.Message)" }
+        throw 'Live marker did not reach ForwardedEvents'
+    }
     Write-Host 'Unique marker delivered by Windows Event Collector'
     $result = Invoke-LiveRead $monitor
     if ($result.Scope -notlike 'Reviewed*') { throw 'Delivered marker but runtime status was not healthy' }
@@ -91,6 +99,6 @@ finally {
     Start-Service Wecsvc
     wecutil ds $subscription
     if ($acl) { Set-Item -LiteralPath $acl.PSPath -Value $original -Force }
-    Remove-LocalUser -Name $name
+    foreach ($sid in $groups) { Remove-LocalGroupMember -SID $sid -Member $principal }
     $monitor.Dispose()
 }

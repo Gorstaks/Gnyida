@@ -616,3 +616,15 @@ test('coverage readers distinguish optional inputs, incomplete reads and evidenc
   assert.match(html, /Log only\. Physical interface index 7 &lt;review&gt;/);
   assert.doesNotMatch(html, /PID 0|Verified|<review>/);
 });
+
+test('collector retries need attention while an idle collector waits for data', () => {
+  const ctx = vm.createContext({});
+  vm.runInContext(sourceOf('sensorRows') + '\n' + sourceOf('protectionState'), ctx);
+  const rows = ctx.sensorRows({ monitorDetails: [
+    { name: 'ForwardedSignInMonitor', state: 'Running', collection: { State: 'Failed', Error: 'Limited: 1 of 2 sources retrying' } },
+    { name: 'ForwardedSignInMonitor', state: 'Running', collection: { State: 'Healthy', Scope: 'Standby: no input' } }
+  ] });
+  assert.equal(ctx.protectionState(rows[0], true).label, 'Limited');
+  assert.equal(ctx.protectionState(rows[1], true).label, 'Waiting for data');
+  assert.match(htmlSource, /id="pr-offline"[^]*?limited, stopped, failed or turned off/);
+});

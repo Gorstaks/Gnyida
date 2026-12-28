@@ -313,14 +313,14 @@ pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; color:
         <div class="page active" id="page-protections">
             <div class="cards">
                 <div class="card"><div class="card-label">Protections online</div><div class="card-value" id="pr-online">&ndash;</div><div class="card-sub" id="pr-online-sub">checking...</div></div>
-                <div class="card"><div class="card-label">Offline</div><div class="card-value" id="pr-offline">&ndash;</div><div class="card-sub">stopped, failed or turned off</div></div>
-                <div class="card"><div class="card-label">On standby</div><div class="card-value" id="pr-standby">&ndash;</div><div class="card-sub">backups ready, or finished their startup job</div></div>
+                <div class="card"><div class="card-label">Needs attention</div><div class="card-value" id="pr-offline">&ndash;</div><div class="card-sub">limited, stopped, failed or turned off</div></div>
+                <div class="card"><div class="card-label">On standby</div><div class="card-value" id="pr-standby">&ndash;</div><div class="card-sub">waiting for data, backups or completed jobs</div></div>
             </div>
             <section class="panel">
                 <div class="panel-header"><h3>What Gnyida protects you from</h3><span class="card-sub" id="pr-updated" aria-live="polite"></span></div>
                 <div class="panel-body">
                     <p class="coverage-note">Each protection below is one part of Gnyida. Online means it is running and has checked in recently. A running reader can still have no data. Other PCs require Windows Event Forwarding. IIS needs local W3C logs. The list refreshes every 30 seconds.</p>
-                    <div class="sensor-toolbar"><input id="pr-search" type="search" aria-label="Search protections" placeholder="Search, for example: ransomware, passwords, USB..." oninput="renderProtections()"><label for="pr-filter">Show</label><select id="pr-filter" onchange="renderProtections()"><option value="all">All protections</option><option value="online">Online</option><option value="offline">Offline</option><option value="standby">On standby</option></select></div>
+                    <div class="sensor-toolbar"><input id="pr-search" type="search" aria-label="Search protections" placeholder="Search, for example: ransomware, passwords, USB..." oninput="renderProtections()"><label for="pr-filter">Show</label><select id="pr-filter" onchange="renderProtections()"><option value="all">All protections</option><option value="online">Online</option><option value="offline">Needs attention</option><option value="standby">On standby</option></select></div>
                     <div id="pr-list"><div class="empty-state">Loading...</div></div>
                 </div>
             </section>
@@ -931,7 +931,7 @@ function protectionState(row, healthOk) {
     if (!healthOk) return { kind: 'unknown', label: renderProtections.at ? 'Status unavailable' : 'Checking...' };
     if (!row) return { kind: 'offline', label: 'Not running on this PC' };
     if (row.task === 'Disabled') return { kind: 'offline', label: 'Turned off' };
-    if (row.group === 'attention') return { kind: 'offline', label: row.reason && row.reason.indexOf('Limited: ') === 0 ? 'Limited' : 'Offline' };
+    if (row.group === 'attention') return { kind: 'offline', label: row.rawState !== 'Stale' && row.reason && row.reason.indexOf('Limited: ') === 0 ? 'Limited' : 'Offline' };
     if (row.scope && row.scope.indexOf('Standby: ') === 0) return { kind: 'standby', label: 'Waiting for data' };
     if (row.group === 'standby') return { kind: 'standby', label: row.task === 'Completed' ? 'Finished its startup job' : 'On standby' };
     if (row.group === 'checked' || row.group === 'task-running') return { kind: 'online', label: 'Online' };
