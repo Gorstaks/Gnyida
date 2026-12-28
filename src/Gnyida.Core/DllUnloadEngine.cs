@@ -129,7 +129,16 @@ namespace Gnyida.Core
         }
 
         // Foreign location + unavailable publisher identity is not proof of an attack.
-        // Do not turn normal cross-application plugins/overlays into a host kill.
+        // A foreign-path module is review-only ONLY when it carries a valid Authenticode
+        // signature (a real cross-application plugin/overlay). A foreign-path module that is
+        // ALSO unsigned/untrusted is a strong hostile signal and is NOT review-only - it falls
+        // through to the eject/remediate path so it is actually removed from the live host.
+        internal static bool IsReviewOnlyIdentity(ModuleIdentity.Verdict verdict, string? modulePath) =>
+            !verdict.Allowed && verdict.Reason == "foreign-path" &&
+            !ModuleIdentity.IsUnsignedOrUntrusted(modulePath);
+
+        // Back-compat overload (verdict only): treats the module as review-only on the old rule.
+        // New call sites pass the path so an unsigned foreign module is ejected, not just logged.
         internal static bool IsReviewOnlyIdentity(ModuleIdentity.Verdict verdict) =>
             !verdict.Allowed && verdict.Reason == "foreign-path";
 
@@ -241,7 +250,7 @@ namespace Gnyida.Core
                     return MaybeEmitUnexpectedLateLoadAsync(processId, processName, imagePath, modulePath!, cache, inStartup);
                 }
 
-                if (IsReviewOnlyIdentity(verdict))
+                if (IsReviewOnlyIdentity(verdict, modulePath))
                     return EmitIdentityReviewAsync(processId, processName ?? "", modulePath!);
                 if (IsSelfExtractedInstallerModule(verdict, processId, imagePath, modulePath))
                     return EmitSelfExtractedReviewAsync(processId, processName ?? "", modulePath!);
@@ -628,7 +637,7 @@ namespace Gnyida.Core
                         var verdict = ModuleIdentity.Evaluate(
                             imagePath, mod.Path, IsMicrosoftFamilySigned);
                         if (verdict.Allowed) continue;
-                        if (IsReviewOnlyIdentity(verdict))
+                        if (IsReviewOnlyIdentity(verdict, mod.Path))
                         {
                             await EmitIdentityReviewAsync(processId, name!, mod.Path).ConfigureAwait(false);
                             continue;

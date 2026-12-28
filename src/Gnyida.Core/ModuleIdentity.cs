@@ -461,6 +461,19 @@ namespace Gnyida.Core
             catch { return false; }
         }
 
+        /// <summary>
+        /// True when a module has NO valid Authenticode signature. Used to split the
+        /// <c>foreign-path</c> verdict: a foreign unsigned/untrusted module is a strong
+        /// hostile signal and is ejected; a foreign but validly-signed third-party module
+        /// (a real plugin/overlay) stays review-only. Fail-closed on error: a file that
+        /// cannot be verified is treated as unsigned.
+        /// </summary>
+        public static bool IsUnsignedOrUntrusted(string? path)
+        {
+            if (string.IsNullOrEmpty(path)) return true;
+            return !IsAuthenticodeTrusted(path!);
+        }
+
         private static Verdict Allow(string reason) => new(true, reason);
         private static Verdict Deny(string reason) => new(false, reason);
 
