@@ -1,4 +1,4 @@
-param($RemoteSource, $ExpectedMarker, $ProbePassword)
+param($RemoteSource, $ExpectedMarker, $ProbePassword, $AuditUser)
 . "$PSScriptRoot\LiveReader.ps1"
 $monitor = New-LiveReader ForwardedSignInMonitor
 $subscription = 'GnyidaReaderProbe'
@@ -32,6 +32,15 @@ if (!$RemoteSource) { New-EventLog -LogName Application -Source GnyidaLiveProbe 
   <EventSources><EventSource Enabled="true"><Address>localhost</Address></EventSource></EventSources>
 </Subscription>
 '@ | Set-Content -Encoding UTF8 $xmlFile
+if ($AuditUser) {
+    if ($RemoteSource -or $AuditUser -notmatch "^ci[0-9a-f]{14}$") { throw "Unexpected audit fixture" }
+    $filter = "*[System[Provider[@Name='Microsoft-Windows-Security-Auditing'] and EventID=4625] and EventData[Data[@Name='TargetUserName']='$AuditUser']]"
+    $origin = Get-WinEvent -LogName Security -FilterXPath $filter -MaxEvents 1
+    if (!$origin) { throw "No matching Security event at source" }
+    $config = [xml](Get-Content $xmlFile -Raw)
+    $config.Subscription.Query.InnerText = "<QueryList><Query Id='0' Path='Security'><Select Path='Security'>$filter</Select></Query></QueryList>"
+    $config.Save($xmlFile)
+}
 $serviceSid = [Security.Principal.SecurityIdentifier]::new('S-1-5-20')
 $principal = $serviceSid.Translate([Security.Principal.NTAccount]).Value
 $groups = @()
@@ -76,6 +85,15 @@ try {
     $delivered = $false
     for ($i=0; $i -lt 24; $i++) {
         Start-Sleep 3
+        if ($AuditUser) {
+            $copy = Get-WinEvent -LogName ForwardedEvents -FilterXPath $filter -MaxEvents 1 -ErrorAction SilentlyContinue
+            if ($copy -and $copy.MachineName -eq $origin.MachineName -and $copy.TimeCreated -eq $origin.TimeCreated) {
+                $delivered = $true
+                break
+            }
+            if ($i -eq 3) { wecutil gr $subscription }
+            continue
+        }
         $events = Get-WinEvent -FilterHashtable @{LogName='ForwardedEvents';Id=437} -MaxEvents 10 -ErrorAction SilentlyContinue
         if ($events | Where-Object { $_.ProviderName -eq 'GnyidaLiveProbe' -and (!$RemoteSource -or $_.MachineName -eq "gnyidasource") -and $_.ToXml().Contains($marker) }) { $delivered = $true; break }
         if ($i -eq 3) {
@@ -92,10 +110,15 @@ try {
             ForEach-Object { Write-Host "WinRM event $($_.Id): $($_.Message)" }
         throw 'Live marker did not reach ForwardedEvents'
     }
-    Write-Host 'Unique marker delivered by Windows Event Collector'
+    if (!$AuditUser) { Write-Host "Unique marker delivered by Windows Event Collector" }
     $result = Invoke-LiveRead $monitor
     if ($result.Scope -notlike 'Reviewed*') { throw 'Delivered marker but runtime status was not healthy' }
     if ($result.Events.Count) { throw 'An unrelated event produced an alert' }
+    if ($AuditUser) {
+        if ($result.Scope -notlike "Reviewed 1 forwarded Security record(s)*0 eligible*") { throw "Unexpected audit count or loopback classification" }
+        Write-Host "Live Security 4625 delivered, identified and excluded from remote alerts"
+        return
+    }
     wecutil ss $subscription /esa:$source /ese:false
     if ($LASTEXITCODE) { throw 'Cannot disable test source' }
     Start-Sleep 3

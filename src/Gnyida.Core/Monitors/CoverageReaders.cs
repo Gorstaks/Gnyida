@@ -191,6 +191,7 @@ namespace Gnyida.Core
                 "*[System[Provider[@Name='Microsoft-Windows-Security-Auditing'] and (EventID=4625 or EventID=4771) and TimeCreated[timediff(@SystemTime) <= 900000]]]")
                 { ReverseDirection = true };
             using var reader = new EventLogReader(query);
+            int reviewed = 0;
             var events = new List<(string Host, long Id, LogonObservation Item)>();
             bool incomplete = false;
             for (int i = 0; i <= Limit; i++)
@@ -201,12 +202,13 @@ namespace Gnyida.Core
                 if (i == Limit) { incomplete = true; break; }
                 try
                 {
+                    reviewed++;
                     var item = BruteForceLogonMonitor.ParseLogon(record.ToXml());
                     if (item.HasValue) events.Add((record.MachineName ?? "", record.RecordId ?? 0, item.Value));
                 }
                 catch (XmlException) { incomplete = true; }
             }
-            var results = Evaluate(events, now);
+            var results = Evaluate(events, now, out int eligible, out int computers);
             using var collector = new ServiceController("Wecsvc");
             bool stopped = collector.Status != ServiceControllerStatus.Running;
             var status = stopped ? null : CollectorHealth.Inspect(ct);
@@ -216,7 +218,7 @@ namespace Gnyida.Core
             Scope = stopped ? "Limited: Windows Event Collector is stopped." :
                 warning != null ? "Limited: " + warning :
                 incomplete ? "Limited: some forwarded events were skipped." :
-                $"Reviewed {events.Count} remote sign-in failures from {events.Select(e => e.Host).Distinct(StringComparer.OrdinalIgnoreCase).Count()} reporting computer(s) in 15 minutes. {status?.Checked} collector source(s) active. Delivery may still be incomplete.";
+                $"Reviewed {reviewed} forwarded Security record(s) in 15 minutes. {eligible} eligible failures from {computers} computer(s). {status?.Checked} collector source(s) active. Delivery may still be incomplete.";
             if (stopped)
                 results.Add(Notice("Event collector stopped", "ForwardedEvents is enabled but Windows Event Collector is not running. Recent events from other computers may be missing."));
             if (incomplete) results.Add(Notice("Partial forwarded sign-in coverage",
@@ -224,7 +226,11 @@ namespace Gnyida.Core
             return results;
         }
 
-        internal static List<DetectionEvent> Evaluate(IEnumerable<(string Host, long Id, LogonObservation Item)> events, DateTime now)
+        internal static List<DetectionEvent> Evaluate(IEnumerable<(string Host, long Id, LogonObservation Item)> events, DateTime now) =>
+            Evaluate(events, now, out _, out _);
+
+        internal static List<DetectionEvent> Evaluate(IEnumerable<(string Host, long Id, LogonObservation Item)> events, DateTime now,
+            out int eligible, out int computers)
         {
             var seen = new HashSet<(string, long, DateTime)>();
             var accepted = new List<(string Host, string Source)>();
@@ -241,6 +247,8 @@ namespace Gnyida.Core
             }
 
             var results = new List<DetectionEvent>();
+            eligible = accepted.Count;
+            computers = accepted.Select(x => x.Host).Distinct().Count();
             var concentrated = accepted.GroupBy(x => (x.Host, x.Source)).OrderByDescending(g => g.Count()).FirstOrDefault();
             if (concentrated != null && concentrated.Count() >= 10)
                 results.Add(Notice("Repeated failures on a reporting computer",

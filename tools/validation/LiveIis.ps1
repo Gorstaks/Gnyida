@@ -63,6 +63,8 @@ try {
     $appcmd = "$env:windir\System32\inetsrv\appcmd.exe"
     & $appcmd set site GnyidaFtp /ftpServer.security.authentication.basicAuthentication.enabled:true /ftpServer.security.ssl.controlChannelPolicy:SslAllow /ftpServer.security.ssl.dataChannelPolicy:SslAllow
     if ($LASTEXITCODE) { throw 'Loopback FTP configuration failed' }
+    auditpol /set /subcategory:"Logon" /failure:enable
+    if ($LASTEXITCODE) { throw "Cannot enable failure auditing on disposable runner" }
     # One deliberately nonexistent identity. Never submit an actual account or secret.
     $request = [Net.FtpWebRequest]::Create('ftp://127.0.0.1:18438/')
     $request.Proxy = $null
@@ -99,7 +101,8 @@ try {
         Write-Host ($row -replace '[^ 0-9]+','x')
         throw 'Real IIS FTP failure format missed'
     }
-    Write-Host 'FTP rejection verified, loopback ignored, replay threshold passed'
+    Write-Host "FTP rejection verified, loopback ignored, replay threshold passed"
+    & "$PSScriptRoot\LiveForwarding.ps1" -AuditUser $request.Credentials.UserName
 }
 finally {
     if (Test-Path 'IIS:\Sites\GnyidaFtp') { Remove-Website -Name GnyidaFtp }
