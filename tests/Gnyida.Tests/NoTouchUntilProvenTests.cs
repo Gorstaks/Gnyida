@@ -8,8 +8,8 @@ using Xunit;
 namespace Gnyida.Tests
 {
     /// <summary>
-    /// Owner policy (3.7.6): Gnyida does not open, hash, signature-check or quarantine a file
-    /// just because it was created, changed or exists on disk. Driver staging failed with 0x20
+    /// The legacy reputation scanner remains disabled. Only the separate read-only YARA monitor
+    /// can inspect settled arrivals under rule 5. Driver staging failed with 0x20
     /// while Gnyida held read handles on freshly written files.
     /// </summary>
     public class NoTouchUntilProvenTests

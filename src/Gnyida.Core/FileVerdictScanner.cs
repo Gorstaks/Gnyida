@@ -13,8 +13,8 @@ namespace Gnyida.Core
 {
     internal static class AutomaticFileInspectionPolicy
     {
-        // Automatic content reads race installers and downloaders. Only process-start and
-        // explicitly user-started scans are permitted to inspect file contents.
+        // This legacy reputation scanner remains disabled. The isolated YARA arrival monitor and
+        // explicit manual and process-start checks operate independently.
         internal static bool IsEnabled(GnyidaConfig? legacyConfig) => false;
     }
 
@@ -123,13 +123,13 @@ namespace Gnyida.Core
             // cause ERROR_SHARING_VIOLATION (32). Keep the legacy config parameter for DI/API
             // compatibility; explicit user-started scans and process-start inspection remain.
             _proactive = AutomaticFileInspectionPolicy.IsEnabled(config);
-            Progress.Scope = "Automatic file content inspection is disabled: file events are metadata-only; explicit on-demand and process-start inspection remain.";
+            Progress.Scope = "Automatic file content inspection is disabled for legacy reputation checks. YARA arrivals are monitored separately.";
         }
 
         private readonly bool _proactive;
 
         public string CompletionDescription =>
-            "Automatic file content inspection is disabled to avoid racing downloads/installers. No file watcher or volume walk opens files; explicit on-demand and process-start inspection remain.";
+            "Automatic file content inspection is disabled for this reputation scanner. No automatic volume walks.";
 
         // A coverage run that lasts at least this long is treated as healthy; restart delays reset after it.
         private static readonly TimeSpan CoverageHealthyRunThreshold = TimeSpan.FromMinutes(10);
@@ -403,7 +403,11 @@ namespace Gnyida.Core
         /// </summary>
         private static bool IsGnyidaOwnPath(string filePath)
         {
-            if (SelfPathGuard.IsNanoAvRuntimeCopy(filePath)) return true;
+            return IsOwnDirectory(filePath) || SelfPathGuard.IsNanoAvRuntimeCopy(filePath);
+        }
+
+        internal static bool IsOwnDirectory(string filePath)
+        {
             if (string.IsNullOrEmpty(filePath)) return false;
             var lower = filePath.ToLowerInvariant();
             // Use StartsWith with a trailing separator so "GnyidaOther" doesn't match.

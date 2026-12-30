@@ -151,7 +151,10 @@ public sealed class YaraScanner : BackgroundService, IYaraScanner
         }).Distinct().ToArray();
     }
 
-    private async Task<string[]> RunAsync(string id, string path, CancellationToken ct)
+    private Task<string[]> RunAsync(string id, string path, CancellationToken ct) =>
+        RunAsync(id, path, null, ct);
+
+    private async Task<string[]> RunAsync(string id, string path, Func<bool>? stable, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var exe = Path.Combine(_root, "yr.exe");
@@ -160,22 +163,26 @@ public sealed class YaraScanner : BackgroundService, IYaraScanner
         using var process = new Process
         {
             StartInfo = new ProcessStartInfo(exe,
-                "scan -C --threads 1 --timeout 8 --skip-larger 268435456 --output-format=ndjson " + id + ".yarc \"" + path + "\"")
+                "scan -C " + (stable != null ? "--no-mmap " : "") +
+                "--threads 1 --timeout 8 --skip-larger 268435456 --output-format=ndjson " + id + ".yarc \"" + path + "\"")
             {
                 WorkingDirectory = _root, UseShellExecute = false, CreateNoWindow = true,
-                RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8
+                RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8
             }
         };
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(12000);
+        if (stable != null && !stable()) throw new IOException("Arrival changed during verification");
         process.Start();
         try
         {
+            // YARA-X can return zero even when Windows refused the read. Keep diagnostics bounded.
+            var errors = process.StandardError.ReadBlockAsync(new char[4096], 0, 4096);
             var output = new char[65536];
             var read = process.StandardOutput.ReadBlockAsync(output, 0, output.Length);
             await process.WaitForExitAsync(deadline.Token).ConfigureAwait(false);
             var count = await read.ConfigureAwait(false);
-            if (process.ExitCode != 0 || count == output.Length) throw new InvalidDataException("YARA-X scan incomplete");
+            if (await errors.ConfigureAwait(false) != 0 || process.ExitCode != 0 || count == output.Length) throw new InvalidDataException("YARA-X scan incomplete");
             return Parse(new string(output, 0, count), path);
         }
         finally
@@ -199,6 +206,31 @@ public sealed class YaraScanner : BackgroundService, IYaraScanner
         return !SelfPathGuard.IsGnyidaSelfBinary(path) && !SelfPathGuard.IsUnderInstallDirectory(path) &&
             !SecurityValidation.ShouldSkipReputationForGamePath(path) &&
             !InstallerHeuristics.IsDirectXOrRuntimeRedist(file.Name, path);
+    }
+
+    internal bool Available => _rules != null;
+
+    internal async Task<bool> InspectArrivalAsync(string path, Func<bool> stable, CancellationToken ct)
+    {
+        await _slot.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var id = _rules;
+            if (id == null || !stable()) return false;
+            if (!YaraArrivalMonitor.Candidate(path) || !Eligible(path) ||
+                path.StartsWith(_root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return true;
+            // Do not hold a handle on the target while launching or waiting for the engine.
+            using (var file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                if (file.Length == 0) throw new IOException("Empty YARA arrival");
+            if (!stable()) return false;
+            var hits = await RunAsync(id, path, stable, ct).ConfigureAwait(false);
+            if (!stable()) return false;
+            var names = string.Join(", ", hits.Where(n => n != Probe).Take(20));
+            if (names.Length != 0)
+                _log.LogWarning("YARA-X arrival {Tier} {Action} {Path} {Rules} {Bundle}", Tier, Action, path, names, id);
+            return true;
+        }
+        finally { _slot.Release(); }
     }
 
     private async Task ScanOneAsync(string path, ScanResult? result, CancellationToken ct)

@@ -681,6 +681,7 @@ namespace Gnyida.Service
                             ("BeaconingDetector",            s => s.GetRequiredService<BeaconingDetector>()),
                             ("BehavioralBaselineService",    s => s.GetRequiredService<BehavioralBaselineService>()),
                             ("FileVerdictScanner",           s => s.GetRequiredService<FileVerdictScanner>()),
+                            ("YaraArrivalMonitor",           s => s.GetRequiredService<YaraArrivalMonitor>()),
                             ("ConsultantSignalIngestor",     s => s.GetRequiredService<ConsultantSignalIngestor>()),
                             ("GhostProcessMonitor",          s => s.GetRequiredService<GhostProcessMonitor>()),
                             ("EphemeralProcessMonitor",      s => s.GetRequiredService<EphemeralProcessMonitor>()),
@@ -733,6 +734,7 @@ namespace Gnyida.Service
                             sp.GetRequiredService<MonitorRegistry>());
                     });
                     services.AddSingleton<FileVerdictScanner>();
+                    services.AddSingleton<YaraArrivalMonitor>();
                     services.AddSingleton<ConsultantSignalIngestor>();
                     services.AddSingleton<GhostProcessMonitor>(sp =>
                         new GhostProcessMonitor(

@@ -13,7 +13,7 @@ namespace Gnyida.Core
     /// <summary>
     /// Optional fixed-endpoint CIRCL known-file context. This is not a malware verdict
     /// service. Callers invoke it only for execution-time or explicit on-demand analysis;
-    /// file-arrival watchers must remain metadata-only.
+    /// file-arrival events and local YARA matches must never trigger this lookup.
     /// </summary>
     public sealed class OnlineHashReputation : IDisposable
     {

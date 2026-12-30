@@ -381,7 +381,7 @@ namespace Gnyida.Core
                                                 return;
 
                                             // Process-start inspection runs only after Windows has started the image;
-                                            // file-arrival watchers never open installer/download files.
+                                            // settled YARA arrivals are independent and never enter this pipeline.
                                             _yara?.ObserveStart(imagePath);
                                             // v1.3.1: Use multi-signal FileReputationEngine for on-execute verdicts
                                             var repoResult = await _fileReputationEngine.EvaluateFileAsync(imagePath, ct);
