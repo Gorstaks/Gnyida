@@ -76,6 +76,8 @@ Name: "scriptkiddieshield\audit"; Description: "{cm:ScriptKiddieShieldAuditTask}
 Name: "{group}\Gnyida Agent"; Filename: "{app}\Gnyida.Agent.exe"; IconFilename: "{app}\Gnyida.ico"
 
 [Run]
+; Finish provisioning before --install starts the service and hardens the installation ACL.
+Filename: "{app}\Gnyida.Service.exe"; Parameters: "--provision-yara"; WorkingDir: "{app}"; Flags: runhidden waituntilterminated logoutput
 Filename: "{app}\Gnyida.Service.exe"; Parameters: "--install"; Flags: runhidden waituntilterminated; StatusMsg: "{cm:StatusStarting}"
 Filename: "{sys}\cmd.exe"; Parameters: "/c del /f /q ""{app}\*.old"" 2>nul & exit /b 0"; Flags: runhidden waituntilterminated
 
@@ -363,13 +365,6 @@ begin
         MsgBox(Msg1('AutoRotateNotEnabled', ExpandConstant('{commonappdata}\Gnyida\AutoRotate\events.log')), mbError, MB_OK);
     end;
 
-    // Provision before starting the service. Missing network access must not disable endpoint protection.
-    ResultCode := -1;
-    if Exec(ExpandConstant('{app}\Gnyida.Service.exe'), '--provision-yara', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then
-      Log('Gnyida: YARA-X, Elastic and Forge verified. Daily updates enabled.')
-    else
-      Log('Gnyida: YARA-X provisioning incomplete. Service will retry. Exit ' + IntToStr(ResultCode));
-
     ApplyScriptKiddieShieldSelection();
     // The script lockdown (Safer rules etc.) is applied only when the Script Kiddie Shield task is
     // selected. Importing it after the shield task keeps it in place if the shield step reverted policy.
@@ -557,7 +552,9 @@ end;
 // A DLL mapped by the running Service/Agent cannot be overwritten or deleted
 // (DeleteFile fails with "code 5, Access is denied"), but it CAN be renamed -
 // Windows lets you rename a mapped image, and Inno then writes the new file in
-// its place. The [Run] "del *.old" step cleans the renamed originals afterward.
+// its place. The [Run]
+; Finish provisioning before --install starts the service and hardens the installation ACL.
+Filename: "{app}\Gnyida.Service.exe"; Parameters: "--provision-yara"; WorkingDir: "{app}"; Flags: runhidden waituntilterminated logoutput "del *.old" step cleans the renamed originals afterward.
 procedure RenameLockedBinariesAside(const DirPath: String);
 var
   FindRec: TFindRec;

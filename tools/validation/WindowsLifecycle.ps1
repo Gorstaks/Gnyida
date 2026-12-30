@@ -59,6 +59,9 @@ if ($Scenario -eq 'upgrade') {
 }
 Invoke-Setup $installer $Scenario
 $dir = Assert-Installation $version
+Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP "$Scenario.log") |
+    Select-String 'provision-yara|YARA-X|Gnyida.Core.YaraUpdates|Exception|Process exit code' |
+    ForEach-Object { Write-Host $_.Line }
 $yara = Join-Path $dir 'Yara'
 if ((Get-FileHash -LiteralPath "$yara\yr.exe").Hash -ne '0BCBC58048BEF61B7A6A37602D68FDF2D23780BC1CF35ABC25AAA3E4678979EC') {
     throw 'Installer did not provision the pinned YARA-X executable'
