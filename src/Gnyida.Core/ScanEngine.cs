@@ -38,18 +38,21 @@ namespace Gnyida.Core
 
         private int _isRunning;
 
+        private readonly IYaraScanner? _yara;
+
         public ScanEngine(
             IoCScanner iocScanner,
             ILogger<ScanEngine> logger,
             FileReputationEngine? fileReputation = null,
             CertRemediator? certRemediator = null,
-            SecurityAuditService? securityAudit = null)
+            SecurityAuditService? securityAudit = null, IYaraScanner? yara = null)
         {
             _iocScanner = iocScanner;
             _logger = logger;
             _fileReputation = fileReputation;
             _certRemediator = certRemediator;
             _securityAudit = securityAudit;
+            _yara = yara;
         }
 
         public bool IsRunning => Interlocked.CompareExchange(ref _isRunning, 0, 0) == 1;
@@ -57,7 +60,11 @@ namespace Gnyida.Core
         /// <summary>
         /// Performs a full system scan. Returns structured results. Thread-safe - only one scan at a time.
         /// </summary>
-        public async Task<ScanResult> RunFullScanAsync(CancellationToken ct = default)
+        public Task<ScanResult> RunFullScanAsync(CancellationToken ct = default) => RunAsync(false, ct);
+
+        public Task<ScanResult> RunManualScanAsync(CancellationToken ct) => RunAsync(true, ct);
+
+        private async Task<ScanResult> RunAsync(bool manual, CancellationToken ct)
         {
             if (Interlocked.CompareExchange(ref _isRunning, 1, 0) != 0)
                 return new ScanResult { Error = "Scan already in progress" };
@@ -70,11 +77,12 @@ namespace Gnyida.Core
                 _logger.LogInformation("[ScanEngine] One-time full system scan started");
 
                 // Run scan categories in parallel where safe
-                var processTask = Task.Run(() => ScanRunningProcesses(result, ct), ct);
+                var targets = manual && _yara != null ? new ConcurrentQueue<string>() : null;
+                var processTask = Task.Run(() => ScanRunningProcesses(result, ct, targets), ct);
                 var persistenceTask = Task.Run(() => ScanPersistence(result, ct), ct);
                 var certTask = Task.Run(() => ScanCertificateStores(result, ct), ct);
                 var lnkTask = Task.Run(() => ScanLnkFiles(result, ct), ct);
-                var stagingTask = Task.Run(() => ScanStagingPaths(result, ct), ct);
+                var stagingTask = Task.Run(() => ScanStagingPaths(result, ct, targets), ct);
                 var networkTask = Task.Run(() => ScanNetworkState(result, ct), ct);
                 var auditTask = Task.Run(() =>
                 {
@@ -84,6 +92,7 @@ namespace Gnyida.Core
                 await Task.WhenAll(processTask, persistenceTask, certTask, lnkTask, stagingTask, networkTask, auditTask)
                     .ConfigureAwait(false);
 
+                if (targets != null) await _yara!.InspectAsync(targets.Reverse(), result, ct).ConfigureAwait(false);
                 sw.Stop();
                 result.DurationMs = sw.ElapsedMilliseconds;
                 result.EndTime = DateTime.UtcNow;
@@ -115,7 +124,7 @@ namespace Gnyida.Core
 
         #region Process Scan
 
-        private void ScanRunningProcesses(ScanResult result, CancellationToken ct)
+        private void ScanRunningProcesses(ScanResult result, CancellationToken ct, ConcurrentQueue<string>? targets)
         {
             try
             {
@@ -141,6 +150,7 @@ namespace Gnyida.Core
                             lower.Contains(@"\windows\servicing\"))
                             continue;
 
+                        if (targets?.Count < 128) targets.Enqueue(imagePath);
                         // Check if in staging path and unsigned
                         bool inStaging = IsStagingPath(imagePath);
                         bool isSigned = false;
@@ -715,7 +725,7 @@ namespace Gnyida.Core
 
         #region Staging Path Scan
 
-        private void ScanStagingPaths(ScanResult result, CancellationToken ct)
+        private void ScanStagingPaths(ScanResult result, CancellationToken ct, ConcurrentQueue<string>? targets)
         {
             try
             {
@@ -746,6 +756,7 @@ namespace Gnyida.Core
                                 if (!File.Exists(file)) continue;
                                 var fi = new FileInfo(file);
                                 // Skip very small files (likely not real executables) and very old files
+                                if (targets?.Count < 256) targets.Enqueue(file);
                                 if (fi.Length < 4096) continue;
                                 if (fi.CreationTimeUtc < DateTime.UtcNow.AddDays(-30)) continue;
 
@@ -986,6 +997,7 @@ namespace Gnyida.Core
         Lnk,
         StagingPath,
         Network,
+        Yara,
     }
 
     public enum ScanSeverity
@@ -1030,6 +1042,9 @@ namespace Gnyida.Core
         public int PersistenceEntriesScanned { get; set; }
         public int CertificatesScanned { get; set; }
         public int LnkFilesScanned { get; set; }
+        public bool YaraAvailable { get; set; }
+        public int YaraScanned { get; set; }
+        public int YaraErrors { get; set; }
         public int FilesScanned { get; set; }
         public int NetworkConnectionsScanned { get; set; }
     }

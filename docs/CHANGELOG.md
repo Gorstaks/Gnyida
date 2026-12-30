@@ -1,5 +1,9 @@
 # Changelog
 
+## [4.4.8] - 2026-12-30
+- Added optional YARA-X indicators for manual scans and eligible process starts. Matches stay Tier2 LogOnly and never authorize response.
+- Added an administrator tool for Elastic and YARA Forge updates with compatibility checks and fallback to a previous bundle. No third-party rules ship in the installer.
+
 ## [4.4.7] - 2026-12-28
 New dashboard look and stricter handling of unsigned DLLs loaded from another program's folder.
 - **Dashboard:** restyled to match DriversGet, with a navy gradient background, purple-to-cyan accents, rounded glowing cards and new checkboxes. Status shows a radar sweep while checking, a pulse when protected and an alarm pulse when stopped. A radar appears while a scan runs. Pages animate in when you switch tabs. Every tab, tool and option works as before. Only styling changed. Dark is now the default theme; Light and "Same as Windows" are still in the theme menu. Animations use transform and opacity only and respect the Windows "reduce motion" setting.

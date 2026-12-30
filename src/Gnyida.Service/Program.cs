@@ -447,6 +447,9 @@ namespace Gnyida.Service
                     // 1.8.4 ToastService: CriticalOnly (default true) - no SuppressAllToasts / SilentObserve gate
                     services.AddSingleton<ToastService>();
                     // v2.2: One-time system scan engine (triggered via IPC from dashboard)
+                    services.AddSingleton<YaraScanner>();
+                    services.AddSingleton<IYaraScanner>(sp => sp.GetRequiredService<YaraScanner>());
+                    services.AddHostedService(sp => sp.GetRequiredService<YaraScanner>());
                     services.AddSingleton<ScanEngine>();
                     services.AddSingleton<ISecurityAuditSource, WindowsSecurityAuditSource>();
                     services.AddSingleton<SecurityAuditService>();

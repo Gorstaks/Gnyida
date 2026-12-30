@@ -591,7 +591,7 @@ namespace Gnyida.Core
                         {
                             _ = Task.Run(async () =>
                             {
-                                _lastScanResult = await _scanEngine.RunFullScanAsync().ConfigureAwait(false);
+                                _lastScanResult = await _scanEngine.RunManualScanAsync(ct).ConfigureAwait(false);
                             });
                             response = JsonSerializer.Serialize(new { ok = true, status = "started" });
                         }

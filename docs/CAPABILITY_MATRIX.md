@@ -1,5 +1,9 @@
 # Capabilities and threat model
 
+## Optional YARA-X file inspection
+
+The service accepts administrator-provisioned bundles from the protected Program Files directory. See [deployment and rollback](YARA.md). Third-party rules may be wrong. Their matches are Tier2 LogOnly and are excluded from scoring, reputation, correlation and response. No file arrival, scheduled audit or Defender status change initiates a target scan. A path can change after a process starts, so a match describes the file inspected, not the identity of a running process. This feature offers no execution prevention or full-disk coverage.
+
 Source version [version.txt](../version.txt) · [Operator guide](INVESTIGATION.md) · [Engineering rules](constraints.md)
 
 **Scope.** Gnyida monitors a Windows endpoint from user mode. It can act on local evidence while the service, sensors and Windows APIs it depends on are working. A program can run and cause damage before Gnyida sees enough evidence to stop it. A quiet dashboard cannot prove the computer is clean.

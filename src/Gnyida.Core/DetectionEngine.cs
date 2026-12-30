@@ -35,6 +35,7 @@ namespace Gnyida.Core
         private readonly AdvancedResponseEngine _responseEngine;
         private readonly IoCScanner _iocScanner;
         private readonly HashReputationService _reputationService;
+        private readonly IYaraScanner? _yara;
         private readonly FileReputationEngine _fileReputationEngine;
         private readonly BehavioralCorrelationEngine _correlationEngine;
         private readonly WeightedCorrelationEngine? _weightedCorrelation;
@@ -66,10 +67,11 @@ namespace Gnyida.Core
             ScoringEngine scoringEngine,
             ILogger<DetectionEngine> logger,
             WeightedCorrelationEngine? weightedCorrelation = null,
-            ManagementChildRegistry? managementChildren = null, PrivacyOverlayProofInspector? privacyProof = null)
+            ManagementChildRegistry? managementChildren = null, PrivacyOverlayProofInspector? privacyProof = null, IYaraScanner? yara = null)
         {
             _managementChildren = managementChildren;
             _privacyProof = privacyProof;
+            _yara = yara;
             _rules.AddRange(rules);
             _metrics = metrics;
             _telemetryChannel = new TelemetryQueue(TelemetryChannelCapacity, _metrics.RecordTelemetryDropped);
@@ -380,6 +382,7 @@ namespace Gnyida.Core
 
                                             // Process-start inspection runs only after Windows has started the image;
                                             // file-arrival watchers never open installer/download files.
+                                            _yara?.ObserveStart(imagePath);
                                             // v1.3.1: Use multi-signal FileReputationEngine for on-execute verdicts
                                             var repoResult = await _fileReputationEngine.EvaluateFileAsync(imagePath, ct);
 
