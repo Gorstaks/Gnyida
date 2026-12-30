@@ -1,5 +1,9 @@
 # Changelog
 
+## [4.5.1] - 2026-12-30
+- YARA updates, online hash reputation and Feodo downloads now allow TLS 1.3 where supported and retain TLS 1.2 as the minimum. Certificate revocation checks remain enabled.
+- WebView2 setup uses Windows TLS defaults without changing other downloads in the agent.
+
 ## [4.5.0] - 2026-12-30
 - Read-only YARA-X scanning now covers new files and completed download renames on local fixed drives. The monitor waits for stable size and write time, skips common incomplete names and retries locked files.
 - Matches remain Tier2 LogOnly. The monitor reports gaps without starting volume walks or automatic reputation checks. Existing Tier1 handling is unchanged.

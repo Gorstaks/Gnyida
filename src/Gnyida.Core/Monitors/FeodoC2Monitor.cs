@@ -4,7 +4,7 @@
 // TrickBot, QakBot, BazarLoader, ...). The list needs no Auth-Key, unlike MalwareBazaar and ThreatFox.
 //
 // Same boundary as OnlineHashReputation: one fixed HTTPS URL, service-only, no upload of anything, bounded
-// size and time, no redirects, TLS 1.2 with revocation checks. A missing, stale or invalid list means
+// size and time, no redirects, TLS 1.2 or 1.3 with revocation checks. A missing, stale or invalid list means
 // "no coverage", never "clean". Matching an established connection is Tier2 / LogOnly: an IP on a list is
 // reputation, not behaviour, and the retired ThreatIntelFeedBlocker's blanket firewall blocking is NOT
 // brought back. The correlation engine can combine the finding with behavioural evidence on the same PID.
@@ -58,7 +58,7 @@ namespace Gnyida.Core
         private static HttpClient CreateClient() => new(new HttpClientHandler
         {
             AllowAutoRedirect = false, UseCookies = false, CheckCertificateRevocationList = true,
-            SslProtocols = System.Security.Authentication.SslProtocols.Tls12,
+            SslProtocols = DownloadTls.Protocols,
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
         }) { Timeout = TimeSpan.FromSeconds(15) };
 

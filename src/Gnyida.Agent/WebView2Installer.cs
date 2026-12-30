@@ -60,7 +60,6 @@ namespace Gnyida.Agent
         {
             try
             {
-                ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
                 using var client = new WebClient();
                 client.DownloadFile(BootstrapperUrl, setupPath);
             }

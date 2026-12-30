@@ -31,7 +31,7 @@ namespace Gnyida.Service
                 {
                     AllowAutoRedirect = false, UseCookies = false,
                     CheckCertificateRevocationList = true,
-                    SslProtocols = System.Security.Authentication.SslProtocols.Tls12
+                    SslProtocols = DownloadTls.Protocols
                 })));
         }
 
@@ -454,7 +454,7 @@ namespace Gnyida.Service
                         {
                             AllowAutoRedirect = false, UseCookies = false,
                             CheckCertificateRevocationList = true,
-                            SslProtocols = System.Security.Authentication.SslProtocols.Tls12,
+                            SslProtocols = DownloadTls.Protocols,
                             AutomaticDecompression = System.Net.DecompressionMethods.GZip | System.Net.DecompressionMethods.Deflate
                         }) { Timeout = TimeSpan.FromSeconds(8) },
                         s.GetRequiredService<ILogger<OnlineHashReputation>>(), ownsClient: true));
