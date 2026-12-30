@@ -22,8 +22,8 @@ public sealed class YaraScanner : BackgroundService, IYaraScanner
     private readonly ILogger<YaraScanner> _log;
     private readonly Channel<string> _starts = Channel.CreateBounded<string>(32);
     private readonly SemaphoreSlim _slot = new(1);
-    private readonly string _root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "GnyidaYara");
-    private const string EngineHash = "0BCBC58048BEF61B7A6A37602D68FDF2D23780BC1CF35ABC25AAA3E4678979EC";
+    private readonly string _root = YaraUpdates.Installed ? YaraUpdates.Root : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "GnyidaYara");
+    internal const string EngineHash = "0BCBC58048BEF61B7A6A37602D68FDF2D23780BC1CF35ABC25AAA3E4678979EC";
     private const string Probe = "GnyidaCompatibilityProbe";
     private volatile string? _rules;
     private DateTime _nextRefresh;
@@ -88,7 +88,7 @@ public sealed class YaraScanner : BackgroundService, IYaraScanner
     internal static string[] Sources(bool inactive) => inactive
         ? new[] { "Forge", "Elastic" } : new[] { "Elastic", "Forge" };
 
-    private static FileStream Verified(string path, string digest)
+    internal static FileStream Verified(string path, string digest)
     {
         var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
         try

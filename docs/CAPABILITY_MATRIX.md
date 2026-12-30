@@ -1,8 +1,8 @@
 # Capabilities and threat model
 
-## Optional YARA-X file inspection
+## YARA-X file inspection
 
-The service accepts administrator-provisioned bundles from the protected Program Files directory. See [deployment and rollback](YARA.md). Third-party rules may be wrong. Their matches are Tier2 LogOnly and are excluded from scoring, reputation, correlation and response. No file arrival, scheduled audit or Defender status change initiates a target scan. A path can change after a process starts, so a match describes the file inspected, not the identity of a running process. This feature offers no execution prevention or full-disk coverage.
+Setup downloads YARA-X and both rule sets into the protected installation directory. The service refreshes rules daily. Offline installations have reduced coverage until verification succeeds. See [provisioning and verification](YARA.md). Third-party rules may be wrong. Their matches are Tier2 LogOnly and are excluded from scoring, reputation, correlation and response. No file arrival, scheduled audit or Defender status change initiates a target scan. A path can change after a process starts, so a match describes the file inspected, not the identity of a running process. This feature offers no execution prevention or full-disk coverage.
 
 Source version [version.txt](../version.txt) · [Operator guide](INVESTIGATION.md) · [Engineering rules](constraints.md)
 

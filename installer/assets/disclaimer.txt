@@ -30,7 +30,13 @@ terms:
    (firewall rules, registry settings and other security policies). Test
    in a non-production environment before deploying broadly.
 
-6. COMPLIANCE
+6. YARA-X AND RULE UPDATES
+   Setup downloads YARA-X and Elastic and YARA Forge rules from GitHub.
+   The service checks for rule updates daily. Scanning is local. These
+   components have separate licenses and are maintained by their publishers.
+   See Yara\YARA.md for sources, verification and update behavior.
+
+7. COMPLIANCE
    You are solely responsible for ensuring your use of this software complies
    with all applicable local, national, and international laws and regulations.
 

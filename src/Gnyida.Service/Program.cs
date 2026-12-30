@@ -24,8 +24,36 @@ namespace Gnyida.Service
     /// </summary>
     public class Program
     {
+        private static void AddYaraUpdates(IServiceCollection services)
+        {
+            services.AddSingleton(sp => new YaraUpdates(sp.GetRequiredService<ILogger<YaraUpdates>>(),
+                new System.Net.Http.HttpClient(new System.Net.Http.HttpClientHandler
+                {
+                    AllowAutoRedirect = false, UseCookies = false,
+                    CheckCertificateRevocationList = true,
+                    SslProtocols = System.Security.Authentication.SslProtocols.Tls12
+                })));
+        }
+
         public static async Task Main(string[] args)
         {
+            if (args.Length == 1 && args[0] == "--provision-yara")
+            {
+                if (UserSessionPrivilege.IsCurrentProcessUnprivileged()) { Environment.ExitCode = 5; return; }
+                var services = new ServiceCollection();
+                services.AddLogging(builder => builder.AddConsole());
+                AddYaraUpdates(services);
+                using var provider = services.BuildServiceProvider();
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(125));
+                try
+                {
+                    if (!await provider.GetRequiredService<YaraUpdates>().UpdateAsync(true, timeout.Token).ConfigureAwait(false))
+                        Environment.ExitCode = 1;
+                }
+                catch (Exception ex) { Console.Error.WriteLine(ex.Message); Environment.ExitCode = 1; }
+                return;
+            }
+
             // Short-lived elevated client: privileged mutation still occurs inside the service.
             if (args.Length == 2 && (args[0] == "--repair-dns" || args[0] == "--restore-dns" || args[0] == "--recover-dns"))
             {
@@ -447,6 +475,8 @@ namespace Gnyida.Service
                     // 1.8.4 ToastService: CriticalOnly (default true) - no SuppressAllToasts / SilentObserve gate
                     services.AddSingleton<ToastService>();
                     // v2.2: One-time system scan engine (triggered via IPC from dashboard)
+                    AddYaraUpdates(services);
+                    services.AddHostedService(sp => sp.GetRequiredService<YaraUpdates>());
                     services.AddSingleton<YaraScanner>();
                     services.AddSingleton<IYaraScanner>(sp => sp.GetRequiredService<YaraScanner>());
                     services.AddHostedService(sp => sp.GetRequiredService<YaraScanner>());

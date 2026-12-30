@@ -1,5 +1,9 @@
 # Changelog
 
+## [4.4.9] - 2026-12-30
+- Setup now provisions YARA-X and both Elastic and Forge bundles on clean installation and upgrade. The service refreshes rules daily without an interactive login or PowerShell setup.
+- Missing downloads are retried automatically. Existing verified bundles remain in use. YARA matches remain Tier2 LogOnly.
+
 ## [4.4.8] - 2026-12-30
 - Added optional YARA-X indicators for manual scans and eligible process starts. Matches stay Tier2 LogOnly and never authorize response.
 - Added an administrator tool for Elastic and YARA Forge updates with compatibility checks and fallback to a previous bundle. No third-party rules ship in the installer.

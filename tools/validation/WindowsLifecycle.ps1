@@ -59,6 +59,21 @@ if ($Scenario -eq 'upgrade') {
 }
 Invoke-Setup $installer $Scenario
 $dir = Assert-Installation $version
+$yara = Join-Path $dir 'Yara'
+if ((Get-FileHash -LiteralPath "$yara\yr.exe").Hash -ne '0BCBC58048BEF61B7A6A37602D68FDF2D23780BC1CF35ABC25AAA3E4678979EC') {
+    throw 'Installer did not provision the pinned YARA-X executable'
+}
+foreach ($source in 'Elastic','Forge') {
+    $id = [IO.File]::ReadAllText("$yara\$source.current")
+    if ($id -notmatch '^[A-F0-9]{64}$' -or (Get-FileHash -LiteralPath "$yara\$id.yarc").Hash -ne $id) {
+        throw "Invalid installed $source rules"
+    }
+    $probe = & "$yara\yr.exe" scan -C --timeout 8 --output-format=ndjson "$yara\$id.yarc" "$yara\probe.txt"
+    if ($LASTEXITCODE -or ($probe | ConvertFrom-Json).rules.identifier -notcontains 'GnyidaCompatibilityProbe') {
+        throw "Installed $source failed the YARA-X compatibility check"
+    }
+    Write-Host "Verified installed $source bundle $id"
+}
 if ($original -and $original -ne $dir) { throw 'Install path changed during upgrade' }
 $uninstaller = Get-Item -LiteralPath "$dir\unins000.exe"
 Invoke-Setup $uninstaller.FullName 'uninstall'
@@ -69,5 +84,6 @@ for ($i=0; $i -lt 45; $i++) {
     Start-Sleep -Seconds 1
 }
 if ($left.Count -or $files.Count) { throw "Uninstall left services or application files: $($left.Name) $files" }
+if (Test-Path -LiteralPath $yara) { throw 'Uninstall left the managed YARA directory' }
 if ((Get-Content -LiteralPath $sentinel -Raw).Trim() -ne $marker) { throw 'Document vault changed' }
 Write-Host "Passed $Scenario, uninstall and vault preservation checks"
