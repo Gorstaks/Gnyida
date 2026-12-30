@@ -552,9 +552,7 @@ end;
 // A DLL mapped by the running Service/Agent cannot be overwritten or deleted
 // (DeleteFile fails with "code 5, Access is denied"), but it CAN be renamed -
 // Windows lets you rename a mapped image, and Inno then writes the new file in
-// its place. The [Run]
-; Finish provisioning before --install starts the service and hardens the installation ACL.
-Filename: "{app}\Gnyida.Service.exe"; Parameters: "--provision-yara"; WorkingDir: "{app}"; Flags: runhidden waituntilterminated logoutput "del *.old" step cleans the renamed originals afterward.
+// its place. The [Run] "del *.old" step cleans the renamed originals afterward.
 procedure RenameLockedBinariesAside(const DirPath: String);
 var
   FindRec: TFindRec;

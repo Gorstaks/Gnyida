@@ -7,6 +7,10 @@ $version = (Get-Content "$root\version.txt" -Raw).Trim()
 if (!$setup.Contains("AppVersion=$version") -or !$setup.Contains("OutputBaseFilename=GnyidaSetup-$version")) {
     throw 'Installer version does not match version.txt'
 }
+if ([regex]::Matches($setup,'--provision-yara').Count -ne 1 -or
+    $setup.IndexOf('--provision-yara') -gt $setup.IndexOf('Parameters: "--install"')) {
+    throw 'YARA provisioning must run exactly once before service installation'
+}
 $upgrade = $setup.IndexOf("'--prepare-upgrade'", [StringComparison]::Ordinal)
 $guard = $setup.IndexOf("'stop GnyidaGuard'", $upgrade, [StringComparison]::Ordinal)
 $main = $setup.IndexOf("'stop Gnyida'", $upgrade, [StringComparison]::Ordinal)
