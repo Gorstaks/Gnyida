@@ -16,6 +16,31 @@ function sourceOf(name) {
   assert.ok(match, 'Missing dashboard function ' + name);
   return match[0];
 }
+test('Four Internet modes require an authenticated change and start with Unrestricted selected', () => {
+  const elements = {}, requests = [];
+  const ctx = vm.createContext({document: dashboardDocument(elements), ensureCsrf: cb => cb('signed'),
+    apiCall(path, options, cb) { requests.push([path,options]); cb({ok:true}); }});
+  vm.runInContext(['changeInternet','renderInternetPreview'].map(sourceOf).join('\n'), ctx);
+  ctx.renderInternetPreview(null);
+  assert.equal(elements['mode-Unrestricted']['aria-pressed'],'true');
+  assert.match(elements['internet-state'].textContent,/unverified/);
+  assert.equal(requests.length,0);
+  ctx.changeInternet('SomethingElse');
+  assert.equal(requests.length,0);
+  for (const mode of ['Unrestricted','Balanced','Restricted','Emergency']) {
+    assert.ok(htmlSource.includes('id="mode-' + mode + '"'));
+    ctx.changeInternet(mode);
+    const [url,opts] = requests.at(-1);
+    assert.equal(url,'/api/internet/' + mode.toLowerCase());
+    assert.equal(opts.method,'POST');
+    assert.equal(opts.headers['X-CSRF-Token'],'signed');
+    assert.equal(elements['mode-' + mode]['aria-pressed'],'true');
+  }
+  assert.equal(elements['emergency-launch'].hidden,false);
+  ctx.changeInternet('Restore');
+  assert.equal(elements['emergency-launch'].hidden,true);
+});
+
 function dashboardDocument(elements) {
   return {
     getElementById(id) { return elements[id] ||= { style: {}, value: '', setAttribute(name, value) { this[name] = value; }, focus() {} }; },
@@ -478,10 +503,10 @@ test('ETW lane losses remain distinct from filtering and coalescing in metrics',
       }} } });
     }
   });
-  vm.runInContext(sourceOf('esc') + '\n' + sourceOf('lossCheck') + '\n' + sourceOf('loadOps'), context);
+  vm.runInContext(sourceOf('esc') + '\n' + sourceOf('lossCheck') + '\n' + sourceOf('renderInternetPreview') + '\n' + sourceOf('loadOps'), context);
   context.loadOps();
   const html = elements['ops-grid'].innerHTML;
-  assert.ok(html.includes('Audit only') && html.includes('192.0.2.3'));
+  assert.ok(html.includes('Outbound verification') && html.includes('192.0.2.3'));
   assert.ok(html.includes('&lt;test&gt;') && !html.includes('<test>'));
   for (const [label, value] of [ ['ETW dispatch drops', 41], ['ETW process/image lane drops', 2],
     ['ETW file lane drops', 39], ['ETW unused event IDs filtered', 800], ['ETW registry hints coalesced', 900] ]) {

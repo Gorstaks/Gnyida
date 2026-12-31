@@ -239,6 +239,33 @@ function Get-OutboundAudit {
 }
 
 
+function Get-InternetStatus($Plan) {
+    $record = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\GnyidaOwnerEgress' -ErrorAction SilentlyContinue
+    $result = [ordered]@{Selected='Unrestricted';Active=$false;State='Not applied'; Rules=@()}
+    if (!$record.Snapshot) { return [pscustomobject]$result }
+    $state = $record.Snapshot | ConvertFrom-Json
+    if ($state.InternetMode -notin 'Unrestricted','Balanced','Restricted','Emergency') {
+        $result.State = 'Separate administrator policy'
+        return [pscustomobject]$result
+    }
+    $result.Selected=$state.InternetMode
+    $result.State='Recovery or policy review needed'
+    if ($state.Prefix -notmatch '^OwnerEgress-[a-f0-9]{32}-$' -or $state.Prefix -cne $record.Activated) { return [pscustomobject]$result }
+    $all=@($Plan.ExistingAllows)
+    $ours=@($all | Where-Object { $_.Name.StartsWith($state.Prefix,[StringComparison]::Ordinal) } | Sort-Object Name)
+    if ($ours.Count -gt 0 -and $ours.Count -eq $state.Expected.Count -and
+        ($state.InternetMode -eq 'Unrestricted' -or $ours.Count -eq $all.Count) -and
+        $Plan.Profiles.Count -eq 3 -and !@($Plan.Profiles | Where-Object { $_.Enabled -ne 'True' -or $_.DefaultOutboundAction -ne 'Block' }).Count -and
+        (Get-PolicyDigest $ours) -ceq $record.RuleDigest) {
+        $result.State='Active'
+        $result.Active=$true
+        $result.Rules=@($ours | Where-Object Protocol -eq TCP | ForEach-Object {
+            [pscustomobject]@{Program=[Environment]::ExpandEnvironmentVariables([string]$_.Program); Service=$_.Service; Ports=@($_.RemotePort); Peers=@($_.RemoteAddress)}
+        })
+    }
+    return [pscustomobject]$result
+}
+
 function Get-GnyidaOutboundSummary {
     $Mode='Audit'
     $Preset='Balanced'
@@ -246,6 +273,7 @@ function Get-GnyidaOutboundSummary {
     $result=Get-OutboundAudit
     [pscustomobject]@{
         Mode='Audit'; Enforcement=$false; Preset=$Preset; ReviewId=$result.ReviewId
+        InternetPolicy=Get-InternetStatus $result.Plan
         Blockers=$result.Blockers; BrowserEvidence=$result.BrowserEvidence
         TimeCandidates=@($result.Plan.Proposed | Where-Object Id -eq 'Time' | ForEach-Object { $_.RemoteAddress })
         ResolverCandidates=@($result.Plan.Proposed | Where-Object Id -eq 'DNS-UDP' | ForEach-Object { $_.RemoteAddress })

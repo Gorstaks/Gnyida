@@ -19,6 +19,7 @@ namespace Gnyida.Core
     /// <summary>One read-only audit for the whole machine, supervised by the network group.</summary>
     public sealed class OutboundPolicyAudit
     {
+        internal InternetFilterAudit? Filters { get; }
         private readonly IWindowsFirewallPolicyBridge _host;
         private readonly ILogger<OutboundPolicyAudit> _logger;
         private readonly JsonlEventLogger _journal;
@@ -28,8 +29,9 @@ namespace Gnyida.Core
         private string? _lastKey;
 
         public OutboundPolicyAudit(IWindowsFirewallPolicyBridge host, ILogger<OutboundPolicyAudit> logger,
-            JsonlEventLogger journal)
+            JsonlEventLogger journal, InternetFilterAudit? filters = null)
         {
+            Filters = filters;
             _host = host;
             _logger = logger;
             _journal = journal;
@@ -41,7 +43,7 @@ namespace Gnyida.Core
             {
                 var current = Volatile.Read(ref _snapshot);
                 if (current.CheckedUtc.HasValue &&
-                    _clock.ElapsedMilliseconds - Interlocked.Read(ref _lastCheck) > TimeSpan.FromMinutes(20).TotalMilliseconds)
+                    _clock.ElapsedMilliseconds - Interlocked.Read(ref _lastCheck) > TimeSpan.FromMinutes(8).TotalMilliseconds)
                     return new OutboundAuditSnapshot { Status = "Stale", CheckedUtc = current.CheckedUtc };
                 return current;
             }
@@ -55,7 +57,7 @@ namespace Gnyida.Core
                 while (!ct.IsCancellationRequested)
                 {
                     await RefreshAsync(ct).ConfigureAwait(false);
-                    await Task.Delay(TimeSpan.FromMinutes(15), ct).ConfigureAwait(false);
+                    await Task.Delay(TimeSpan.FromMinutes(5), ct).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
@@ -98,6 +100,8 @@ namespace Gnyida.Core
             try
             {
                 var key = current.Status + current.Report?.GetProperty("ReviewId").GetString();
+                if (current.Report is JsonElement report && report.TryGetProperty("InternetPolicy", out var policy))
+                    key += policy.GetProperty("State").GetString() + policy.GetProperty("Selected").GetString();
                 if (key == _lastKey) return;
                 await _journal.LogEventAsync("outbound_policy_audit", current).ConfigureAwait(false);
                 _lastKey = key;

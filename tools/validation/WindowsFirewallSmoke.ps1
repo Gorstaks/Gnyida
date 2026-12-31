@@ -111,6 +111,24 @@ try {
         }
     }
     $mutated = $false
+    # Read back actual NetSecurity filters on the isolated VM. No changes to the runner's default outbound action.
+    & {
+        . (Join-Path $repo 'tools\OutboundPolicy.ps1')
+        $testPrefix = $prefix + '-Outbound-'
+        $DnsServers=@('192.0.2.1','2001:db8::1')
+        $TimeServers=@('192.0.2.2')
+        $Preset='Strict'
+        $planned=@(New-OutboundPlan)
+        $planned+=[pscustomobject]@{Id='Web';Program=(Join-Path $fixture 'control.exe');Protocol='TCP';RemoteAddress=@('192.0.2.1');RemotePort=@('80','443')}
+        foreach ($permit in $planned) {
+            New-PolicyRule $permit $testPrefix
+            $installed=Get-NetFirewallRule -PolicyStore ActiveStore -Name ($testPrefix+$permit.Id)
+            $observed=Get-RuleInventory $installed
+            if (!(Test-EffectivePermit $permit $observed)) {
+                throw ("Internet mode filter mismatch for " + $permit.Id + " " + ($observed | ConvertTo-Json -Compress))
+            }
+        }
+    }
 } catch {
     # Keep the actual failure visible in the public Actions summary, not just exit code 1.
     $message = ($_.Exception.Message + ' at ' + $_.InvocationInfo.PositionMessage) -replace '[\r\n]+', ' '

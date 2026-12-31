@@ -1,5 +1,11 @@
 # Changelog
 
+## [4.5.4] - 2026-12-31
+- Enable outbound default-deny through the default-selected installer task. Unrestricted retains existing permits and adds the Balanced baseline. Apps without permits may go offline.
+- Add four machine-wide dashboard buttons, verified firewall readback, rollback and offline recovery. No per-connection prompts.
+- Include browser, Windows Update, DNS, time, notification, signed communication and development app rules. Restricted limits web access to verified browser paths on TCP 443 plus essential services.
+- Add Emergency browsing for an initial Croatian government and banking list, with exact CONNECT and TLS name checks, destination IP constraints and normal browser certificate validation. Unlisted login or payment dependencies can fail.
+
 ## [4.5.3] - 2026-12-31
 - Keep empty YARA arrivals pending for delayed writes. Retry locked arrivals after 30 and 60 seconds beyond the short retries and report exhausted retries without walking drives.
 - Report independent collection progress for eight more monitors covering network tables, application logons, Winsock, ARP and process inventory.

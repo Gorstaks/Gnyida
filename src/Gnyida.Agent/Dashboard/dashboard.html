@@ -169,6 +169,10 @@ pre { font-family: "Cascadia Mono", Consolas, monospace; font-size: 12px; color:
 .metric { padding: 12px 14px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); min-width: 0; overflow-wrap: anywhere; }
 .metric-label { color: var(--muted); font-size: 12px; }
 .metric-value { font-size: 18px; font-weight: 600; margin-top: 2px; overflow-wrap: anywhere; }
+.internet-modes { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px; margin:12px 0 }
+.internet-modes .btn { flex-direction:column; align-items:flex-start; text-align:left; padding:14px; white-space:normal }
+.internet-modes small { font-weight:400; line-height:1.4 }
+.internet-modes [aria-pressed=true] { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); background:var(--surface-3) }
 .metric-section { margin-bottom: 18px; }
 .metric-section h3 { margin: 0 0 10px; font-size: 14px; }
 .findings-grid { display: block; }
@@ -592,7 +596,20 @@ html.theme-light ::-webkit-scrollbar-thumb { background: rgba(0,0,0,.18); backgr
             </section>
             <div class="panel">
                 <div class="panel-header"><h3>Pipeline Metrics</h3><button class="btn" onclick="loadOps()">Refresh</button></div>
-                <div class="panel-body"><p id="loss-check" role="status"></p><div id="ops-grid"><div class="empty-state">Loading metrics...</div></div></div>
+                <div class="panel-body"><section class="metric-section" aria-labelledby="filter-label">
+                    <h3 id="filter-label">Internet access</h3>
+                    <p id="internet-state">Unrestricted selected by default. Checking Windows Firewall...</p>
+                    <div class="internet-modes" role="group" aria-label="Machine-wide Internet mode">
+                        <button class="btn" aria-pressed="true" id="mode-Unrestricted" onclick="changeInternet('Unrestricted')">Unrestricted<small>Existing permits + Balanced</small></button>
+                        <button class="btn" aria-pressed="false" id="mode-Balanced" onclick="changeInternet('Balanced')">Balanced<small>Browsers, selected apps and services</small></button>
+                        <button class="btn" aria-pressed="false" id="mode-Restricted" onclick="changeInternet('Restricted')">Restricted<small>Browser HTTPS and essential services</small></button>
+                        <button class="btn" aria-pressed="false" id="mode-Emergency" onclick="changeInternet('Emergency')">Emergency<small>Croatian government and banking</small></button>
+                    </div>
+                    <p>Every mode blocks outbound traffic without a permit. Changes affect all users. Balanced, Restricted and Emergency suspend other local outbound permits. Apps, updates or VPNs may disconnect. Windows will request administrator approval.</p>
+                    <button class="btn" id="emergency-launch" hidden style="display:none" onclick="changeInternet('Browser')">Open emergency browser</button>
+                    <button class="btn" onclick="changeInternet('Restore')">Restore previous firewall settings</button>
+                    <p id="internet-result" role="status"></p>
+                </section><p id="loss-check" role="status"></p><div id="ops-grid"><div class="empty-state">Loading metrics...</div></div></div>
             </div>
         </div>
 
@@ -1664,11 +1681,50 @@ function lossCheck(ops, previous) {
     }).filter(Boolean);
     return {values:values, message:changes.join(' / ') || 'No new losses or callback failures since last sample'};
 }
+function changeInternet(name) {
+    if (['Unrestricted','Balanced','Restricted','Emergency','Restore','Browser'].indexOf(name) < 0 || changeInternet.busy) return;
+    var status = document.getElementById('internet-result');
+    status.textContent = name === 'Browser' ? 'Starting local gateway...' : 'Waiting for Windows approval and firewall verification...';
+    changeInternet.busy = true;
+    ensureCsrf(function(token) {
+        apiCall('/api/internet/' + name.toLowerCase(), {method:'POST', headers:{'X-CSRF-Token':token}}, function(answer) {
+            changeInternet.busy = false;
+            if (!answer || !answer.ok) {
+                status.textContent = answer && answer.error || 'Change failed. Check firewall settings.';
+                return;
+            }
+            if (name === 'Browser') { status.textContent = 'Keep the gateway window open while browsing.'; return; }
+            renderInternetPreview.pending = { Selected:name === 'Restore' ? 'Unrestricted' : name, Active:name !== 'Restore',
+                State:name === 'Restore' ? 'Restored' : 'Active', since:Date.now() };
+            renderInternetPreview(null);
+            status.textContent = name === 'Restore' ? 'Previous firewall settings restored.' : 'Windows Firewall verified the change.';
+        });
+    });
+}
+function renderInternetPreview(audit) {
+    var label = document.getElementById('internet-state');
+    if (!label) return;
+    var current = audit && audit.Report && audit.Report.InternetPolicy;
+    var pending = renderInternetPreview.pending;
+    if (pending && Date.now() - pending.since < 360000 && (!audit || !(Date.parse(audit.CheckedUtc) > pending.since))) current = pending;
+    else renderInternetPreview.pending = null;
+    var choices = ['Unrestricted','Balanced','Restricted','Emergency'];
+    var name = current && choices.indexOf(current.Selected) >= 0 ? current.Selected : 'Unrestricted';
+    choices.forEach(function(option) {
+        document.getElementById('mode-' + option).setAttribute('aria-pressed',String(option === name));
+    });
+    label.textContent = name + ' / ' + (current ? current.State : 'Enforcement unverified') +
+        (current && current.Active ? ' / Unmatched outbound traffic blocked' : ' / Check before relying on protection');
+    var launch = document.getElementById('emergency-launch');
+    launch.hidden = !(current && current.Active && name === 'Emergency');
+    launch.style.display = launch.hidden ? 'none' : 'inline-flex';
+}
 function loadOps() {
     apiCall('/api/ops', {}, function(data) {
         var grid = document.getElementById('ops-grid');
         if (data && (data.ok || data.ops)) {
             var ops = data.ops || data;
+            renderInternetPreview(ops.OutboundAudit || ops.outboundAudit);
             var sample = lossCheck(ops, loadOps.previous);
             loadOps.previous = sample.values;
             document.getElementById('loss-check').textContent = new Date().toLocaleTimeString() + ' / ' + sample.message;
@@ -1731,18 +1787,20 @@ function loadOps() {
             var audit = ops.OutboundAudit || ops.outboundAudit;
             if (audit) {
                 var begin = metrics.length, report = audit.Report || audit.report;
-                metrics.push(['Outbound policy', 'Audit only'], ['Last check', audit.CheckedUtc || audit.checkedUtc || 'Pending'],
-                    ['Audit status', audit.Status || audit.status || 'Unknown']);
+                var evidence = ops.InternetFilters || {};
+                metrics.push(['Owned TCP matches', evidence.Matched || 0], ['No owned rule match', evidence.Unmatched || 0],
+                    ['Unattributed or pending', evidence.Unknown || 0], ['Last check', audit.CheckedUtc || audit.checkedUtc || 'Pending'],
+                    ['Inventory status', audit.Status || audit.status || 'Unknown']);
                 if (report) {
                     metrics.push(['Browser candidates', (report.BrowserEvidence || []).map(function(b) { return b.Product + ' ' + b.Version; }).join(', ') || 'None verified'],
                         ['Windows Time candidates', (report.TimeCandidates || []).join(', ') || 'Unresolved'],
                         ['DNS candidates', (report.ResolverCandidates || []).join(', ') || 'Unresolved'],
                         ['Existing outbound rules', report.ExistingAllows + ' allow / ' + report.ExistingBlocks + ' block'],
                         ['Application groups sampled', (report.ApplicationGroups || []).length],
-                        ['Audit gaps', (report.Blockers || []).join(' / ') || 'None reported'],
-                        ['Optional access omitted', (report.MissingOptionalScopes || []).join(', ') || 'None']);
+                        ['Inventory gaps', (report.Blockers || []).join(' / ') || 'None reported'],
+                        ['Firewall profiles', (report.Profiles || []).map(function(p) { return p.Name + ' ' + p.DefaultOutboundAction; }).join(', ') || 'Unknown']);
                 }
-                sections.splice(1, 0, ['Outbound audit', begin, metrics.length]);
+                sections.splice(1, 0, ['Outbound verification', begin, metrics.length]);
             }
             for (var section = 0; section < sections.length; section++) {
                 html += '<section class="metric-section"><h3>' + esc(sections[section][0]) + '</h3><div class="metric-grid">';
@@ -1752,6 +1810,7 @@ function loadOps() {
             }
             grid.innerHTML = html;
         } else {
+            renderInternetPreview(null);
             loadOps.previous = null;
             document.getElementById('loss-check').textContent = 'Loss counters unavailable';
             grid.innerHTML = '<div class="empty-state">Unable to reach Gnyida Service</div>';

@@ -277,6 +277,16 @@ namespace Gnyida.Agent
                 case "/api/events":
                     await HandleEvents(response, request).ConfigureAwait(false);
                     break;
+                case "/api/internet/unrestricted":
+                case "/api/internet/balanced":
+                case "/api/internet/restricted":
+                case "/api/internet/emergency":
+                case "/api/internet/restore":
+                case "/api/internet/browser":
+                    if (method != "POST") { response.StatusCode = 405; response.Close(); return; }
+                    if (!ValidateCsrf(request, response)) return;
+                    await HandleInternet(response, path).ConfigureAwait(false);
+                    break;
                 case "/api/ops":
                     await HandleOps(response).ConfigureAwait(false);
                     break;
@@ -554,10 +564,50 @@ namespace Gnyida.Agent
             }
         }
 
-        /// <summary>
-        /// v2.1.7 SECURITY: Validates CSRF token on state-changing (POST) requests.
-        /// Returns false and writes a 403 response if validation fails.
-        /// </summary>
+        private readonly SemaphoreSlim _internetGate = new(1, 1);
+
+        private async Task HandleInternet(HttpListenerResponse response, string path)
+        {
+            string mode = path switch
+            {
+                "/api/internet/unrestricted" => "Unrestricted",
+                "/api/internet/balanced" => "Balanced",
+                "/api/internet/restricted" => "Restricted",
+                "/api/internet/emergency" => "Emergency",
+                "/api/internet/restore" => "Restore",
+                "/api/internet/browser" => "Browser",
+                _ => throw new ArgumentException("Unsupported Internet operation")
+            };
+            if (!await _internetGate.WaitAsync(0).ConfigureAwait(false))
+            {
+                await WriteJson(response, new { ok = false, error = "Another change is in progress." }).ConfigureAwait(false);
+                return;
+            }
+            try
+            {
+                var executable = Path.Combine(AppContext.BaseDirectory, "Gnyida.PolicyHost.exe");
+                if ((File.GetAttributes(executable) & FileAttributes.ReparsePoint) != 0)
+                    throw new InvalidOperationException("Invalid policy host.");
+                bool browser = mode == "Browser";
+                using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = executable, WorkingDirectory = AppContext.BaseDirectory,
+                    Arguments = browser ? "--emergency-browser" : "--internet " + mode,
+                    UseShellExecute = true, Verb = browser ? "open" : "runas",
+                    WindowStyle = browser ? System.Diagnostics.ProcessWindowStyle.Normal : System.Diagnostics.ProcessWindowStyle.Hidden
+                }) ?? throw new InvalidOperationException("Internet settings could not start.");
+                bool ok = browser || (await Task.Run(() => process.WaitForExit(150000)).ConfigureAwait(false) && process.ExitCode == 0);
+                await WriteJson(response, new { ok, error = ok ? "" : "Change unverified. Check firewall status or use Restore." }).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Internet policy change cancelled or unavailable");
+                await WriteJson(response, new { ok = false, error = "Administrator approval cancelled or helper unavailable." }).ConfigureAwait(false);
+            }
+            finally { _internetGate.Release(); }
+        }
+
+        /// <summary>Validate the CSRF token before any state-changing POST.</summary>
         private bool ValidateCsrf(HttpListenerRequest request, HttpListenerResponse response)
         {
             var token = request.Headers["X-CSRF-Token"];

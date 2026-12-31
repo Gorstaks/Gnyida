@@ -235,6 +235,7 @@ namespace Gnyida.Core
 
     public sealed class OpsMetricsSnapshot
     {
+        public InternetFilterSnapshot? InternetFilters { get; set; }
         public OutboundAuditSnapshot? OutboundAudit { get; set; }
         public BaselineStatistics? LearnedActivity { get; set; }
         public DateTime TimestampUtc { get; set; }

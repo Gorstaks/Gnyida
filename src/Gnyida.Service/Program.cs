@@ -890,6 +890,7 @@ namespace Gnyida.Service
                     services.AddSingleton<NetworkShareMonitor>();
                     services.AddSingleton<NetworkReinfectionDetector>();
                     services.AddSingleton<TrafficVolumeBaseline>();
+                    services.AddSingleton<InternetFilterAudit>();
                     services.AddSingleton<OutboundPolicyAudit>();
                     services.AddSingleton<OutboundConnectionWhitelist>();
                     services.AddSingleton<RemoteAccessMonitor>();

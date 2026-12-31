@@ -1,14 +1,37 @@
 # Outbound policy review
 
+## Internet access in 4.5.4
+
+The default-selected Windows Firewall setup task requests Unrestricted on first installation or upgrade from an older release. It keeps an existing Gnyida mode and declines to replace a pre-existing default-deny policy automatically. Clear the setup task to skip. With silent setup, /MERGETASKS="!internetfilter" excludes this task. Installer completion alone does not establish activation. Check the dashboard for Active status.
+
+Every active mode sets the outbound default to Block on Domain, Private and Public. All users share the same selection. Select one of the four buttons under Tools > Diagnostics and approve the Windows elevation request. No per-connection prompts or traffic learning. Check the actual rules in Windows Firewall before relying on them.
+
+| Mode | Permissions beyond DHCP, IPv6 discovery, DNS and time |
+| --- | --- |
+| Unrestricted | Existing permits plus the Balanced rules. An app with no matching permit can still be offline. |
+| Balanced | Machine Chrome, Edge and Firefox on TCP 80/443. Selected Windows update, certificate and push services. Detected signed communication, developer and VPN apps. |
+| Restricted | Machine browsers on TCP 443 plus Windows Update and certificate services on TCP 443. |
+| Emergency | Only the local emergency gateway for web traffic, on TCP 443 to IPv4 addresses resolved for the fixed Croatian list. |
+
+Other than Unrestricted, these modes suspend existing enabled local outbound permits. Explicit block rules are preserved. Managed policies, incomplete local inventory, disabled profiles and missing DNS can prevent deployment. The resolver service is scoped to current DNS addresses on TCP/UDP 53 and TCP 443/853. Windows Time uses UDP 123, with a service-scoped fallback if regional addresses differ. These infrastructure exceptions remain in Emergency.
+
+Balanced checks exact signer identities for detected ChatGPT, Codex, WebView2, Git HTTP helpers, GitHub CLI, VS Code, Teams, Outlook, OneDrive, OpenVPN and WireGuard. App permissions use TCP 443 with additional UDP 1194 for OpenVPN and UDP 51820 for WireGuard. They cannot cover every endpoint or tunnel configuration. No VPN is installed or controlled. Some apps must be running at selection time. File signatures are checked during selection. Windows path rules do not continuously bind a signature, especially on writable versioned user paths. Keep app control protections enabled. Re-select a mode after updating an application or changing resolvers. No unconditional command shell or whole svchost permit is added. Other pre-existing rules in Unrestricted may already be broad.
+
+Emergency uses the Open emergency browser button to launch a separate Chrome or Edge profile on a randomly assigned loopback port. Keep the console window open. The browser handles authentication and normal TLS verification. The gateway checks CONNECT and the TLS ClientHello name without terminating TLS. It rejects missing, fragmented or encrypted greetings and mismatched names. Unsupported redirects, third-party resources, IP changes and ECH can prevent login or page loading. It cannot verify encrypted request contents or prevent every abuse of an approved site. Neither the system proxy nor the hosts file is changed.
+
+The initial exact sites are gov.hr, nias.gov.hr, mojprofil.gov.hr, pretinac.gov.hr, vlada.gov.hr, www.hnb.hr, www.zaba.hr, e-zaba.zaba.hr, www.pbz.hr, www.erstebank.hr and george.erstebank.hr. Sources include [e-Građani](https://gov.hr/), [NIAS](https://nias.gov.hr/), [HNB](https://www.hnb.hr/), [Zaba](https://www.zaba.hr/home/), [PBZ](https://www.pbz.hr/) and [Erste](https://www.erstebank.hr/). No public directory is used as a trust source.
+
+Restore previous firewall settings in the dashboard or run `Gnyida.PolicyHost.exe --internet Restore` as administrator from the installed folder, even offline. Uninstall also requests recovery. Re-selecting a mode keeps default deny during the transition. A failed transition may leave default deny pending manual recovery. The recovery journal is under HKLM\SOFTWARE\GnyidaOwnerEgress. Do not remove it by hand. Active means last verified profile defaults and owned filter inventory, not ongoing enforcement against another administrator. Rule match samples exclude existing third-party permits and are not firewall verdicts.
+
 In public_tcp_sample, SocketModuleMatch means the Windows TCP owner module name matched a service hosted by the same live process. The lookup checks both endpoints and the PID, then rechecks process creation time. SingleHosted and SharedHost describe possible services only. Unknown includes unavailable inventory and exited processes. A module match cannot establish connection direction or intent. Only sampled established TCP connections are covered.
 
 The Windows PowerShell 5.1 tool in tools/OutboundPolicy.ps1 is a standalone administrator operation. Audit is the default. It requires the Windows NetSecurity module. It does not change policy, install App Control tags or treat recorded traffic as trusted.
 
 ## Automatic machine audit
 
-The service's network group starts one read-only policy audit after 45 seconds and repeats it every 15 minutes. It covers the machine across sessions, including when no dashboard is open. The embedded audit resource cannot deploy firewall rules or application tags. The Ops dashboard and ops_metrics.json show the current snapshot. The journal receives outbound_policy_audit when the result or policy digest changes. An unavailable or stale audit does not imply protection.
+The service's network group starts one read-only policy audit after 45 seconds and repeats it every five minutes. It covers the machine across sessions, including when no dashboard is open. The embedded audit resource cannot deploy firewall rules or application tags. The Ops dashboard and ops_metrics.json show the current snapshot. The journal receives outbound_policy_audit when the result or policy digest changes. An unavailable or stale audit does not imply protection.
 
-In Audit, a machine installation of Chrome, Edge or Firefox can supply a preview candidate if its protected Program Files location, owner, ACLs, signature, publisher and product metadata check out. Per-user installs do not qualify. The audit only proposes the path. It does not assert a deployed browser tag. The separate live workflow still requires independently provisioned tags and an explicit review. An automatic preview digest cannot authorize its discovered path permissions.
+In Audit, a machine installation of Chrome, Edge or Firefox can supply a preview candidate if its protected Program Files location, owner, ACLs, signature, publisher and product metadata check out. Per-user installs do not qualify. The audit only proposes the path. It does not assert a deployed browser tag. The separate standalone command-line workflow still requires independently provisioned tags and an explicit review. An automatic preview digest cannot authorize its discovered path permissions.
 
 The preview reads active resolver candidates and checks Windows Time's configured peer. For NTP with time.windows.com it intersects the current DNS answers with the built-in candidate set (20.101.57.9 and 104.40.149.189). This set is limited, not a global list of Microsoft servers. A regional change, domain time or a custom source can leave this field unresolved. Supply reviewed addresses for a manual preview. No network settings are changed.
 

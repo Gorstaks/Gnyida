@@ -87,4 +87,33 @@ Invoke-OutboundTransaction $Audit
 Assert-Policy ($script:snapshot -and $script:rules[0].Enabled -eq 'False') 'Missing durable state'
 Restore-OutboundState ($script:snapshot | ConvertFrom-Json)
 Assert-Policy (!$script:snapshot -and $script:profiles[2].DefaultOutboundAction -eq 'Allow') 'Restore failed'
+
+. (Join-Path $PSScriptRoot '..\src\Gnyida.Core\PolicyResources\InternetPolicy.ps1')
+$browser = [pscustomobject]@{Path='C:\Program Files\Chrome\chrome.exe'}
+$client = [pscustomobject]@{Path='C:\Program Files\Example\ChatGPT.exe';Name='ChatGPT.exe'}
+$balanced = @(New-InternetPermits Balanced @($browser) @($client) '' @())
+$restricted = @(New-InternetPermits Restricted @($browser) @($client) '' @())
+$emergency = @(New-InternetPermits Emergency @($browser) @($client) 'C:\Gateway.exe' @('192.0.2.1'))
+Assert-Policy (@($balanced | Where-Object Program -eq $client.Path).Count -eq 1) 'Balanced app scope'
+Assert-Policy (@($balanced | Where-Object Service -eq 'WpnService').Count -eq 1) 'Push scope'
+Assert-Policy (!@($restricted | Where-Object { $_.Program -eq $client.Path -or $_.RemotePort -contains 80 }).Count) 'Restricted web scope'
+Assert-Policy ($emergency.Count -eq 1 -and $emergency[0].Program -eq 'C:\Gateway.exe' -and $emergency[0].RemoteAddress[0] -eq '192.0.2.1') 'Emergency fallback'
+Assert-Rejection { New-InternetPermits Emergency @() @() 'C:\Gateway.exe' @() } '*unavailable*'
+function Set-ItemProperty($LiteralPath,$Name,$Value) {
+    if ($Name -eq 'Activated') { $script:activated=$Value }
+    if ($Name -eq 'RuleDigest') { $script:digest=$Value }
+    if ($Name -eq 'Snapshot') { $script:snapshot=$Value }
+}
+function Get-ItemProperty { if ($script:snapshot) { [pscustomobject]@{Snapshot=$script:snapshot;Activated=$script:activated;RuleDigest=$script:digest} } }
+Invoke-OutboundTransaction $Audit Unrestricted
+Assert-Policy ($script:rules[0].Enabled -eq 'True' -and $script:profiles[0].DefaultOutboundAction -eq 'Block') 'Default did not preserve existing permits'
+$current = [pscustomobject]@{Profiles=$script:profiles;ExistingAllows=@(Get-RuleInventory ($script:rules | Where-Object Action -eq Allow))}
+Assert-Policy ((Get-InternetStatus $current).Active) 'Installed readback'
+$previous = $script:snapshot | ConvertFrom-Json
+Restore-OutboundState $previous -KeepDeny
+Assert-Policy ($script:profiles[0].DefaultOutboundAction -eq 'Block') 'Default opened on switch'
+Invoke-OutboundTransaction $Audit Restricted $previous
+Assert-Policy ($script:rules[0].Enabled -eq 'False' -and $script:rules[1].Enabled -eq 'True') 'Existing rule handling'
+Restore-OutboundState ($script:snapshot | ConvertFrom-Json)
+Assert-Policy (!$script:snapshot -and $script:profiles[0].DefaultOutboundAction -eq 'Allow') 'Did not recover pre-install state'
 Write-Output 'Outbound policy fixtures passed.'

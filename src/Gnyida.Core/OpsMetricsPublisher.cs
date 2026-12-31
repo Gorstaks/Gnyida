@@ -88,6 +88,7 @@ namespace Gnyida.Core
             snap.LearnedActivity = _learning?.GetStatistics();
             snap.ProductVersion = ProductInfo.Version;
             snap.OutboundAudit = _outboundAudit?.Snapshot;
+            snap.InternetFilters = _outboundAudit?.Filters?.Snapshot();
             snap.WeightedCorrelationEnabled = _weightedConfig.Enabled;
             snap.WeightedThreshold = _weightedConfig.Threshold;
             snap.PluginCount = _plugins.TotalCount;

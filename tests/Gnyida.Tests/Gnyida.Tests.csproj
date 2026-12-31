@@ -50,6 +50,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\src\Gnyida.PolicyHost\EmergencyGateway.cs" Link="EmergencyGateway.cs" />
     <ProjectReference Include="..\..\src\Gnyida.Core\Gnyida.Core.csproj" />
     <Compile Include="..\..\tools\Gnyida.ExploitShield\ShieldCycle.cs" Link="Shared\ExploitShield\ShieldCycle.cs" />
     <Compile Include="..\..\src\Gnyida.Agent\DocumentVersions.cs" Link="Shared\Agent\DocumentVersions.cs" />

@@ -1021,6 +1021,12 @@ namespace Gnyida.Core
                     if (ct.IsCancellationRequested) return;
                     int pid = row.Pid;
                     var name = TryGetProcessName(pid);
+                    string? image = null;
+                    if (mapped && pid > 4)
+                    {
+                        try { image = SecurityValidation.GetProcessImagePath(pid); }
+                        catch (Exception ex) { _logger.LogDebug(ex, "TCP owner image unavailable"); }
+                    }
                     bool stable = pid == 4 || (generations[pid] > 0 &&
                         SecurityValidation.TryGetProcessCreationTime(pid) == generations[pid]);
                     IReadOnlyList<string> services = mapped && stable && _serviceMap.TryGetServicesForPid(pid, out var hosted)
@@ -1029,6 +1035,12 @@ namespace Gnyida.Core
                         row.RemoteAddress.Trim('[', ']'), pid, stable ? name : null, services);
                     modules.TryGetValue(row, out string? module);
                     entry.Metadata["ServiceAttribution"] = Attribution(services, module, entry.Metadata);
+                    if (_policyAudit.Filters is InternetFilterAudit filters)
+                    {
+                        entry.Metadata.TryGetValue("ServiceModule", out var service);
+                        entry.Metadata["FirewallPermitEvidence"] = filters.Observe(_policyAudit.Snapshot, pid,
+                            stable ? image : null, services.Count != 0, service, row.RemoteAddress, row.RemotePort);
+                    }
                     peers.Add(new { row.LocalAddress, row.LocalPort, entry.ProcessName, entry.ProcessId, entry.Metadata, row.RemotePort });
                 }
                 // One bounded journal record per scan, never a popup or detection input.

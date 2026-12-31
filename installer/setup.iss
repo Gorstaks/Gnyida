@@ -1,16 +1,16 @@
 [Setup]
 AppName=Gnyida
-AppVersion=4.5.3
+AppVersion=4.5.4
 AppPublisher=Gorstak
 AppPublisherURL=https://gorstak.eu
 AppCopyright=Copyright (C) 2026 Gorstak
-VersionInfoVersion=4.5.3.0
+VersionInfoVersion=4.5.4.0
 VersionInfoCompany=Gorstak
 VersionInfoDescription=Gnyida Endpoint Detection and Response Setup
 VersionInfoCopyright=Copyright (C) 2026 Gorstak
 VersionInfoProductName=Gnyida EDR
-VersionInfoProductVersion=4.5.3.0
-VersionInfoOriginalFileName=GnyidaSetup-4.5.3.exe
+VersionInfoProductVersion=4.5.4.0
+VersionInfoOriginalFileName=GnyidaSetup-4.5.4.exe
 SourceDir=.
 DefaultDirName={autopf}\Gnyida
 DefaultGroupName=Gnyida
@@ -20,7 +20,7 @@ UninstallDisplayIcon={app}\Gnyida.ico
 Compression=lzma/max
 SolidCompression=no
 OutputDir=.
-OutputBaseFilename=GnyidaSetup-4.5.3
+OutputBaseFilename=GnyidaSetup-4.5.4
 PrivilegesRequired=admin
 SetupMutex=Global\GnyidaSetupMutex
 UsePreviousAppDir=yes
@@ -66,6 +66,7 @@ Type: files; Name: "{app}\DistrustedCertificate.reg"
 
 
 [Tasks]
+Name: "internetfilter"; Description: "Enable Unrestricted mode (block outbound traffic without a permit on all profiles)"; GroupDescription: "Windows Firewall"
 Name: "autorotate"; Description: "{cm:AutoRotateTask}"; GroupDescription: "{cm:AutoRotateGroup}"; Flags: unchecked
 ; checkablealone: without it Inno Setup keeps a parent task checked only while a child is checked. The
 ; "log only" child has dontinheritcheck, so clicking the shield checkbox immediately unchecked it again.
@@ -78,6 +79,7 @@ Name: "{group}\Gnyida Agent"; Filename: "{app}\Gnyida.Agent.exe"; IconFilename: 
 [Run]
 ; Finish provisioning before --install starts the service and hardens the installation ACL.
 Filename: "{app}\Gnyida.Service.exe"; Parameters: "--provision-yara"; WorkingDir: "{app}"; Flags: runhidden waituntilterminated logoutput
+Filename: "{app}\Gnyida.PolicyHost.exe"; Parameters: "--internet Install"; WorkingDir: "{app}"; Tasks: internetfilter; Flags: runhidden waituntilterminated logoutput; StatusMsg: "Configuring outbound permits..."
 Filename: "{app}\Gnyida.Service.exe"; Parameters: "--install"; Flags: runhidden waituntilterminated; StatusMsg: "{cm:StatusStarting}"
 Filename: "{sys}\cmd.exe"; Parameters: "/c del /f /q ""{app}\*.old"" 2>nul & exit /b 0"; Flags: runhidden waituntilterminated
 
@@ -907,6 +909,13 @@ var
 begin
   if CurUninstallStep = usUninstall then
   begin
+    if IsWin64 and RegValueExists(HKLM64, 'SOFTWARE\GnyidaOwnerEgress', 'Snapshot') and
+       RegValueExists(HKLM64, 'SOFTWARE\GnyidaOwnerEgress', 'Activated') then
+    begin
+      ResultCode := -1;
+      if (not Exec(ExpandConstant('{app}\Gnyida.PolicyHost.exe'), '--internet Uninstall', '', SW_HIDE, ewWaitUntilTerminated, ResultCode)) or (ResultCode <> 0) then
+        RaiseException('Restore Internet settings before removing Gnyida.');
+    end;
     OfferSentinelRemoval();
     if FileExists(ExpandConstant('{app}\ExploitShield\Gnyida.ExploitShield.exe')) then
     begin

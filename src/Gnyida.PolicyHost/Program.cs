@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using System.Net;
+using System.Security.Principal;
 using System.Linq;
 using System.Management.Automation;
 using System.Management.Automation.Runspaces;
@@ -11,6 +13,8 @@ namespace Gnyida.PolicyHost
     /// Runs Invoke-GnyidaFirewallPolicy from the script embedded in this executable, in a FullLanguage
     /// runspace. Contract with WindowsFirewallPolicyBridge:
     ///   command line  --firewall-policy or --outbound-audit (read-only, no request)
+    ///   local administrator operations use --internet with a fixed mode.
+    ///   --emergency-browser is a separate unprivileged loopback entry point.
     ///   environment   GNYIDA_FIREWALL_REQUEST = request JSON (data only; removed before the script runs)
     ///   stdout        result JSON (UTF-8, no BOM)
     ///   stderr/exit   error message and exit code 1 on failure; 2 on wrong usage
@@ -30,20 +34,27 @@ namespace Gnyida.PolicyHost
         {
             var stderr = new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true };
             bool audit = args.Length == 1 && args[0] == "--outbound-audit";
-            if (!audit && (args.Length != 1 || args[0] != "--firewall-policy"))
+            string? mode = args.Length == 2 && args[0] == "--internet" ? args[1] : null;
+            bool emergency = args.Length == 1 && args[0] == "--emergency-browser";
+            if (mode != null && !new[] { "Install", "Uninstall", "Restore", "Unrestricted", "Balanced", "Restricted", "Emergency", "Inspect" }.Contains(mode)) return 2;
+            if (!emergency && mode == null && !audit && (args.Length != 1 || args[0] != "--firewall-policy"))
             {
                 stderr.WriteLine("Gnyida.PolicyHost is started only by the Gnyida service.");
                 return 2;
             }
             try
             {
+                if (emergency) return EmergencyGateway.Run();
+                if (mode != null && mode != "Inspect" &&
+                    !new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
+                    throw new UnauthorizedAccessException("Internet policy changes require local administrator approval.");
                 var request = Environment.GetEnvironmentVariable(RequestVariable);
                 Environment.SetEnvironmentVariable(RequestVariable, null);
-                if (!audit && string.IsNullOrEmpty(request)) throw new InvalidOperationException("Missing firewall request");
+                if (mode == null && !audit && string.IsNullOrEmpty(request)) throw new InvalidOperationException("Missing firewall request");
                 if (Environment.Is64BitOperatingSystem && !Environment.Is64BitProcess)
                     throw new PlatformNotSupportedException("Firewall policy management must run as a 64-bit process");
 
-                var output = Run(audit ? null : request, ReadScript(audit));
+                var output = Run(audit || mode != null ? null : request, ReadScript(audit || mode != null), mode);
                 var stdout = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true };
                 stdout.Write(output);
                 return 0;
@@ -55,15 +66,17 @@ namespace Gnyida.PolicyHost
             }
         }
 
-        private static string ReadScript(bool audit)
+        private static string ReadScript(bool audit) => Resource(audit ? "Gnyida.PolicyHost.OutboundAudit.ps1" : ScriptResource);
+
+        private static string Resource(string resource)
         {
-            using var stream = typeof(Program).Assembly.GetManifestResourceStream(audit ? "Gnyida.PolicyHost.OutboundAudit.ps1" : ScriptResource)
+            using var stream = typeof(Program).Assembly.GetManifestResourceStream(resource)
                 ?? throw new InvalidOperationException("Embedded firewall policy script is missing");
             using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
             return reader.ReadToEnd().TrimStart('\uFEFF');
         }
 
-        private static string Run(string? requestJson, string script)
+        private static string Run(string? requestJson, string script, string? mode)
         {
             var iss = InitialSessionState.CreateDefault2();
             // Explicit: under a machine-wide __PSLockdownPolicy the default would be ConstrainedLanguage,
@@ -85,6 +98,32 @@ namespace Gnyida.PolicyHost
             // Both entry points use only their own embedded code.
             ps.AddScript(script, useLocalScope: false);
             Invoke(ps);
+
+            if (mode != null)
+            {
+                runspace.SessionStateProxy.SetVariable("GatewayPath", typeof(Program).Assembly.Location);
+                runspace.SessionStateProxy.SetVariable("InternetChoice", mode);
+                if (mode == "Emergency")
+                {
+                    var addresses = EmergencyGateway.Sites.SelectMany(host => {
+                        try { return Dns.GetHostAddresses(host).Where(EmergencyGateway.PublicV4); }
+                        catch (System.Net.Sockets.SocketException) { return Enumerable.Empty<IPAddress>(); }
+                    }).Select(ip => ip.ToString()).Distinct().ToArray();
+                    runspace.SessionStateProxy.SetVariable("EmergencyAddresses", addresses);
+                }
+                ps.AddScript(Resource("Gnyida.PolicyHost.InternetPolicy.ps1"), useLocalScope: false);
+                Invoke(ps);
+                if (mode == "Inspect")
+                {
+                    ps.AddScript("Get-InternetPlan 'Unrestricted' | ConvertTo-Json -Compress -Depth 10");
+                    return string.Concat(Invoke(ps).Select(r => r?.BaseObject?.ToString() ?? ""));
+                }
+                ps.AddScript(Resource("Gnyida.PolicyHost.OutboundTransaction.ps1"), useLocalScope: false);
+                Invoke(ps);
+                ps.AddScript("Invoke-InternetMode $InternetChoice");
+                Invoke(ps);
+                return "";
+            }
 
             if (requestJson == null)
             {
