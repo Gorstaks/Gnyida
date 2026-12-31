@@ -1,5 +1,9 @@
 # Changelog
 
+## [4.5.8] - 2026-12-31
+- Invalidate the previous gateway and verify removal of recorded permits in both firewall stores when changing modes. Retain recovery data if cleanup fails.
+- Balanced and Unrestricted check Desktop\Extras\Store\GCenter.exe against the 0.1.8 release hash when applying policy. Permit TCP 443 to selected GitHub IPv4 addresses for that path. Reapply after moving or updating the executable. Windows Firewall does not continuously verify its hash.
+
 ## [4.5.7] - 2026-12-31
 - Add temporary access to selected sign-in, media, upload and download hosts across all three filtered modes. Move twelve previous direct permits into dependency rules.
 - Aggregate blocked hostnames in the gateway console without prompts or persistent browsing logs. Restart the filtered browser and gateway after updating.

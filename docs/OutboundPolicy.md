@@ -21,6 +21,12 @@ After upgrading, reapply a filtered mode once to replace legacy permits. Use Ope
 
 The original Croatian sites are gov.hr, nias.gov.hr, mojprofil.gov.hr, pretinac.gov.hr, vlada.gov.hr, www.hnb.hr, www.zaba.hr, e-zaba.zaba.hr, www.pbz.hr, www.erstebank.hr and george.erstebank.hr. Sources include [e-Građani](https://gov.hr/), [NIAS](https://nias.gov.hr/), [HNB](https://www.hnb.hr/), [Zaba](https://www.zaba.hr/home/), [PBZ](https://www.pbz.hr/) and [Erste](https://www.erstebank.hr/). The original list is included in every filtered mode.
 
+### Switching modes and GCenter
+
+Switching invalidates the previous gateway and removes only recorded deployment permits. Gnyida checks both persistent and effective outbound rules before installing replacements. It retains recovery data if cleanup fails. An explicit restore also clears old activation metadata after an external firewall reset. Unrestricted still uses default deny.
+
+Balanced and Unrestricted check Desktop\Extras\Store\GCenter.exe under the account applying the policy. Only the pinned 0.1.8 SHA-256 qualifies. A separate TCP 443 permit uses exact IPv4 answers for GitHub catalog, API and release hosts within selected [GitHub address ranges](https://api.github.com/meta). Shared addresses can serve other content. Rotating addresses, other regions and new builds can prevent updates. This exception bypasses the browser gateway. Windows Firewall matches a path after setup, so replacing the desktop executable can inherit the permit. Reapply the mode after updating or moving GCenter.
+
 ### Temporary dependencies in 4.5.7
 
 SiteDependencies.cs maps exact parent hosts to auxiliary hosts. The start page shows direct sites only. Twelve former direct entries now require a mapped parent. After forwarding a matching parent TLS greeting to a connected server, the gateway allows new connections to its mapped hosts for 120 seconds. It checks the active mode and exact TLS name on auxiliary connections too. Auxiliary traffic cannot renew the window. Existing connections may continue. Restart the gateway after updating.

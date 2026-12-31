@@ -45,7 +45,10 @@ $script:rules=@([pscustomobject]@{Name='Previous';Enabled='True';Action='Allow';
 $script:profiles=@('Domain','Private','Public') | ForEach-Object {
     [pscustomobject]@{Name=$_;Enabled='True';DefaultOutboundAction='Allow';LogBlocked='False'}
 }
-function Get-NetFirewallRule($PolicyStore,$Direction) { $script:rules }
+function Get-NetFirewallRule($PolicyStore,$Direction) {
+    $script:rules
+    if ($PolicyStore -eq 'ActiveStore' -and $script:stuck) { $script:stuck }
+}
 function Get-RuleInventory($Rules) { foreach ($r in $Rules) { [pscustomobject]@{Name=$r.Name;Service=$r.Service;Program=$r.Program;Protocol=$r.Protocol;RemotePort=$r.RemotePort;RemoteAddress=$r.RemoteAddress} } }
 function Get-NetFirewallProfile($Name,$PolicyStore) { $script:profiles | Where-Object { !$Name -or $_.Name -in $Name } }
 function Set-NetFirewallProfile($Name,$PolicyStore,$DefaultOutboundAction,$LogBlocked) {
@@ -65,7 +68,14 @@ function Test-Path { $true }
 function Get-ItemProperty { $script:snapshot }
 function New-ItemProperty($Value) { $script:snapshot=$Value }
 function Get-ItemPropertyValue { $script:snapshot }
-function Remove-ItemProperty { $script:snapshot=$null }
+function Remove-ItemProperty($Name) {
+    switch ($Name) {
+        'Snapshot' { $script:snapshot=$null }
+        'Activated' { $script:activated=$null }
+        'RuleDigest' { $script:digest=$null }
+        default { throw "Unexpected registry field $Name" }
+    }
+}
 function Start-Sleep { Assert-Policy ($script:profiles[0].DefaultOutboundAction -eq 'Block') 'Trial missing default deny' }
 $Mode='Trial'
 $Audit=[pscustomobject]@{ReviewId='Reviewed';Blockers=@();Plan=[pscustomobject]@{ExistingAllows=@($script:rules[0]);Proposed=@($one)}}
@@ -96,6 +106,15 @@ foreach ($choice in 'Balanced','Restricted','Emergency') {
     Assert-Policy ($permits.Count -eq 1 -and $permits[0].Program -eq 'C:\Gateway.exe' -and $permits[0].RemoteAddress[0] -eq 'Internet' -and $permits[0].RemotePort[0] -eq 443) "$choice gateway only"
     Assert-Rejection { New-InternetPermits $choice @() @() '' } '*unavailable*'
 }
+$peers=@(Get-GCenterPeers ([Net.IPAddress[]]@('140.82.121.6','185.199.110.133','127.0.0.1','10.0.0.1','::1','185.199.112.1','140.82.128.1')))
+Assert-Policy (($peers -join ',') -eq '140.82.121.6,185.199.110.133') 'GCenter peer boundaries'
+$store=[pscustomobject]@{Path='C:\Fixture\GCenter.exe';Peers=$peers}
+foreach ($choice in 'Balanced','Unrestricted','Restricted','Emergency') {
+    $items=@(New-InternetPermits $choice @($browser) @($client) 'C:\Gateway.exe' $store | Where-Object Program -eq $store.Path)
+    if ($choice -in 'Balanced','Unrestricted') {
+        Assert-Policy ($items.Count -eq 1 -and $items[0].Protocol -eq 'TCP' -and ($items[0].RemotePort -join ',') -eq '443' -and ($items[0].RemoteAddress -join ',') -eq ($peers -join ',')) 'GCenter permit broadened'
+    } else { Assert-Policy (!$items.Count) 'GCenter leaked to restricted mode' }
+}
 function Set-ItemProperty($LiteralPath,$Name,$Value) {
     if ($Name -eq 'Activated') { $script:activated=$Value }
     if ($Name -eq 'RuleDigest') { $script:digest=$Value }
@@ -111,6 +130,24 @@ Restore-OutboundState $previous -KeepDeny
 Assert-Policy ($script:profiles[0].DefaultOutboundAction -eq 'Block') 'Default opened on switch'
 Invoke-OutboundTransaction $Audit Restricted $previous
 Assert-Policy ($script:rules[0].Enabled -eq 'False' -and $script:rules[1].Enabled -eq 'True') 'Existing rule handling'
+foreach ($choice in 'Emergency','Restricted','Balanced','Unrestricted') {
+    $previous = $script:snapshot | ConvertFrom-Json
+    if ($choice -eq 'Balanced') {
+        $script:stuck = $script:rules[-1]
+        Assert-Rejection { Restore-OutboundState $previous -KeepDeny } '*effective policy*'
+        Assert-Policy ($script:snapshot -and !$script:activated -and !$script:digest) 'Failed cleanup lost recovery or retained activation'
+        $script:stuck = $null
+    }
+    Restore-OutboundState $previous -KeepDeny
+    Assert-Policy (!$script:activated -and !$script:digest -and $script:snapshot) 'Old gateway still active'
+    Assert-Policy ($script:rules.Count -eq 2 -and $script:rules[0].Enabled -eq 'True' -and $script:rules[1].Action -eq 'Block') 'Old policy leaked or foreign rules changed'
+    Invoke-OutboundTransaction $Audit $choice $previous
+    Assert-Policy ($script:activated -ne $previous.Prefix -and $script:rules.Count -eq 3) 'Rules accumulated on mode switch'
+}
+# Manual Windows reset already removed all owned rules and restored profile defaults.
+$script:rules = @($script:rules[0],$script:rules[1])
+Set-NetFirewallProfile -Name Domain,Private,Public -DefaultOutboundAction Allow -LogBlocked False
 Restore-OutboundState ($script:snapshot | ConvertFrom-Json)
+Assert-Policy (!$script:activated -and !$script:digest) 'Stale activation after external restore'
 Assert-Policy (!$script:snapshot -and $script:profiles[0].DefaultOutboundAction -eq 'Allow') 'Did not recover pre-install state'
 Write-Output 'Outbound policy fixtures passed.'

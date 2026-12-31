@@ -41,12 +41,50 @@ function Get-ReviewedPrograms {
     }
 }
 
-function New-InternetPermits($Choice,$Browsers,$Apps,$Gateway) {
+# GitHub web/API IPv4 prefixes from api.github.com/meta. Reject unrelated DNS answers.
+function Get-GCenterPeers($Addresses) {
+    foreach ($ip in $Addresses) {
+        $b = $ip.GetAddressBytes()
+        if ($b.Length -ne 4) { continue }
+        if (($b[0] -eq 140 -and $b[1] -eq 82 -and $b[2] -ge 112 -and $b[2] -le 127) -or
+            ($b[0] -eq 185 -and $b[1] -eq 199 -and $b[2] -ge 108 -and $b[2] -le 111) -or
+            ($b[0] -eq 192 -and $b[1] -eq 30 -and $b[2] -ge 252) -or
+            ($b[0] -eq 143 -and $b[1] -eq 55 -and $b[2] -ge 64 -and $b[2] -le 79)) { $ip.ToString() }
+    }
+}
+
+function Get-GCenterClient {
+    $desktop = [Environment]::GetFolderPath('DesktopDirectory')
+    if ($desktop -notmatch '^[A-Za-z]:\\') { return }
+    $path = Join-Path $desktop 'Extras\Store\GCenter.exe'
+    if ([Management.Automation.WildcardPattern]::ContainsWildcardCharacters($path) -or $path.Contains('%')) { return }
+    try {
+        $item = Get-Item -LiteralPath $path -ErrorAction Stop
+        if ($item.PSIsContainer) { return }
+        while ($item) {
+            if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { return }
+            if ($item.PSIsContainer) { $item=$item.Parent } else { $item=$item.Directory }
+        }
+        # Pinned GCenter 0.1.8 release. Never authorize by process name alone.
+        if ((Get-FileHash -LiteralPath $path -Algorithm SHA256 -ErrorAction Stop).Hash -cne
+            '67E0F9D3CE308E45E5D8CD63499D4E9D54A65FD23246E84320F0C7DCC826A1BA') { return }
+        $peers = @(foreach ($site in 'github.com','api.github.com','raw.githubusercontent.com',
+            'release-assets.githubusercontent.com','objects.githubusercontent.com') {
+            try { Get-GCenterPeers ([Net.Dns]::GetHostAddresses($site)) } catch [Net.Sockets.SocketException] { continue }
+        })
+        if ($peers.Count) { [pscustomobject]@{Path=$path;Peers=@($peers | Sort-Object -Unique)} }
+    } catch { Write-Verbose 'GCenter verification unavailable' }
+}
+
+function New-InternetPermits($Choice,$Browsers,$Apps,$Gateway,$StoreClient=$null) {
     $hostPath = Join-Path ([Environment]::SystemDirectory) 'svchost.exe'
     function Permit($Id,$Program,$Protocol,$Ports,$Peers,$Service) {
         $p = [ordered]@{Id=$Id;Program=$Program;Protocol=$Protocol;RemotePort=@($Ports);RemoteAddress=@($Peers)}
         if ($Service) { $p.Service=$Service }
         [pscustomobject]$p
+    }
+    if ($Choice -in 'Balanced','Unrestricted' -and $StoreClient -and $StoreClient.Peers.Count) {
+        Permit 'GCenter' $StoreClient.Path TCP 443 @(Get-ExactPeers $StoreClient.Peers) $null
     }
     if ($Choice -in 'Balanced','Restricted','Emergency') {
         if (!$Gateway) { throw 'Site gateway unavailable.' }
@@ -96,7 +134,9 @@ function Get-InternetPlan($Choice) {
     if ($Choice -in 'Balanced','Restricted','Emergency') {
         if (!@($browsers | Where-Object Product -in 'Google Chrome','Microsoft Edge').Count) { throw 'Site filtering requires verified Chrome or Edge.' }
     }
-    $rules = @(New-InternetPermits $Choice $browsers $apps $GatewayPath)
+    $storeClient = $null
+    if ($Choice -in 'Balanced','Unrestricted') { $storeClient = Get-GCenterClient }
+    $rules = @(New-InternetPermits $Choice $browsers $apps $GatewayPath $storeClient)
     $report.Plan.Proposed = @($report.Plan.Proposed) + $rules
     $report.Plan.Preset = $Choice
     $report.ReviewId = Get-PolicyDigest $report.Plan

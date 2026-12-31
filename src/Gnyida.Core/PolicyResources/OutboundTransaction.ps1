@@ -17,6 +17,18 @@ function Restore-OutboundState($State, [switch]$KeepDeny) {
     if ($State.Version -ne 1 -or $State.Prefix -notmatch '^OwnerEgress-[a-f0-9]{32}-$' -or
         $State.Profiles.Count -ne 3 -or ($State.Profiles.Name -join ',') -ne 'Domain,Private,Public') { throw 'Invalid recovery record' }
     $failures = @()
+    # Invalidate the previous gateway before changing any permits. Keep Snapshot for recovery.
+    if ($State.InternetMode) {
+        $record = Get-ItemProperty -LiteralPath $stateKey -ErrorAction Stop
+        if ($record.Activated -and $record.Activated -cne $State.Prefix) { throw 'Another deployment is active.' }
+        foreach ($field in 'Activated','RuleDigest') {
+            if ($record.PSObject.Properties[$field]) {
+                Remove-ItemProperty -LiteralPath $stateKey -Name $field -ErrorAction Stop
+            }
+        }
+        $record = Get-ItemProperty -LiteralPath $stateKey -ErrorAction Stop
+        if ($record.Activated -or $record.RuleDigest) { throw 'Previous activation is still present.' }
+    }
     foreach ($profile in $State.Profiles) {
         if ($KeepDeny) { continue }
         try {
@@ -31,7 +43,8 @@ function Restore-OutboundState($State, [switch]$KeepDeny) {
     foreach ($rule in $local) {
         try {
             if ($rule.Name.StartsWith($State.Prefix,[StringComparison]::Ordinal)) {
-                $rule | Remove-NetFirewallRule
+                if ($rule.Name -cnotin $State.Expected) { throw "Unrecognized deployment rule: $($rule.Name)" }
+                $rule | Remove-NetFirewallRule -ErrorAction Stop
             } elseif ($rule.Name -in $State.Suspended -and "$($rule.Enabled)" -eq 'False') {
                 $entry = $State.Existing | Where-Object Name -eq $rule.Name
                 if (!$entry -or (Get-PolicyDigest (Get-RuleInventory $rule)) -ne $entry.Fingerprint) { throw "Rule changed since backup: $($rule.Name)" }
@@ -44,6 +57,10 @@ function Restore-OutboundState($State, [switch]$KeepDeny) {
         if (!@($remaining | Where-Object { $_.Name -eq $name -and "$($_.Enabled)" -eq 'True' }).Count) { $failures += "Permit not restored: $name" }
     }
     if (@($remaining | Where-Object { $_.Name.StartsWith($State.Prefix,[StringComparison]::Ordinal) }).Count) { $failures += 'Temporary rules remain' }
+    $effective = @(Get-NetFirewallRule -PolicyStore ActiveStore -Direction Outbound -ErrorAction Stop)
+    if (@($effective | Where-Object { $_.Name.StartsWith($State.Prefix,[StringComparison]::Ordinal) }).Count) {
+        $failures += 'Previous deployment still present in effective policy'
+    }
     if ($KeepDeny) {
         if ($failures.Count) { throw ($failures -join '; ') }
         return
@@ -54,7 +71,6 @@ function Restore-OutboundState($State, [switch]$KeepDeny) {
     }
     if ($failures.Count) { throw ($failures -join '; ') }
     Remove-ItemProperty -LiteralPath $stateKey -Name Snapshot
-    if ($State.InternetMode) { Remove-ItemProperty -LiteralPath $stateKey -Name Activated -ErrorAction SilentlyContinue }
 }
 
 function Test-EffectivePermit($Expected,$Observed) {
