@@ -75,6 +75,21 @@ namespace Gnyida.Tests
             Assert.False(EtwEventDispatcher.TryParseTcpIpv4(null!, 1000, out _, out _, out _));
         }
 
+        [Theory]
+        [InlineData("20.165.94.54", true)]
+        [InlineData("104.18.21.213", true)]
+        [InlineData("[2606:4700:4700::1111]", true)]
+        [InlineData("[::ffff:192.168.1.1]", false)]
+        [InlineData("[::1]", false)]
+        [InlineData("127.0.0.1", false)]
+        public void PublicPeerAuditCoversBothFamiliesWithoutCloudExemptions(string peer, bool expected)
+        {
+            var row = new ConnectionRow("TCP", 1824, "0.0.0.0", 40555, peer, 443, "ESTABLISHED");
+            Assert.Equal(expected, OutboundConnectionWhitelist.IsAuditPeer(row));
+            Assert.False(OutboundConnectionWhitelist.IsAuditPeer(
+                new ConnectionRow("TCP", 1824, "0.0.0.0", 40555, peer, 443, "LISTENING")));
+        }
+
         [Fact]
         public void Whitelist_AttributesOwnerAndServices_StaysTier2LogOnly()
         {

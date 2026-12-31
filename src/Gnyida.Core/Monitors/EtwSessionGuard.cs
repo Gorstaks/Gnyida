@@ -31,11 +31,15 @@ namespace Gnyida.Core
         public SensorProgress Progress { get; } = new(TimeSpan.FromSeconds(15));
         private readonly VisibilityGapTracker? _gaps;
         private long _lastEventsLost, _lastBuffersLost, _lastDispatchDrops;
+        // Only used for interval comparisons. Event timestamps still come from the journal.
+        private readonly System.Diagnostics.Stopwatch _timer = System.Diagnostics.Stopwatch.StartNew();
+        private readonly DateTimeOffset _origin = DateTimeOffset.UtcNow;
         private readonly EtwCoverageAlertState _alerts = new();
         private bool _coverageDegraded;
         private DateTimeOffset _lossSeenUtc = DateTimeOffset.MinValue;
         private DateTimeOffset _lastGapReportUtc = DateTimeOffset.MinValue;
         private long _lastDispatchDropsLogged;
+        private TimeSpan? _lastNativeLog;
         private DateTimeOffset _lastDropLogUtc = DateTimeOffset.MinValue;
         private const int AlertCooldownSeconds = 60;
 
@@ -84,16 +88,21 @@ namespace Gnyida.Core
             var health = _etwSession.QueryHealth();
             long events = health.EventsProcessed;
             // Compare independently: a native counter reset must not hide dispatch loss.
-            bool lossIncreased = health.QuerySucceeded &&
+            bool nativeLoss = health.QuerySucceeded &&
                 (health.NativeEventsLost > _lastEventsLost || health.NativeBuffersLost > _lastBuffersLost);
-            lossIncreased |= health.DispatchDrops > _lastDispatchDrops;
+            bool lossIncreased = nativeLoss || health.DispatchDrops > _lastDispatchDrops;
+            if (nativeLoss && (!_lastNativeLog.HasValue || _timer.Elapsed - _lastNativeLog.Value >= TimeSpan.FromSeconds(30)))
+            {
+                _logger.LogWarning("[EtwSessionGuard] Native ETW loss before dispatch: session totals {Events} events, {Buffers} buffers", health.NativeEventsLost, health.NativeBuffersLost);
+                _lastNativeLog = _timer.Elapsed;
+            }
             if (health.QuerySucceeded)
             {
                 _lastEventsLost = health.NativeEventsLost;
                 _lastBuffersLost = health.NativeBuffersLost;
             }
             _lastDispatchDrops = health.DispatchDrops;
-            var now = DateTimeOffset.UtcNow;
+            var now = _origin + _timer.Elapsed;
             if (lossIncreased) _lossSeenUtc = now;
             if (health.DispatchDrops > _lastDispatchDropsLogged && now - _lastDropLogUtc >= TimeSpan.FromSeconds(30))
             {
@@ -119,7 +128,7 @@ namespace Gnyida.Core
                         _gaps?.Report("ETW", degraded);
                         _lastGapReportUtc = now;
                     }
-                    if (_alerts.Observe(degraded, DateTimeOffset.UtcNow))
+                    if (_alerts.Observe(degraded, now))
                     {
                         await _detectionEngine.EmitAsync(new DetectionEvent
                         {
@@ -141,7 +150,7 @@ namespace Gnyida.Core
                 else
                 {
                     // A single quiet poll cannot close an intermittent visibility gap.
-                    _alerts.Observe(null, DateTimeOffset.UtcNow);
+                    _alerts.Observe(null, now);
                     if (_alerts.IsDegraded)
                     {
                         Progress.Failed("ETW recovery pending 30 seconds of stable coverage");
@@ -167,15 +176,15 @@ namespace Gnyida.Core
             }
 
             string reason = inactive ? "Unified ETW session is inactive" : "ETW processing thread is not alive";
-            _alerts.Observe(reason, DateTimeOffset.UtcNow);
+            _alerts.Observe(reason, now);
             Progress.Failed(reason);
             if (!_coverageDegraded) _gaps?.Report("ETW", reason);
             _coverageDegraded = true;
 
             // Failed/short-lived recreations must not form a restart storm. Provider-only
             // access denial never enters this path; restarting cannot grant protected-provider access.
-            if (DateTimeOffset.UtcNow < _nextRestartUtc) return;
-            _nextRestartUtc = DateTimeOffset.UtcNow.AddSeconds(Math.Min(60, 5 * Math.Pow(2, _restartBackoffStep)));
+            if (now < _nextRestartUtc) return;
+            _nextRestartUtc = now.AddSeconds(Math.Min(60, 5 * Math.Pow(2, _restartBackoffStep)));
             _restartBackoffStep = Math.Min(4, _restartBackoffStep + 1);
             _logger.LogCritical("[EtwSessionGuard] {Reason} - attempting restart", reason);
 
@@ -192,10 +201,10 @@ namespace Gnyida.Core
             }
 
             // Rate-limit alerts
-            if ((DateTimeOffset.UtcNow - _lastAlertUtc).TotalSeconds < AlertCooldownSeconds)
+            if ((now - _lastAlertUtc).TotalSeconds < AlertCooldownSeconds)
                 return;
 
-            _lastAlertUtc = DateTimeOffset.UtcNow;
+            _lastAlertUtc = now;
 
             await _detectionEngine.EmitAsync(new DetectionEvent
             {

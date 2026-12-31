@@ -1,5 +1,17 @@
 # Capabilities and threat model
 
+## Outbound access
+
+[Outbound policy](OutboundPolicy.md) runs automatically in audit mode across sessions. Enforcement remains a separate administrator operation. The service records sampled public TCP peers in the journal. An established connection alone proves neither direction nor which service inside a shared host sent traffic. Polling misses short-lived connections and cannot reconstruct UDP peers. No observed peer grants access. The old OutboundWhitelistEnforced registry switch no longer creates rules.
+
+## Timing and evidence limits
+
+The watchdog samples UTC against elapsed time every 15 seconds. Net changes of at least 30 seconds produce a Tier2 log entry. This cannot identify the writer or distinguish clock synchronization from deliberate changes. Opposite steps between samples can cancel. Connection durations use elapsed time. Child process comparisons require consistent UTC timing.
+
+A policy snapshot difference near a pathless WMI registry event does not establish a writer. Reports list up to 12 changed paths from a bounded sample of keys and values. Registry data stays out of the report. An independently observed hostile subscription remains a separate signal. Module reports distinguish image loads and enumeration from disk candidates. Missing files cannot be authenticated retrospectively.
+
+File and network dispatch queues hold at most 20,480 and 10,240 events respectively, with payload caps of 40 and 20 MiB. The native session requests 32 to 80 MiB of buffers. Sustained overload can still lose events.
+
 ## YARA-X file inspection
 
 Setup downloads YARA-X and both rule sets into the protected installation directory. The service refreshes rules daily. Offline installations have reduced coverage until verification succeeds. See [provisioning and verification](YARA.md). Third-party rules may be wrong. Their matches are Tier2 LogOnly and are excluded from scoring, reputation, correlation and response. New files and rename destinations on watched fixed drives can trigger read-only YARA scans after three seconds of stable metadata. Scheduled audits and Defender status changes do not initiate target scans. A path can change after a process starts, so a match describes the file inspected, not the identity of a running process. This feature offers no execution prevention or full-disk coverage.

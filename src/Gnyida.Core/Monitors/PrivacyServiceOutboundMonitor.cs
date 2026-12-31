@@ -137,7 +137,7 @@ namespace Gnyida.Core
 
             foreach (var conn in connections)
             {
-                // Attribute connection to all inventory services on that PID
+                // Hosting is context only. A shared PID cannot identify the initiating service.
                 foreach (var svc in servicePids.Where(s => s.Value == conn.Pid).Select(s => s.Key))
                 {
                     if (allowlist.Contains(svc)) continue;
@@ -231,9 +231,9 @@ namespace Gnyida.Core
             {
                 RuleName = "Privacy: Optional Service Outbound",
                 Evidence =
-                    $"Optional service '{serviceName}' ({display}) PID {conn.Pid} -> {conn.RemoteIp}:{conn.RemotePort} (public).",
+                    $"PID {conn.Pid} hosting '{serviceName}' ({display}) has a peer {conn.RemoteIp}:{conn.RemotePort} (public).",
                 Reasoning =
-                    "Outbound connection from a known optional telemetry/diagnostics service. " +
+                    "Service attribution unverified. A TCP snapshot alone cannot establish direction or sender. " +
                     "This is awareness only (observe/work-first). Not classified as malware. " +
                     "Does not authorize kill, service stop, or network isolate. " +
                     "Malicious exfil still requires separate chain-confirmed signals.",

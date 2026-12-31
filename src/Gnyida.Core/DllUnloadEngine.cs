@@ -259,7 +259,7 @@ namespace Gnyida.Core
                 // inspectable, module already unmapped). Not forceRemediate - that would let a
                 // disk plant next to the exe kill the host without a proven load (0.5.3).
                 return ScanProcessAsync(processId, processName ?? "", allowRemediateOnProvenLoad: true,
-                    forceRemediate: false, observedHostileModule: modulePath);
+                    forceRemediate: false, observedHostileModule: modulePath, observedReason: verdict.Reason);
             }
             catch (Exception ex)
             {
@@ -578,7 +578,7 @@ namespace Gnyida.Core
             string processName,
             bool allowRemediateOnProvenLoad,
             bool forceRemediate = false,
-            string? observedHostileModule = null)
+            string? observedHostileModule = null, string? observedReason = null)
         {
             var result = new DllUnloadResult { ProcessId = processId, ProcessName = processName ?? "" };
             if (processId <= 4) return result;
@@ -621,6 +621,7 @@ namespace Gnyida.Core
                     cache.DiskPlantsChecked = true;
                 }
                 var hostileLoaded = new List<(string Path, IntPtr Base, int Size)>();
+                var mappedEvidence = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
                 if (NativeProcessMemory.CanInspect(processId, imagePath) && !NativeProcessMemory.IsGameWorkload(processId, imagePath))
                 {
@@ -649,6 +650,7 @@ namespace Gnyida.Core
                         }
 
                         cache.ScheduleRetry(mod.Path, DateTime.UtcNow);
+                        mappedEvidence[mod.Path] = "Module enumeration: " + verdict.Reason;
                         hostileLoaded.Add((mod.Path, mod.Base, mod.Size));
                     }
                 }
@@ -656,6 +658,7 @@ namespace Gnyida.Core
                 if (!string.IsNullOrEmpty(observedHostileModule) &&
                     !hostileLoaded.Any(h => string.Equals(h.Path, observedHostileModule, StringComparison.OrdinalIgnoreCase)))
                 {
+                    mappedEvidence[observedHostileModule!] = "ImageLoad event: " + observedReason;
                     hostileLoaded.Add((observedHostileModule!, IntPtr.Zero, 0));
                 }
 
@@ -758,15 +761,16 @@ namespace Gnyida.Core
                     _logger.LogWarning("[DllUnloadEngine] PID {Pid}: {Containment}", processId, result.ContainmentSummary);
 
                 // Always publish the attempted outcome, including refusals and partial failures.
-                // The observed hostile module list is distinct from verified disk remediation.
+                // Keep mapping observations separate from disk-only candidates and outcomes.
+                var containmentMetadata = result.CreateContainmentMetadata(imagePath!, mappedEvidence, hostileDisk);
                 await _detectionEngine.EmitAsync(new DetectionEvent
                 {
                     RecordedExecution = result.CreateExecutionReceipt(),
                     RuleName = result.Success ? "DLL Injection: Foreign Module Remediated"
                         : "DLL Injection: Foreign Module Containment Incomplete",
-                    Evidence = $"Process '{name}' (PID {processId}) loaded hostile DLL(s): " +
+                    Evidence = $"Process '{name}' (PID {processId}) flagged module or disk candidate(s): " +
                                string.Join(", ", result.DetectedDlls) + ". " + result.ContainmentSummary,
-                    Reasoning = "A mapped module failed path+signer identity. " +
+                    Reasoning = "Module identity or disk placement triggered review. See mapping evidence for observed loads. " +
                                 "Disk quarantine does not unload a live module. " +
                                 "reported outcomes describe verified effects, not inferred success (T1055 / T1574.001).",
                     Confidence = 0.95,
@@ -775,7 +779,7 @@ namespace Gnyida.Core
                     ProcessName = name!,
                     ProcessId = processId,
                     SignalType = SignalType.ProcessInjection,
-                    Metadata = result.CreateContainmentMetadata(imagePath!)
+                    Metadata = containmentMetadata
                 });
 
                 return result;

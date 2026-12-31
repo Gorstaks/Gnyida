@@ -14,7 +14,7 @@
     <!-- NetSecurity must load in the native (64-bit) PowerShell engine on 64-bit Windows. -->
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
-    <Version>4.5.1</Version>
+    <Version>4.5.2</Version>
   </PropertyGroup>
   <ItemGroup>
     <!-- Windows PowerShell 5.1 engine from the GAC (part of every supported Windows 10/11). Reference only. -->
@@ -24,7 +24,8 @@
     </Reference>
   </ItemGroup>
   <ItemGroup>
-    <!-- The only script this host can run. Never read from stdin, a file or the command line. -->
+    <!-- Fixed resources only. Audit cannot invoke the management script. -->
+    <EmbeddedResource Include="..\Gnyida.Core\PolicyResources\OutboundAudit.ps1" LogicalName="Gnyida.PolicyHost.OutboundAudit.ps1" />
     <EmbeddedResource Include="..\Gnyida.Core\PolicyResources\LocalFirewallPolicy.ps1" LogicalName="Gnyida.PolicyHost.LocalFirewallPolicy.ps1" />
   </ItemGroup>
 </Project>

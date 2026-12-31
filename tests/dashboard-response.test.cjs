@@ -472,12 +472,17 @@ test('ETW lane losses remain distinct from filtering and coalescing in metrics',
       callback({ ok: true, ops: { Etw: {
         DispatchDrops: 41, DispatchLaneDrops: { ProcessImage: 2, File: 39, Registry: 0, Other: 0 },
         EventsFiltered: 800, RegistryHintsCoalesced: 900
-      }, ProductVersion: 'fixture' } });
+      }, ProductVersion: 'fixture', OutboundAudit: {Status:'Preview', Report:{
+        BrowserEvidence:[{Product:'<test>', Version:'1'}], TimeCandidates:['192.0.2.3'], Blockers:[],
+        ExistingAllows:4, ExistingBlocks:2
+      }} } });
     }
   });
   vm.runInContext(sourceOf('esc') + '\n' + sourceOf('lossCheck') + '\n' + sourceOf('loadOps'), context);
   context.loadOps();
   const html = elements['ops-grid'].innerHTML;
+  assert.ok(html.includes('Audit only') && html.includes('192.0.2.3'));
+  assert.ok(html.includes('&lt;test&gt;') && !html.includes('<test>'));
   for (const [label, value] of [ ['ETW dispatch drops', 41], ['ETW process/image lane drops', 2],
     ['ETW file lane drops', 39], ['ETW unused event IDs filtered', 800], ['ETW registry hints coalesced', 900] ]) {
     assert.ok(html.includes(label + '</div><div class="metric-value">' + value));

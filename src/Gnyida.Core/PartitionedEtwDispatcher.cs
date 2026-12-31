@@ -14,6 +14,9 @@ namespace Gnyida.Core
         private readonly long[] _drops = new long[5];
         // Which processes were producing events when a lane overflowed. Bounded; diagnostic only.
         private const int MaxDropPids = 64;
+        // Allow 25% burst headroom on the two saturated lanes, retaining byte and count caps.
+        internal const int FileBurstScale = 10;
+        internal const int NetworkBurstScale = 5;
         private readonly System.Collections.Concurrent.ConcurrentDictionary<int, long> _dropPids = new();
         // The file lane absorbs bursty Kernel-File traffic (installers, builds, scans). A scale
         // above 1 enlarges only that lane; capacity and bytes stay bounded, so memory is capped.

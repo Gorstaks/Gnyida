@@ -32,25 +32,44 @@ namespace Gnyida.Tests
                 "<!DOCTYPE Event [<!ENTITY name SYSTEM 'file:///does-not-exist'>]><Event>&name;</Event>"));
         }
 
+        [Theory]
+        [InlineData(16200)]
+        [InlineData(-16200)]
+        [InlineData(30)]
+        public void ClockStepsAreLoggedOnceAndCannotAuthorizeResponse(int seconds)
+        {
+            var start = DateTimeOffset.UtcNow;
+            var clock = new ClockStepMonitor(start, TimeSpan.Zero);
+            Assert.Null(clock.Observe(start.AddHours(5), TimeSpan.FromHours(5)));
+            var current = start.AddHours(5).AddSeconds(seconds + 15);
+            var elapsed = TimeSpan.FromHours(5) + TimeSpan.FromSeconds(15);
+            var alert = clock.Observe(current, elapsed);
+            Assert.NotNull(alert);
+            Assert.Equal(DetectionTier.Tier2Indicator, alert!.Tier);
+            Assert.Equal(ResponseAction.LogOnly, alert.AuthorizedResponse);
+            Assert.Contains("ClockStepSeconds=" + seconds + ".000", alert.Evidence);
+            Assert.Null(clock.Observe(current.AddSeconds(15), elapsed + TimeSpan.FromSeconds(15)));
+        }
+
         [Fact]
         public void PersistentMassStalenessCannotReceiveUnlimitedGrace()
         {
-            var now = DateTimeOffset.UtcNow;
+            var now = TimeSpan.Zero;
             var policy = new WatchdogGracePolicy(now);
-            Assert.True(policy.ShouldDefer(now.AddSeconds(30), TimeSpan.FromMinutes(3), 136, 100));
+            Assert.True(policy.ShouldDefer(now + TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(3), 136, 100));
             for (int i = 2; i < 20; i++)
-                Assert.False(policy.ShouldDefer(now.AddSeconds(30 * i), TimeSpan.FromMinutes(3), 136, 100));
+                Assert.False(policy.ShouldDefer(now + TimeSpan.FromSeconds(30 * i), TimeSpan.FromMinutes(3), 136, 100));
         }
 
         [Fact]
         public void EvenRepeatedTimerStallsOnlyDeferOnceUntilRecovery()
         {
-            var now = DateTimeOffset.UtcNow;
+            var now = TimeSpan.Zero;
             var policy = new WatchdogGracePolicy(now);
-            Assert.True(policy.ShouldDefer(now.AddMinutes(4), TimeSpan.FromMinutes(3), 3, 3));
-            Assert.False(policy.ShouldDefer(now.AddMinutes(8), TimeSpan.FromMinutes(3), 3, 3));
-            Assert.False(policy.ShouldDefer(now.AddMinutes(9), TimeSpan.FromMinutes(3), 3, 0));
-            Assert.True(policy.ShouldDefer(now.AddMinutes(13), TimeSpan.FromMinutes(3), 3, 3));
+            Assert.True(policy.ShouldDefer(now + TimeSpan.FromMinutes(4), TimeSpan.FromMinutes(3), 3, 3));
+            Assert.False(policy.ShouldDefer(now + TimeSpan.FromMinutes(8), TimeSpan.FromMinutes(3), 3, 3));
+            Assert.False(policy.ShouldDefer(now + TimeSpan.FromMinutes(9), TimeSpan.FromMinutes(3), 3, 0));
+            Assert.True(policy.ShouldDefer(now + TimeSpan.FromMinutes(13), TimeSpan.FromMinutes(3), 3, 3));
         }
 
         [Fact]

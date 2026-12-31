@@ -293,7 +293,7 @@ namespace Gnyida.Core
                 // Write EVENT_TRACE_PROPERTIES fields
                 Marshal.WriteInt32(_propertiesBuffer, ETP_BufferSize_Offset, 256);  // 256 KB per buffer
                 Marshal.WriteInt32(_propertiesBuffer, ETP_MinimumBuffers_Offset, 128);
-                Marshal.WriteInt32(_propertiesBuffer, ETP_MaximumBuffers_Offset, 256);
+                Marshal.WriteInt32(_propertiesBuffer, ETP_MaximumBuffers_Offset, 320); // 80 MiB burst ceiling, unchanged 32 MiB minimum
                 Marshal.WriteInt32(_propertiesBuffer, ETP_LogFileMode_Offset, (int)EVENT_TRACE_REAL_TIME_MODE);
                 Marshal.WriteInt32(_propertiesBuffer, ETP_FlushTimer_Offset, 1); // 1 second flush
                 Marshal.WriteInt32(_propertiesBuffer, ETP_LoggerNameOffset_Offset, ETP_STRUCT_SIZE);
@@ -336,7 +336,7 @@ namespace Gnyida.Core
                     Interlocked.Increment(ref _eventsDropped);
                     Interlocked.Increment(ref _analysisHandlerFailures);
                     _logger.LogDebug(ex, "[UnifiedEtwSession] Analysis handler failed");
-                }, fileLaneScale: 8, networkLaneScale: 4, processLaneScale: 4);
+                }, fileLaneScale: PartitionedEtwDispatcher.FileBurstScale, networkLaneScale: PartitionedEtwDispatcher.NetworkBurstScale, processLaneScale: 4);
                 // Start the processing thread
                 _stopping = false;
                 _processingThread = new Thread(ProcessTraceThread)

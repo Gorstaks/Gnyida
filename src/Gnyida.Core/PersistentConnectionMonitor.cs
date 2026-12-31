@@ -40,7 +40,7 @@ namespace Gnyida.Core
         private readonly SignerTrustService? _signerTrust;
         private readonly ProcessAncestryCache? _ancestryCache;
         private readonly Func<int, long> _readCreation;
-        private readonly Func<DateTime> _utcNow;
+        private readonly Func<TimeSpan> _elapsed;
 
         // Tracks established connections by PID, creation time and remote endpoint.
         private readonly ConcurrentDictionary<string, ConnectionState> _trackedConnections = new();
@@ -67,7 +67,7 @@ namespace Gnyida.Core
         private static readonly HashSet<int> WebhookPorts = new() { 80, 443, 8080, 8443, 4443, 8009, 5228, 5229, 5230 };
 
         // Dedup: don't fire the same alert for the same process+endpoint repeatedly
-        private readonly ConcurrentDictionary<string, DateTime> _alertDedup = new();
+        private readonly ConcurrentDictionary<string, TimeSpan> _alertDedup = new();
 
         [StructLayout(LayoutKind.Sequential)]
         private struct MIB_TCPROW_OWNER_PID
@@ -92,14 +92,15 @@ namespace Gnyida.Core
 
         internal PersistentConnectionMonitor(DetectionEngine de, ILogger<PersistentConnectionMonitor> l,
             Func<int, long> readCreation, SignerTrustService? signerTrust = null, ProcessAncestryCache? ancestryCache = null,
-            Func<DateTime>? utcNow = null)
+            Func<TimeSpan>? elapsed = null)
         {
             _detectionEngine = de;
             _logger = l;
             _signerTrust = signerTrust;
             _ancestryCache = ancestryCache;
             _readCreation = readCreation;
-            _utcNow = utcNow ?? (() => DateTime.UtcNow);
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            _elapsed = elapsed ?? (() => timer.Elapsed);
         }
 
         private long CurrentCreation(int pid)
@@ -138,16 +139,20 @@ namespace Gnyida.Core
 
         private void ScanAndCorrelate()
         {
-            TrackConnections(GetEstablishedConnections(), _utcNow());
+            TrackConnections(GetEstablishedConnections(), DateTime.UtcNow);
         }
 
-        internal void TrackConnections(List<ActiveConnection> currentConnections, DateTime now)
+        internal void TrackConnections(List<ActiveConnection> currentConnections, DateTime utcNow)
         {
+            var now = _elapsed();
             var currentKeys = new HashSet<string>();
 
             foreach (var conn in currentConnections)
             {
-                if (conn.Pid <= 4 || conn.Created <= 0 || conn.Created > now.ToFileTimeUtc()) continue;
+                if (conn.Pid <= 4 || conn.Created <= 0) continue;
+                // After a backward step a live process may predate the correction.
+                // Require a fresh matching OS lifetime before accepting a future FILETIME.
+                if (conn.Created > utcNow.ToFileTimeUtc() && CurrentCreation(conn.Pid) != conn.Created) continue;
                 var key = $"{conn.Pid}:{conn.Created}:{conn.RemoteIp}:{conn.RemotePort}";
                 currentKeys.Add(key);
 
@@ -184,6 +189,7 @@ namespace Gnyida.Core
                         {
                             State = state,
                             DroppedAt = now,
+                            DroppedUtc = utcNow,
                             Duration = duration
                         };
 
@@ -195,12 +201,12 @@ namespace Gnyida.Core
             }
 
             // Check for post-drop suspicious behavior
-            CheckPostDropBehavior(currentConnections);
+            CheckPostDropBehavior(currentConnections, utcNow);
         }
 
-        private void CheckPostDropBehavior(List<ActiveConnection> currentConnections)
+        private void CheckPostDropBehavior(List<ActiveConnection> currentConnections, DateTime utcNow)
         {
-            var now = _utcNow();
+            var now = _elapsed();
             var expiredDrops = new List<string>();
 
             foreach (var (key, drop) in _droppedConnections)
@@ -260,6 +266,10 @@ namespace Gnyida.Core
                     }
                 }
 
+                // OS process creation is UTC. After a step we cannot order it against this drop.
+                if (((utcNow - drop.DroppedUtc) - (now - drop.DroppedAt)).Duration() > TimeSpan.FromSeconds(2))
+                    continue;
+
                 // Parent identity is established by the OS ancestry cache, never by coincident start times.
                 Process[] childSnapshot = Array.Empty<Process>();
                 try
@@ -273,7 +283,7 @@ namespace Gnyida.Core
                             try
                             {
                                 // Compare start time - children spawned after the drop
-                                return p.StartTime.ToUniversalTime() > drop.DroppedAt &&
+                                return p.StartTime.ToUniversalTime() > drop.DroppedUtc &&
                                        p.Id != drop.State.Pid && p.Id > 4 &&
                                        _ancestryCache?.GetParent(p.Id).parentId == drop.State.Pid;
                             }
@@ -285,7 +295,7 @@ namespace Gnyida.Core
                     // Heuristic: if the process spawned multiple children RIGHT after losing connection
                     var recentChildren = children.Where(c =>
                     {
-                        try { return (c.StartTime.ToUniversalTime() - drop.DroppedAt).TotalSeconds < 10; }
+                        try { return (c.StartTime.ToUniversalTime() - drop.DroppedUtc).TotalSeconds < 10; }
                         catch { return false; }
                     }).ToList();
 
@@ -355,8 +365,8 @@ namespace Gnyida.Core
             // Check if this PID has a recently dropped connection
             var relevantDrop = _droppedConnections.Values
                 .Where(d => d.State.Pid == pid && d.State.Created > 0 &&
-                            CurrentCreation(pid) == d.State.Created && _utcNow() >= d.DroppedAt &&
-                            _utcNow() - d.DroppedAt < PostDropWindow)
+                            CurrentCreation(pid) == d.State.Created && _elapsed() >= d.DroppedAt &&
+                            _elapsed() - d.DroppedAt < PostDropWindow)
                 .Select(d => (DroppedConnection?)d)
                 .FirstOrDefault();
 
@@ -364,7 +374,7 @@ namespace Gnyida.Core
             var drop = relevantDrop.Value;
 
             var tracker = _dnsBursts.GetOrAdd((pid, drop.State.Created), _ => new DnsBurstTracker());
-            tracker.RecordQuery(domain);
+            tracker.RecordQuery(domain, _elapsed());
 
             // If we see 10+ queries within the post-drop window, that's a reconnect burst
             if (tracker.QueryCount >= 10 && !tracker.Alerted)
@@ -373,7 +383,7 @@ namespace Gnyida.Core
                 var dedupKey = $"dnsburst:{pid}:{drop.DroppedAt.Ticks}";
                 if (!_alertDedup.ContainsKey(dedupKey))
                 {
-                    _alertDedup[dedupKey] = _utcNow();
+                    _alertDedup[dedupKey] = _elapsed();
                     var topDomains = string.Join(", ", tracker.GetTopDomains(5));
 
                     _ = _detectionEngine.EmitAsync(new DetectionEvent
@@ -413,7 +423,7 @@ namespace Gnyida.Core
         {
             return _droppedConnections.Values.Any(d =>
                 d.State.Pid == pid && d.State.Created > 0 && CurrentCreation(pid) == d.State.Created &&
-                _utcNow() >= d.DroppedAt && _utcNow() - d.DroppedAt < PostDropWindow);
+                _elapsed() >= d.DroppedAt && _elapsed() - d.DroppedAt < PostDropWindow);
         }
 
         private List<ActiveConnection> GetEstablishedConnections()
@@ -542,7 +552,7 @@ namespace Gnyida.Core
 
         private void PruneStaleEntries()
         {
-            var now = _utcNow();
+            var now = _elapsed();
 
             // Prune alert dedup cache (1 hour retention)
             var staleAlerts = _alertDedup.Where(kv => now - kv.Value > TimeSpan.FromHours(1)).Select(kv => kv.Key).ToList();
@@ -566,14 +576,15 @@ namespace Gnyida.Core
             public string ProcessName;
             public string RemoteIp;
             public int RemotePort;
-            public DateTime FirstSeen;
-            public DateTime LastSeen;
+            public TimeSpan FirstSeen;
+            public TimeSpan LastSeen;
         }
 
         private record struct DroppedConnection
         {
             public ConnectionState State;
-            public DateTime DroppedAt;
+            public TimeSpan DroppedAt;
+            public DateTime DroppedUtc;
             public TimeSpan Duration;
         }
 
@@ -590,14 +601,14 @@ namespace Gnyida.Core
         {
             private readonly ConcurrentDictionary<string, int> _domains = new(StringComparer.OrdinalIgnoreCase);
             public int QueryCount;
-            public DateTime LastQuery = DateTime.UtcNow;
+            public TimeSpan LastQuery;
             public bool Alerted;
 
-            public void RecordQuery(string domain)
+            public void RecordQuery(string domain, TimeSpan elapsed)
             {
                 Interlocked.Increment(ref QueryCount);
                 _domains.AddOrUpdate(domain, 1, (_, c) => c + 1);
-                LastQuery = DateTime.UtcNow;
+                LastQuery = elapsed;
             }
 
             public IEnumerable<string> GetTopDomains(int count) =>

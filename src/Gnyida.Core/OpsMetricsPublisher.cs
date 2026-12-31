@@ -17,6 +17,7 @@ namespace Gnyida.Core
     public sealed class OpsMetricsPublisher : BackgroundService
     {
         private readonly GnyidaMetrics _metrics;
+        private readonly OutboundPolicyAudit? _outboundAudit;
         private readonly MonitorRegistry? _monitorRegistry;
         private readonly JsonlEventLogger? _eventLogger;
         private readonly DetectionEngine? _detectionEngine;
@@ -34,9 +35,10 @@ namespace Gnyida.Core
             WeightedCorrelationConfig weightedConfig,
             ILogger<OpsMetricsPublisher> logger,
             MonitorRegistry? monitorRegistry = null,
-            JsonlEventLogger? eventLogger = null, DetectionEngine? detectionEngine = null, UnifiedEtwSession? etw = null, HashReputationService? reputation = null, BehavioralBaselineService? learning = null)
+            JsonlEventLogger? eventLogger = null, DetectionEngine? detectionEngine = null, UnifiedEtwSession? etw = null, HashReputationService? reputation = null, BehavioralBaselineService? learning = null, OutboundPolicyAudit? outboundAudit = null)
         {
             _metrics = metrics;
+            _outboundAudit = outboundAudit;
             _plugins = plugins;
             _weightedConfig = weightedConfig;
             _logger = logger;
@@ -85,6 +87,7 @@ namespace Gnyida.Core
             var snap = _metrics.CreateSnapshot();
             snap.LearnedActivity = _learning?.GetStatistics();
             snap.ProductVersion = ProductInfo.Version;
+            snap.OutboundAudit = _outboundAudit?.Snapshot;
             snap.WeightedCorrelationEnabled = _weightedConfig.Enabled;
             snap.WeightedThreshold = _weightedConfig.Threshold;
             snap.PluginCount = _plugins.TotalCount;

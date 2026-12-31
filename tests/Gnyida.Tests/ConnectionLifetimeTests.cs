@@ -12,12 +12,38 @@ namespace Gnyida.Tests
         private static PersistentConnectionMonitor.ActiveConnection Connection(long created) => new()
         { Pid = Pid, Created = created, ProcessName = "fixture", RemoteIp = "192.0.2.1", RemotePort = 443 };
 
+        [Theory]
+        [InlineData(270)]
+        [InlineData(-270)]
+        public void ClockStepCannotCreateOrExpirePersistentDrop(int minutes)
+        {
+            var utc = DateTime.UtcNow;
+            long live = utc.AddSeconds(-1).ToFileTimeUtc();
+            var elapsed = TimeSpan.Zero;
+            using var monitor = new PersistentConnectionMonitor(null!, NullLogger<PersistentConnectionMonitor>.Instance,
+                _ => live, elapsed: () => elapsed);
+            var active = new List<PersistentConnectionMonitor.ActiveConnection> { Connection(live) };
+            monitor.TrackConnections(active, utc);
+            utc = utc.AddMinutes(minutes);
+            elapsed += TimeSpan.FromSeconds(10);
+            monitor.TrackConnections(active, utc);
+            monitor.TrackConnections(new(), utc);
+            Assert.False(monitor.HasRecentDrop(Pid));
+            monitor.TrackConnections(active, utc);
+            elapsed += TimeSpan.FromMinutes(6);
+            monitor.TrackConnections(active, utc);
+            monitor.TrackConnections(new(), utc);
+            Assert.True(monitor.HasRecentDrop(Pid));
+            elapsed += TimeSpan.FromSeconds(31);
+            Assert.False(monitor.HasRecentDrop(Pid));
+        }
+
         [Fact]
         public void ReusedPidCannotInheritPersistentConnectionAgeOrRecentDrop()
         {
             var now = DateTime.UtcNow; long live = now.AddHours(-1).ToFileTimeUtc();
             using var monitor = new PersistentConnectionMonitor(null!, NullLogger<PersistentConnectionMonitor>.Instance,
-                _ => live, utcNow: () => now);
+                _ => live, elapsed: () => TimeSpan.FromTicks(now.Ticks));
             monitor.TrackConnections(new List<PersistentConnectionMonitor.ActiveConnection> { Connection(live) }, now);
             now = now.AddMinutes(6);
             monitor.TrackConnections(new List<PersistentConnectionMonitor.ActiveConnection> { Connection(live) }, now);
@@ -34,7 +60,7 @@ namespace Gnyida.Tests
         {
             var now = DateTime.UtcNow; long live = now.AddHours(-1).ToFileTimeUtc();
             using var monitor = new PersistentConnectionMonitor(null!, NullLogger<PersistentConnectionMonitor>.Instance,
-                _ => live, utcNow: () => now);
+                _ => live, elapsed: () => TimeSpan.FromTicks(now.Ticks));
             monitor.TrackConnections(new List<PersistentConnectionMonitor.ActiveConnection> { Connection(live) }, now);
             now = now.AddMinutes(6);
             monitor.TrackConnections(new List<PersistentConnectionMonitor.ActiveConnection> { Connection(live) }, now);
@@ -50,7 +76,7 @@ namespace Gnyida.Tests
         {
             var now = DateTime.UtcNow; long live = now.AddHours(-1).ToFileTimeUtc();
             using var monitor = new PersistentConnectionMonitor(null!, NullLogger<PersistentConnectionMonitor>.Instance,
-                _ => live, utcNow: () => now);
+                _ => live, elapsed: () => TimeSpan.FromTicks(now.Ticks));
             for (int generation = 0; generation < 2; generation++)
             {
                 monitor.TrackConnections(new List<PersistentConnectionMonitor.ActiveConnection> { Connection(live) }, now);

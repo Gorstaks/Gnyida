@@ -278,6 +278,7 @@ namespace Gnyida.Core
         private readonly BehavioralBaselineService? _learning;
         private readonly UnifiedEtwSession? _etw;
         private readonly FirewallPolicyStatus? _firewallPolicy;
+        private readonly OutboundPolicyAudit? _outboundAudit;
         private readonly DnsRepairService? _dnsRepair;
         private byte[] _token = Array.Empty<byte>();
 
@@ -298,7 +299,7 @@ namespace Gnyida.Core
             ILogger<ServiceAgentIpcHost> logger,
             MonitorRegistry? registry = null,
             CertRemediator? certRemediator = null,
-            JsonlEventLogger? eventLogger = null, DetectionEngine? detectionEngine = null, UnifiedEtwSession? etw = null, FirewallPolicyStatus? firewallPolicy = null, DnsRepairService? dnsRepair = null, BehavioralBaselineService? learning = null)
+            JsonlEventLogger? eventLogger = null, DetectionEngine? detectionEngine = null, UnifiedEtwSession? etw = null, FirewallPolicyStatus? firewallPolicy = null, DnsRepairService? dnsRepair = null, BehavioralBaselineService? learning = null, OutboundPolicyAudit? outboundAudit = null)
         {
             _metrics = metrics;
             _weighted = weighted;
@@ -309,6 +310,7 @@ namespace Gnyida.Core
             _eventLogger = eventLogger;
             _detectionEngine = detectionEngine;
             _learning = learning;
+            _outboundAudit = outboundAudit;
             _etw = etw;
             _firewallPolicy = firewallPolicy;
             _dnsRepair = dnsRepair;
@@ -532,6 +534,7 @@ namespace Gnyida.Core
                         _metrics.TickRates();
                         var snap = _metrics.CreateSnapshot();
                         snap.LearnedActivity = _learning?.GetStatistics();
+                        snap.OutboundAudit = _outboundAudit?.Snapshot;
                         snap.ProductVersion = ProductInfo.Version;
                         snap.WeightedCorrelationEnabled = _weighted.Enabled;
                         snap.WeightedThreshold = _weighted.Threshold;
@@ -572,7 +575,7 @@ namespace Gnyida.Core
                             monitorDetails = _registry?.GetAllStatuses().Select(m => new
                             {
                                 name = m.Name, state = m.State.ToString(), reason = m.LastError,
-                                taskAlive = MonitorRegistry.IsTaskLivenessConfirmed(m, DateTimeOffset.UtcNow),
+                                taskAlive = _registry!.IsTaskLivenessConfirmed(m),
                                 heartbeatCount = m.HeartbeatCount, lastHeartbeatUtc = m.LastHeartbeat,
                                 collection = m.Progress,
                                 queriesProcessed = (m.ServiceInstance as DnsQueryMonitor)?.QueriesProcessed

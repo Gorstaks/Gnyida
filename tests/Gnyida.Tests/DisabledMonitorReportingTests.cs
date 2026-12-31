@@ -116,6 +116,47 @@ namespace Gnyida.Tests
             finally { TryDelete(dir); }
         }
 
+        [Theory]
+        [InlineData(270)]
+        [InlineData(-270)]
+        public void ClockCorrectionDoesNotChangeHeartbeatAge(int minutes)
+        {
+            var elapsed = TimeSpan.Zero;
+            using var reg = new MonitorRegistry(null!, null!, NullLogger<MonitorRegistry>.Instance, () => elapsed);
+            reg.Register("Test", MonitorCategory.SystemIntegrity);
+            reg.MarkStarted("Test");
+            var status = Assert.Single(reg.GetAllStatuses());
+            status.LastHeartbeat = DateTimeOffset.UtcNow.AddMinutes(minutes);
+            elapsed = TimeSpan.FromSeconds(60);
+            typeof(MonitorRegistry).GetMethod("WatchdogTick", System.Reflection.BindingFlags.Instance |
+                System.Reflection.BindingFlags.NonPublic)!.Invoke(reg, new object?[] { null });
+            Assert.Equal(1, reg.GetStats().TaskLivenessConfirmed);
+            Assert.Empty(reg.GetUnhealthyMonitors());
+            elapsed += TimeSpan.FromSeconds(1);
+            Assert.Equal(1, reg.GetStats().Stale);
+            Assert.Single(reg.GetUnhealthyMonitors());
+            reg.SupervisorHeartbeat("Test", true);
+            Assert.Equal(1, reg.GetStats().TaskLivenessConfirmed);
+        }
+
+        [Fact]
+        public void RestartBudgetRequiresTenElapsedMinutesRegardlessOfUtc()
+        {
+            var elapsed = TimeSpan.FromMinutes(30);
+            using var reg = new MonitorRegistry(null!, null!, NullLogger<MonitorRegistry>.Instance, () => elapsed);
+            reg.Register("Test", MonitorCategory.SystemIntegrity);
+            reg.MarkFailed("Test");
+            reg.MarkStarted("Test");
+            var status = Assert.Single(reg.GetAllStatuses());
+            status.LastFailure = DateTimeOffset.UtcNow.AddHours(-5);
+            reg.Heartbeat("Test");
+            Assert.Equal(1, status.FailureCount);
+            status.LastFailure = DateTimeOffset.UtcNow.AddHours(5);
+            elapsed += TimeSpan.FromMinutes(11);
+            reg.Heartbeat("Test");
+            Assert.Equal(0, status.FailureCount);
+        }
+
         [Fact]
         public void WatchdogGracePreservesObservedHeartbeatEvidence()
         {
@@ -128,7 +169,7 @@ namespace Gnyida.Tests
                     reg.Register("Stale" + i, MonitorCategory.SystemIntegrity);
                     reg.MarkStarted("Stale" + i);
                 }
-                foreach (var status in reg.GetAllStatuses()) status.LastHeartbeat = old;
+                foreach (var status in reg.GetAllStatuses()) status.RecordHeartbeat(old, TimeSpan.FromMinutes(-4));
                 typeof(MonitorRegistry).GetMethod("WatchdogTick", System.Reflection.BindingFlags.Instance |
                     System.Reflection.BindingFlags.NonPublic)!.Invoke(reg, new object?[] { null });
                 Assert.All(reg.GetAllStatuses(), status => Assert.Equal(old, status.LastHeartbeat));

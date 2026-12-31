@@ -37,7 +37,9 @@ namespace Gnyida.Core
         private static readonly TimeSpan CriticalTimeout = TimeSpan.FromMinutes(3);
 
         private readonly object _watchdogGate = new();
-        private readonly WatchdogGracePolicy _grace = new(DateTimeOffset.UtcNow);
+        private readonly WatchdogGracePolicy _grace;
+        private readonly ClockStepMonitor _clockSteps;
+        private readonly Func<TimeSpan> _elapsed;
 
         // After a monitor runs healthy for this long since its last failure, its accrued
         // failure count is forgiven so the restart giveup cap only reflects RAPID repeated
@@ -47,8 +49,12 @@ namespace Gnyida.Core
         public MonitorRegistry(
             DetectionEngine detectionEngine,
             JsonlEventLogger eventLogger,
-            ILogger<MonitorRegistry> logger)
+            ILogger<MonitorRegistry> logger, Func<TimeSpan>? elapsed = null)
         {
+            var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+            _elapsed = elapsed ?? (() => stopwatch.Elapsed);
+            _grace = new WatchdogGracePolicy(_elapsed());
+            _clockSteps = new ClockStepMonitor(DateTimeOffset.UtcNow, _elapsed());
             _detectionEngine = detectionEngine;
             _eventLogger = eventLogger;
             _logger = logger;
@@ -67,6 +73,7 @@ namespace Gnyida.Core
                 State = MonitorState.Starting,
                 RegisteredAt = DateTimeOffset.UtcNow,
                 LastHeartbeat = DateTimeOffset.UtcNow,
+                HeartbeatAt = _elapsed(),
                 ServiceInstance = serviceInstance,
                 ProgressSource = progressSource ?? serviceInstance as ISensorProgressSource,
                 Progress = progressSource != null || serviceInstance is ISensorProgressSource ? new SensorProgressSnapshot() :
@@ -90,7 +97,7 @@ namespace Gnyida.Core
                     return;
 
                 var nowUtc = DateTimeOffset.UtcNow;
-                status.LastHeartbeat = nowUtc;
+                status.RecordHeartbeat(nowUtc, _elapsed());
                 status.HeartbeatCount++;
                 if (status.State == MonitorState.Starting || status.State == MonitorState.Recovering)
                 {
@@ -106,7 +113,7 @@ namespace Gnyida.Core
                 // failure, forgive the accrued failures so its restart budget is restored.
                 if (status.FailureCount > 0 && status.State == MonitorState.Running &&
                     status.LastFailure.HasValue &&
-                    nowUtc - status.LastFailure.Value > HealthyRecoveryWindow)
+                    _elapsed() - status.FailureAt > HealthyRecoveryWindow)
                 {
                     status.FailureCount = 0;
                     status.LastError = null;
@@ -128,7 +135,7 @@ namespace Gnyida.Core
             }
             if (status.State == MonitorState.Running)
             {
-                status.LastHeartbeat = DateTimeOffset.UtcNow;
+                status.RecordHeartbeat(DateTimeOffset.UtcNow, _elapsed());
                 status.HeartbeatCount++;
             }
         }
@@ -163,7 +170,7 @@ namespace Gnyida.Core
             {
                 status.State = MonitorState.Running;
                 status.StartedAt = DateTimeOffset.UtcNow;
-                status.LastHeartbeat = DateTimeOffset.UtcNow;
+                status.RecordHeartbeat(DateTimeOffset.UtcNow, _elapsed());
             }
         }
 
@@ -177,6 +184,7 @@ namespace Gnyida.Core
                 status.State = MonitorState.Failed;
                 status.LastError = ex?.Message;
                 status.FailureCount++;
+                status.FailureAt = _elapsed();
                 status.LastFailure = DateTimeOffset.UtcNow;
             }
         }
@@ -235,7 +243,7 @@ namespace Gnyida.Core
             {
                 status.State = MonitorState.Running;
                 status.LastError = null;
-                status.LastHeartbeat = DateTimeOffset.UtcNow;
+                status.RecordHeartbeat(DateTimeOffset.UtcNow, _elapsed());
             }
         }
 
@@ -266,7 +274,7 @@ namespace Gnyida.Core
             var now = DateTimeOffset.UtcNow;
             return _monitors.Values
                 .Where(m => m.State == MonitorState.Failed || m.State == MonitorState.Unavailable || m.Progress.State == "Failed" || m.Progress.State == "Stale" ||
-                           (m.State == MonitorState.Running && (now - m.LastHeartbeat > HeartbeatTimeout ||
+                           (m.State == MonitorState.Running && (_elapsed() - m.HeartbeatAt > HeartbeatTimeout ||
                                m.Progress.State == "Unknown" && FirstReportOverdue(m, now))) ||
                            m.State == MonitorState.Starting && now - m.RegisteredAt > StartupGrace)
                 .ToList();
@@ -290,15 +298,14 @@ namespace Gnyida.Core
         public MonitorRegistryStats GetStats()
         {
             RefreshProgress();
-            var now = DateTimeOffset.UtcNow;
             return new MonitorRegistryStats
             {
                 TotalRegistered = _monitors.Count,
                 Running = _monitors.Count(m => m.Value.State == MonitorState.Running),
-                TaskLivenessConfirmed = _monitors.Count(m => IsTaskLivenessConfirmed(m.Value, now)),
+                TaskLivenessConfirmed = _monitors.Count(m => IsTaskLivenessConfirmed(m.Value)),
                 Failed = _monitors.Count(m => m.Value.State == MonitorState.Failed),
                 Stale = _monitors.Count(m => m.Value.State == MonitorState.Running &&
-                                             DateTimeOffset.UtcNow - m.Value.LastHeartbeat > HeartbeatTimeout),
+                                             _elapsed() - m.Value.HeartbeatAt > HeartbeatTimeout),
                 Disabled = _monitors.Count(m => m.Value.State == MonitorState.Disabled),
                 Completed = _monitors.Count(m => m.Value.State == MonitorState.Completed),
                 Standby = _monitors.Count(m => m.Value.State == MonitorState.Standby),
@@ -312,9 +319,12 @@ namespace Gnyida.Core
             };
         }
 
-        internal static bool IsTaskLivenessConfirmed(MonitorStatus status, DateTimeOffset now)
+        internal bool IsTaskLivenessConfirmed(MonitorStatus status) =>
+            IsTaskLivenessConfirmed(status, _elapsed());
+
+        internal static bool IsTaskLivenessConfirmed(MonitorStatus status, TimeSpan now)
         {
-            var age = now - status.LastHeartbeat;
+            var age = now - status.HeartbeatAt;
             return status.State == MonitorState.Running && age >= TimeSpan.Zero && age <= HeartbeatTimeout;
         }
 
@@ -329,13 +339,22 @@ namespace Gnyida.Core
             finally { System.Threading.Monitor.Exit(_watchdogGate); }
         }
 
+        private void PublishClockStep(DetectionEvent step) => _ = _detectionEngine?.EmitAsync(step);
+
         private void CheckWatchdog()
         {
             var now = DateTimeOffset.UtcNow;
 
+            var tick = _elapsed();
+            var step = _clockSteps.Observe(now, tick);
+            if (step != null)
+            {
+                _logger.LogWarning("System clock discontinuity: {Evidence}", step.Evidence);
+                PublishClockStep(step);
+            }
             int running = _monitors.Values.Count(s => s.State == MonitorState.Running);
-            int stale = _monitors.Values.Count(s => s.State == MonitorState.Running && now - s.LastHeartbeat > CriticalTimeout);
-            if (_grace.ShouldDefer(now, CriticalTimeout, running, stale))
+            int stale = _monitors.Values.Count(s => s.State == MonitorState.Running && tick - s.HeartbeatAt > CriticalTimeout);
+            if (_grace.ShouldDefer(tick, CriticalTimeout, running, stale))
             {
                 _logger.LogWarning("Watchdog scheduling/collection gap: {Stale}/{Running} stale. Deferring restart once; observed heartbeat timestamps are preserved.", stale, running);
                 return;
@@ -346,7 +365,7 @@ namespace Gnyida.Core
                 if (status.State == MonitorState.Stopped || status.State == MonitorState.Starting)
                     continue;
 
-                var timeSinceHeartbeat = now - status.LastHeartbeat;
+                var timeSinceHeartbeat = tick - status.HeartbeatAt;
 
                 // Stale heartbeat -> mark as failed if past critical timeout
                 if (status.State == MonitorState.Running && timeSinceHeartbeat > CriticalTimeout)
@@ -358,6 +377,7 @@ namespace Gnyida.Core
                     status.State = MonitorState.Failed;
                     status.LastError = $"Heartbeat timeout ({timeSinceHeartbeat.TotalSeconds:F0}s)";
                     status.FailureCount++;
+                    status.FailureAt = tick;
                     status.LastFailure = now;
 
                     // Fire a detection - monitor death could indicate attacker tampering
@@ -440,7 +460,7 @@ namespace Gnyida.Core
                         await bgService.StartAsync(startCts.Token);
 
                         status.State = MonitorState.Running;
-                        status.LastHeartbeat = DateTimeOffset.UtcNow;
+                        status.RecordHeartbeat(DateTimeOffset.UtcNow, _elapsed());
                         _logger.LogWarning("[MonitorRegistry] Successfully restarted '{Name}'", name);
 
                         _ = _eventLogger.LogEventAsync("monitor_restarted", new
@@ -474,7 +494,7 @@ namespace Gnyida.Core
                         await monitor.StartAsync(cts.Token);
 
                         status.State = MonitorState.Running;
-                        status.LastHeartbeat = DateTimeOffset.UtcNow;
+                        status.RecordHeartbeat(DateTimeOffset.UtcNow, _elapsed());
                         _logger.LogWarning("[MonitorRegistry] Successfully restarted IMonitor '{Name}'", name);
                     }
                     catch (Exception ex)
@@ -540,10 +560,23 @@ namespace Gnyida.Core
         public DateTimeOffset RegisteredAt { get; set; }
         public DateTimeOffset? StartedAt { get; set; }
         public DateTimeOffset LastHeartbeat { get; set; }
+        // UTC is journal evidence only. Keep the process-local elapsed stamp out of IPC.
+        private long _heartbeatTicks;
+        internal TimeSpan HeartbeatAt
+        {
+            get => TimeSpan.FromTicks(Interlocked.Read(ref _heartbeatTicks));
+            set => Interlocked.Exchange(ref _heartbeatTicks, value.Ticks);
+        }
+        internal void RecordHeartbeat(DateTimeOffset utc, TimeSpan elapsed)
+        {
+            HeartbeatAt = elapsed;
+            LastHeartbeat = utc;
+        }
         public long HeartbeatCount { get; set; }
         public SensorProgressSnapshot Progress { get; set; } = new();
         public SensorBudgetSnapshot Budget { get; set; } = new();
         public int FailureCount { get; set; }
+        internal TimeSpan FailureAt { get; set; }
         public DateTimeOffset? LastFailure { get; set; }
         public string? LastError { get; set; }
         [System.Text.Json.Serialization.JsonIgnore]

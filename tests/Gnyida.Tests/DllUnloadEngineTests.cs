@@ -12,6 +12,20 @@ namespace Gnyida.Tests
     /// </summary>
     public class DllUnloadEngineTests
     {
+        [Fact]
+        public void MissingTemporaryExecutableRetainsMappingReasonSeparateFromDiskCandidates()
+        {
+            var result = new DllUnloadResult();
+            result.RecordFileOutcome("update.exe", DllFileOutcome.AlreadyAbsent);
+            var report = result.CreateContainmentMetadata("host.exe",
+                new Dictionary<string, string> { ["update.exe"] = "ImageLoad event: identity mismatch" },
+                new[] { "other.dll" });
+            Assert.Contains("identity mismatch", report["MappedModuleEvidence"]);
+            Assert.DoesNotContain("other.dll", report["MappedModuleEvidence"]);
+            Assert.Contains("other.dll", report["DiskCandidates"]);
+            Assert.Contains("update.exe", report["AbsentDlls"]);
+            Assert.DoesNotContain("update.exe", report["QuarantinedDlls"]);
+        }
         // 
         // IsSideloadTargetFileName - positive cases (all known targets)
         // 

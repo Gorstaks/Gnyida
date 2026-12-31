@@ -223,6 +223,15 @@ namespace Gnyida.Core
             }
         }
 
+        // TCP tables report the owner PID. Never substitute its parent or retained history.
+        internal string SocketOwnerName(int pid)
+        {
+            if (pid == 4) return "System";
+            if (pid <= 0 || !TryGetLiveProcessInfo(pid, out var owner) || string.IsNullOrWhiteSpace(owner.name))
+                return "unknown";
+            return owner.name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? owner.name[..^4] : owner.name;
+        }
+
         public (int parentId, string name) GetParent(int pid)
         {
             var info = GetProcessInfo(pid);

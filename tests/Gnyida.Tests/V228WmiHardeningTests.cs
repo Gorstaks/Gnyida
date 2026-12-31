@@ -14,6 +14,23 @@ namespace Gnyida.Tests
     public class V228WmiHardeningTests
     {
         [Fact]
+        public void PathlessHintCannotProveWriterOrGrantResponse()
+        {
+            var paths = WmiPolicyRewriteMonitor.ChangedPolicyPaths(
+                new() { ["Changed"] = "old", ["Deleted"] = "secret", ["Same"] = "x" },
+                new() { ["Changed"] = "new", ["Added"] = "y", ["Same"] = "x" });
+            Assert.Equal(new[] { "Added", "Changed", "Deleted" }, paths);
+            var alert = WmiPolicyRewriteMonitor.PolicyAlert(true, false, 3364, "WmiPrvSE", paths);
+            Assert.Equal(DetectionTier.Tier2Indicator, alert.Tier);
+            Assert.Equal(ResponseAction.LogOnly, alert.AuthorizedResponse);
+            Assert.Null(alert.Family);
+            Assert.Equal("false", alert.Metadata["WriterVerified"]);
+            Assert.DoesNotContain("secret", alert.Metadata["ChangedPolicyPaths"]);
+            Assert.DoesNotContain("WMI Policy Rewrite", alert.RuleName);
+            Assert.Equal(DetectionTier.Tier1Behavioral,
+                WmiPolicyRewriteMonitor.PolicyAlert(true, true, 3364, "WmiPrvSE", paths).Tier);
+        }
+        [Fact]
         public void ProductInfo_Version_Is228()
         {
             // v2.6.0: version is computed from version.txt / stamped assembly version.

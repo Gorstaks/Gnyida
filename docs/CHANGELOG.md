@@ -1,5 +1,15 @@
 # Changelog
 
+## [4.5.2] - 2026-12-31
+- Group optional informational notifications by category and limit them to three per ten minutes. Critical alerts and incident records remain independent.
+- Run a silent machine-wide outbound preview and publish the status in Ops. Verify machine browser candidates and check the Windows Time configuration without granting access.
+- Replace the legacy outbound block-all switch and broad cloud exceptions with batched IPv4/IPv6 TCP observations. Hosted services are context only. Add a separate administrator tool for outbound preview, reviewed policy deployment and recovery.
+- Attribute app subnet alerts and network baselines to the live socket owner. Scope cached allowlist verification to the process lifetime and image path.
+- Report UTC steps of 30 seconds or more as observe-only events. Persistent connection timing and WMI correlation windows use elapsed time.
+- Separate policy snapshot changes from verified writer attribution. Record changed paths without registry data. Module reports distinguish observed mappings, identity reasons and disk candidates.
+- Increase bounded file and network ETW queue capacity and the native buffer ceiling by 25%. Report native loss separately and use elapsed time for recovery and restart intervals.
+- Monitor heartbeat timeouts and watchdog grace use monotonic elapsed time so Windows clock corrections cannot trigger or conceal heartbeat failures.
+
 ## [4.5.1] - 2026-12-30
 - YARA updates, online hash reputation and Feodo downloads now allow TLS 1.3 where supported and retain TLS 1.2 as the minimum. Certificate revocation checks remain enabled.
 - WebView2 setup uses Windows TLS defaults without changing other downloads in the agent.

@@ -290,24 +290,7 @@ namespace Gnyida.Core
 
                     if (IsOutbound(remoteIp))
                     {
-                        var processName = "unknown";
-                        var (parentPid, name) = _ancestryCache.GetParent(owningPid);
-                        if (name != "unknown")
-                        {
-                            processName = name;
-                        }
-                        else
-                        {
-                            try
-                            {
-                                using var p = Process.GetProcessById(owningPid);
-                                processName = p.ProcessName;
-                            }
-                            catch (Exception ex) {
-                                // Ignore
-                                _logger.LogDebug(ex, "[NetworkMonitor] ProcessConnection failed");
-                            }
-                        }
+                        var processName = _ancestryCache.SocketOwnerName(owningPid);
 
                         var imagePath = GetProcessImagePath(owningPid);
 

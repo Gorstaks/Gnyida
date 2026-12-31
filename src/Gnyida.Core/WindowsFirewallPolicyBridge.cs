@@ -30,6 +30,9 @@ namespace Gnyida.Core
 
         public async Task<string> RunAsync(string operation, CancellationToken ct, string? store = null, string? ruleName = null)
         {
+            // No journal creation, ACL changes or policy request in the outbound audit path.
+            if (operation == "OutboundAudit" && store == null && ruleName == null)
+                return await RunHostAsync(null, ct).ConfigureAwait(false);
             if (operation != "Apply" && operation != "Restore" && operation != "Approve" && operation != "Revoke")
                 throw new ArgumentException("Unsupported firewall operation", nameof(operation));
             if ((operation == "Approve" || operation == "Revoke") && (store != "PersistentStore" && store != "localhost"))
@@ -85,12 +88,24 @@ namespace Gnyida.Core
                 // Constrained Language Mode (__PSLockdownPolicy, e.g. from Script Kiddie Shield), which
                 // cannot run the journal hashing/atomic replace, and would be stopped by script blockers.
                 // User/rule names remain JSON data in the child environment only.
-                var start = CreateHostStartInfo(_installDirectory, request);
+                return await RunHostAsync(request, ct).ConfigureAwait(false);
+            }
+            finally { gate.Release(); }
+        }
+
+        private async Task<string> RunHostAsync(string? request, CancellationToken ct)
+        {
+                var start = CreateHostStartInfo(_installDirectory, request ?? string.Empty);
+                if (request == null)
+                {
+                    start.Arguments = "--outbound-audit";
+                    start.EnvironmentVariables.Remove(RequestVariable);
+                }
                 using var child = Process.Start(start) ?? throw new InvalidOperationException("Could not start Windows firewall management");
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 // Initial Windows inventories can contain hundreds of rules and CIM filter reads.
                 // Keep cancellation effective while allowing journaled baseline creation to finish.
-                timeout.CancelAfter(TimeSpan.FromMinutes(10));
+                timeout.CancelAfter(request == null ? TimeSpan.FromSeconds(90) : TimeSpan.FromMinutes(10));
                 // Bound both streams and drain concurrently to avoid pipe deadlocks.
                 var stdout = ReadBoundedAsync(child.StandardOutput, 1024 * 1024, timeout.Token);
                 var stderr = ReadBoundedAsync(child.StandardError, 64 * 1024, timeout.Token);
@@ -111,8 +126,6 @@ namespace Gnyida.Core
                     _managementChildren?.Remove(child.Id);
                     if (!child.HasExited) child.Kill();
                 }
-            }
-            finally { gate.Release(); }
         }
 
         internal const string PolicyHostExe = "Gnyida.PolicyHost.exe"; // launched only by absolute path, see below

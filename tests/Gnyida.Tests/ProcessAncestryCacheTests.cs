@@ -13,6 +13,20 @@ namespace Gnyida.Tests
             => new() { Pid = 42, CreationTicks = generation, Name = name, ParentPid = parent, ImagePath = @"C:\Tools\" + name + ".exe" };
 
         [Fact]
+        public void SocketOwnerNeverInheritsParentOrHistoricalName()
+        {
+            ProcessAncestryCache.Identity? live = Process(1, "svchost.exe");
+            using var cache = new ProcessAncestryCache(pid => pid == 42 ? live : Process(1, "services"), false);
+            Assert.Equal("svchost", cache.SocketOwnerName(42));
+            live = null;
+            Assert.Equal("unknown", cache.SocketOwnerName(42));
+            live = Process(2, "other");
+            Assert.Equal("other", cache.SocketOwnerName(42));
+            Assert.Equal("unknown", cache.SocketOwnerName(0));
+            Assert.Equal("System", cache.SocketOwnerName(4));
+        }
+
+        [Fact]
         public void SameGeneration_PreservesRecordedParent()
         {
             using var cache = new ProcessAncestryCache(_ => Process(1), false);

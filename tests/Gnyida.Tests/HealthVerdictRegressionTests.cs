@@ -38,12 +38,12 @@ namespace Gnyida.Tests
         [Fact]
         public void TaskLivenessRequiresRunningStateAndFreshHeartbeat()
         {
-            var now = DateTimeOffset.UtcNow;
-            var status = new MonitorStatus { State = MonitorState.Running, LastHeartbeat = now.AddSeconds(-10) };
+            var now = TimeSpan.FromMinutes(5);
+            var status = new MonitorStatus { State = MonitorState.Running, HeartbeatAt = now - TimeSpan.FromSeconds(10) };
             Assert.True(MonitorRegistry.IsTaskLivenessConfirmed(status, now));
-            status.LastHeartbeat = now.AddMinutes(-2);
+            status.HeartbeatAt = now - TimeSpan.FromMinutes(2);
             Assert.False(MonitorRegistry.IsTaskLivenessConfirmed(status, now));
-            status.LastHeartbeat = now;
+            status.HeartbeatAt = now;
             status.State = MonitorState.Failed;
             Assert.False(MonitorRegistry.IsTaskLivenessConfirmed(status, now));
         }

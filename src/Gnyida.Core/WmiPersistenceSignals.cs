@@ -28,16 +28,16 @@ namespace Gnyida.Core
             "wmiprvse", "wmiadap", "scrcons", "wmiapsrv",
         };
 
-        private static long _lastHostileUtcTicks;
+        private static long _lastHostileStamp;
 
         public static void MarkHostileObserved()
-            => Interlocked.Exchange(ref _lastHostileUtcTicks, DateTime.UtcNow.Ticks);
+            => Interlocked.Exchange(ref _lastHostileStamp, Stopwatch.GetTimestamp());
 
         public static bool HostileObservedRecently(TimeSpan window)
         {
-            var ticks = Interlocked.Read(ref _lastHostileUtcTicks);
+            var ticks = Interlocked.Read(ref _lastHostileStamp);
             if (ticks <= 0) return false;
-            return DateTime.UtcNow - new DateTime(ticks, DateTimeKind.Utc) <= window;
+            return (Stopwatch.GetTimestamp() - ticks) / (double)Stopwatch.Frequency <= window.TotalSeconds;
         }
 
         public static bool LooksHostile(string? text)
@@ -127,7 +127,7 @@ namespace Gnyida.Core
             {
                 _pid = pid;
                 _name = processName ?? "";
-                _ticks = DateTime.UtcNow.Ticks;
+                _ticks = Stopwatch.GetTimestamp();
             }
         }
 
@@ -138,7 +138,7 @@ namespace Gnyida.Core
                 pid = _pid;
                 name = _name ?? "";
                 if (_ticks <= 0) return false;
-                if (DateTime.UtcNow - new DateTime(_ticks, DateTimeKind.Utc) > window)
+                if ((Stopwatch.GetTimestamp() - _ticks) / (double)Stopwatch.Frequency > window.TotalSeconds)
                     return false;
                 return pid > 4;
             }

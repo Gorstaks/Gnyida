@@ -1728,6 +1728,22 @@ function loadOps() {
                 ['Product Version', ops.ProductVersion || ops.productVersion || '\u2014']
             ];
             var html = '', sections = [ ['Activity', 0, 4], ['Response outcomes', 4, 8], ['Pipeline and collection', 8, metrics.length - 3], ['Product', metrics.length - 3, metrics.length] ];
+            var audit = ops.OutboundAudit || ops.outboundAudit;
+            if (audit) {
+                var begin = metrics.length, report = audit.Report || audit.report;
+                metrics.push(['Outbound policy', 'Audit only'], ['Last check', audit.CheckedUtc || audit.checkedUtc || 'Pending'],
+                    ['Audit status', audit.Status || audit.status || 'Unknown']);
+                if (report) {
+                    metrics.push(['Browser candidates', (report.BrowserEvidence || []).map(function(b) { return b.Product + ' ' + b.Version; }).join(', ') || 'None verified'],
+                        ['Windows Time candidates', (report.TimeCandidates || []).join(', ') || 'Unresolved'],
+                        ['DNS candidates', (report.ResolverCandidates || []).join(', ') || 'Unresolved'],
+                        ['Existing outbound rules', report.ExistingAllows + ' allow / ' + report.ExistingBlocks + ' block'],
+                        ['Application groups sampled', (report.ApplicationGroups || []).length],
+                        ['Audit gaps', (report.Blockers || []).join(' / ') || 'None reported'],
+                        ['Optional access omitted', (report.MissingOptionalScopes || []).join(', ') || 'None']);
+                }
+                sections.splice(1, 0, ['Outbound audit', begin, metrics.length]);
+            }
             for (var section = 0; section < sections.length; section++) {
                 html += '<section class="metric-section"><h3>' + esc(sections[section][0]) + '</h3><div class="metric-grid">';
                 for (var i = sections[section][1]; i < sections[section][2] && i < metrics.length; i++)

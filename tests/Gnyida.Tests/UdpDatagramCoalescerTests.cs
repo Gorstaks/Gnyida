@@ -149,6 +149,28 @@ namespace Gnyida.Tests
             finally { release.Set(); }
         }
 
+        [Theory]
+        [InlineData(true, 16384 + 1442)]
+        [InlineData(false, 8192 + 20)]
+        public void ProductionLanesAbsorbRecordedBurstCountsAndRemainBounded(bool file, int burst)
+        {
+            using var release = new ManualResetEventSlim();
+            using var dispatcher = new PartitionedEtwDispatcher(_ => { },
+                fileLaneScale: PartitionedEtwDispatcher.FileBurstScale,
+                networkLaneScale: PartitionedEtwDispatcher.NetworkBurstScale);
+            var item = new EtwRawEvent { ProviderId = file ? UnifiedEtwSession.Providers.KernelFile : UnifiedEtwSession.Providers.KernelNetwork };
+            try
+            {
+                Assert.True(dispatcher.TryDispatch(item, _ => release.Wait(TimeSpan.FromSeconds(10))));
+                for (int i = 1; i < burst; i++) Assert.True(dispatcher.TryDispatch(item, _ => { }));
+                int limit = 2048 * (file ? PartitionedEtwDispatcher.FileBurstScale : PartitionedEtwDispatcher.NetworkBurstScale);
+                for (int i = burst; i < limit; i++) Assert.True(dispatcher.TryDispatch(item, _ => { }));
+                Assert.False(dispatcher.TryDispatch(item, _ => { }));
+                Assert.Equal(1, dispatcher.DropSnapshot()[file ? "File" : "Network"]);
+            }
+            finally { release.Set(); }
+        }
+
         [Fact]
         public void EveryProviderMapsToAKnownLane()
         {

@@ -1580,8 +1580,8 @@ namespace Gnyida.Core
     {
         private readonly DetectionEngine _detectionEngine;
         private readonly ILogger<WmiPolicyRewriteMonitor> _logger;
-        private string _baselineFingerprint = "";
-        private DateTime _lastEmitUtc = DateTime.MinValue;
+        private Dictionary<string, string> _policySnapshot = new();
+        private readonly Stopwatch _sincePolicyAlert = new();
 
         public WmiPolicyRewriteMonitor(DetectionEngine de, ILogger<WmiPolicyRewriteMonitor> l)
         {
@@ -1592,28 +1592,26 @@ namespace Gnyida.Core
         protected override async Task ExecuteAsync(CancellationToken ct)
         {
             _logger.LogInformation("[WmiPolicyRewriteMonitor] Started - HKLM/HKU Policies attribution");
-            _baselineFingerprint = FingerprintPolicyHives();
+            _policySnapshot = ReadPolicySnapshot();
 
             while (!ct.IsCancellationRequested)
             {
                 try
                 {
                     await Task.Delay(15000, ct);
-                    var current = FingerprintPolicyHives();
-                    if (string.Equals(current, _baselineFingerprint, StringComparison.Ordinal))
-                        continue;
-
-                    _baselineFingerprint = current;
-                    await OnPolicyHiveChangedAsync(ct);
+                    var current = ReadPolicySnapshot();
+                    var changed = ChangedPolicyPaths(_policySnapshot, current);
+                    _policySnapshot = current;
+                    if (changed.Length != 0) await OnPolicyHiveChangedAsync(changed);
                 }
                 catch (OperationCanceledException) { break; }
                 catch (Exception ex) { _logger.LogDebug(ex, "[WmiPolicyRewriteMonitor] Error"); }
             }
         }
 
-        private async Task OnPolicyHiveChangedAsync(CancellationToken ct)
+        private async Task OnPolicyHiveChangedAsync(string[] changed)
         {
-            if (DateTime.UtcNow - _lastEmitUtc < TimeSpan.FromSeconds(20))
+            if (_sincePolicyAlert.IsRunning && _sincePolicyAlert.Elapsed < TimeSpan.FromSeconds(20))
                 return;
 
             bool wmiHint = WmiHostRegistryHint.TryGetRecent(TimeSpan.FromSeconds(8), out var hintPid, out var hintName);
@@ -1624,60 +1622,66 @@ namespace Gnyida.Core
             if (WmiPersistenceSignals.IsGnyidaSelfProcess(hintName))
                 return;
 
-            int pid = hintPid;
-            string procName = string.IsNullOrEmpty(hintName) ? "WmiPrvSE.exe" : hintName;
-            if (pid <= 4)
-                pid = WmiPersistenceSignals.TryGetLiveWmiHostPid();
+            // The handle-only registry event has no policy path. Never invent a writer.
+            int pid = wmiHint ? hintPid : 0;
+            string procName = wmiHint ? hintName : "Unknown";
 
+            _sincePolicyAlert.Restart();
+            await _detectionEngine.EmitAsync(PolicyAlert(wmiHint, recentHostile, pid, procName, changed));
+        }
+
+        internal static DetectionEvent PolicyAlert(bool wmiHint, bool recentHostile, int pid, string procName, string[] changed)
+        {
             bool chain = wmiHint && recentHostile;
-            if (chain)
-                WmiPersistenceSignals.MarkHostileObserved();
-
-            _lastEmitUtc = DateTime.UtcNow;
-            await _detectionEngine.EmitAsync(new DetectionEvent
+            return new DetectionEvent
             {
                 RuleName = chain
                     ? "WMI Persistence + Policy Rewrite"
-                    : "WMI Policy Rewrite: Provider Host Wrote Policies",
+                    : "Policy snapshot changed near WMI activity",
                 Evidence = $"SOFTWARE\\Policies / CurrentVersion\\Policies hive changed. " +
-                           $"WriterHint='{procName}' PID={pid} WmiHostRegistryRecent={wmiHint} " +
+                           $"Writer unverified. NearbyHost='{procName}' PID={pid} WmiHostRegistryRecent={wmiHint} " +
                            $"HostileSubscriptionRecent={recentHostile}",
-                Reasoning = "WMI StdRegProv (hosted in WmiPrvSE.exe / wmiadap.exe / scrcons.exe) can silently " +
-                            "overwrite user and machine policy without a .reg file or gpupdate. Combined with a " +
-                            "WMI event subscription this is fileless stay-behind plus policy capture.",
-                Confidence = chain ? 0.94 : 0.88,
-                Tier = DetectionTier.Tier1Behavioral,
+                Reasoning = "Policy differences may reflect a write or a visibility change. The WMI registry hint lacks a key path. Timing alone cannot identify the writer.",
+                Confidence = chain ? 0.94 : 0.45,
+                Tier = chain ? DetectionTier.Tier1Behavioral : DetectionTier.Tier2Indicator,
                 AuthorizedResponse = ResponseAction.LogOnly,
                 ProcessName = procName,
                 ProcessId = pid,
                 SignalType = SignalType.SecurityEvasion,
-                // Terminal WmiPersistence: both rule-name branches ("WMI Persistence + Policy
-                // Rewrite" and "WMI Policy Rewrite: ...") match WmiPersistence fragments today.
-                // Preserves current substring classification.
-                Family = TerminalFamily.WmiPersistence,
+                Family = chain ? TerminalFamily.WmiPersistence : (TerminalFamily?)null,
                 Metadata = new Dictionary<string, string>
                 {
+                    { "ChangedPolicyPaths", System.Text.Json.JsonSerializer.Serialize(changed) },
+                    { "WriterVerified", "false" },
                     { "WmiHostHint", wmiHint ? "true" : "false" },
                     { "HostileSubscriptionRecent", recentHostile ? "true" : "false" },
                 }
-            });
+            };
         }
 
         /// <summary>
         /// Compact fingerprint of policy hives (HKLM + interactive HKU SIDs). Bounded.
         /// </summary>
-        internal static string FingerprintPolicyHives()
+        internal static string FingerprintPolicyHives() =>
+            System.Text.Json.JsonSerializer.Serialize(ReadPolicySnapshot());
+
+        internal static string[] ChangedPolicyPaths(Dictionary<string, string> before, Dictionary<string, string> after) =>
+            before.Keys.Union(after.Keys, StringComparer.OrdinalIgnoreCase)
+                .Where(k => !before.TryGetValue(k, out var a) || !after.TryGetValue(k, out var b) || a != b)
+                .OrderBy(k => k, StringComparer.OrdinalIgnoreCase).Take(12).ToArray();
+
+        private static Dictionary<string, string> ReadPolicySnapshot()
         {
-            var sb = new StringBuilder(2048);
-            AppendKeyFingerprint(sb, Registry.LocalMachine, @"SOFTWARE\Policies");
-            AppendKeyFingerprint(sb, Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies");
+            var snapshot = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            AppendKeyFingerprint(snapshot, Registry.LocalMachine, @"SOFTWARE\Policies");
+            AppendKeyFingerprint(snapshot, Registry.LocalMachine, @"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies");
             try
             {
                 using var users = Registry.Users;
                 if (users != null)
                 {
                     int sidCount = 0;
-                    foreach (var sid in users.GetSubKeyNames())
+                    foreach (var sid in users.GetSubKeyNames().OrderBy(n => n, StringComparer.Ordinal))
                     {
                         if (sidCount >= 8) break;
                         if (sid == null || !sid.StartsWith("S-1-", StringComparison.OrdinalIgnoreCase))
@@ -1685,38 +1689,40 @@ namespace Gnyida.Core
                         if (sid.IndexOf("_Classes", StringComparison.OrdinalIgnoreCase) >= 0)
                             continue;
                         sidCount++;
-                        AppendKeyFingerprint(sb, users, sid + @"\SOFTWARE\Policies");
-                        AppendKeyFingerprint(sb, users, sid + @"\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies");
+                        AppendKeyFingerprint(snapshot, users, sid + @"\SOFTWARE\Policies");
+                        AppendKeyFingerprint(snapshot, users, sid + @"\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies");
                     }
                 }
             }
             catch (Exception ex) { BestEffort.Debug(ex, "WmiPolicyRewriteMonitor.FingerprintPolicyHives"); }
 
-            return sb.ToString();
+            return snapshot;
         }
 
-        private static void AppendKeyFingerprint(StringBuilder sb, RegistryKey hive, string path)
+        private static void AppendKeyFingerprint(Dictionary<string, string> snapshot, RegistryKey hive, string path)
         {
             try
             {
                 using var key = hive.OpenSubKey(path, false);
                 if (key == null) return;
-                sb.Append(path).Append('=');
-                AppendValuesLimited(sb, key, depth: 0);
-                sb.Append(';');
+                AppendValuesLimited(snapshot, key, depth: 0);
             }
             catch (Exception ex) { BestEffort.Debug(ex, "WmiPolicyRewriteMonitor.AppendKeyFingerprint"); }
         }
 
-        private static void AppendValuesLimited(StringBuilder sb, RegistryKey key, int depth)
+        private static void AppendValuesLimited(Dictionary<string, string> snapshot, RegistryKey key, int depth)
         {
-            if (depth > 3 || sb.Length > 16000) return;
+            if (depth > 3 || snapshot.Count >= 4096) return;
+            snapshot[key.Name] = "key";
+            using var hash = SHA256.Create();
             try
             {
-                foreach (var name in key.GetValueNames())
+                foreach (var name in key.GetValueNames().OrderBy(n => n, StringComparer.Ordinal))
                 {
-                    var v = key.GetValue(name);
-                    sb.Append(name).Append(':').Append(v).Append('|');
+                    if (snapshot.Count >= 4096) return;
+                    var v = key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
+                    var bytes = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new { Kind = key.GetValueKind(name), Value = v });
+                    snapshot[key.Name + "::" + name] = Convert.ToBase64String(hash.ComputeHash(bytes));
                 }
             }
             catch (Exception ex) { BestEffort.Debug(ex, "WmiPolicyRewriteMonitor.AppendValuesLimited #1"); }
@@ -1725,15 +1731,15 @@ namespace Gnyida.Core
             try
             {
                 int n = 0;
-                foreach (var sub in key.GetSubKeyNames())
+                foreach (var sub in key.GetSubKeyNames().OrderBy(n => n, StringComparer.Ordinal))
                 {
-                    if (n++ >= 24 || sb.Length > 16000) break;
+                    if (n++ >= 24 || snapshot.Count >= 4096) break;
                     try
                     {
                         using var child = key.OpenSubKey(sub, false);
                         if (child == null) continue;
-                        sb.Append(sub).Append('/');
-                        AppendValuesLimited(sb, child, depth + 1);
+
+                        AppendValuesLimited(snapshot, child, depth + 1);
                     }
                     catch (Exception ex) { BestEffort.Debug(ex, "WmiPolicyRewriteMonitor.AppendValuesLimited #2"); }
                 }

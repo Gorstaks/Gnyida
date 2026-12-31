@@ -66,9 +66,12 @@ namespace Gnyida.Core
         private IReadOnlyList<string> FilesWith(DllFileOutcome outcome)
             => _files.Where(f => f.Value == outcome).Select(f => f.Key).ToArray();
 
-        internal Dictionary<string, string> CreateContainmentMetadata(string imagePath) => new()
+        internal Dictionary<string, string> CreateContainmentMetadata(string imagePath, Dictionary<string, string>? mappings = null,
+            IEnumerable<string>? diskCandidates = null) => new()
         {
             ["ImagePath"] = imagePath,
+            ["MappedModuleEvidence"] = JsonSerializer.Serialize(mappings ?? new Dictionary<string, string>()),
+            ["DiskCandidates"] = JsonSerializer.Serialize(diskCandidates ?? Array.Empty<string>()),
             ["SideloadedDlls"] = string.Join(";", DetectedDlls),
             ["UnverifiedUnloads"] = JsonSerializer.Serialize(UnverifiedUnloads),
             ["HostContained"] = HostContained.ToString(),

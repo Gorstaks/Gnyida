@@ -235,6 +235,7 @@ namespace Gnyida.Core
 
     public sealed class OpsMetricsSnapshot
     {
+        public OutboundAuditSnapshot? OutboundAudit { get; set; }
         public BaselineStatistics? LearnedActivity { get; set; }
         public DateTime TimestampUtc { get; set; }
         public string ProductVersion { get; set; } = ProductInfo.Version;

@@ -5,6 +5,34 @@ using Microsoft.Extensions.Logging;
 
 namespace Gnyida.Core
 {
+    // Applies only to optional informational UI. Never gate critical notifications or event collection.
+    internal sealed class InformationalToastGate
+    {
+        private readonly object _gate = new();
+        private readonly System.Collections.Generic.Dictionary<string, TimeSpan> _recent =
+            new(StringComparer.OrdinalIgnoreCase);
+        private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+
+        internal bool Admit(string category) => Admit(category, _clock.Elapsed);
+
+        internal bool Admit(string category, TimeSpan now)
+        {
+            lock (_gate)
+            {
+                if (_recent.Count != 0)
+                {
+                    var expired = new System.Collections.Generic.List<string>();
+                    foreach (var item in _recent)
+                        if (now - item.Value >= TimeSpan.FromMinutes(10)) expired.Add(item.Key);
+                    foreach (var key in expired) _recent.Remove(key);
+                }
+                if (_recent.Count >= 3 || _recent.ContainsKey(category)) return false;
+                _recent.Add(category, now);
+                return true;
+            }
+        }
+    }
+
     /// <summary>
     /// Displays Windows toast notifications for Gnyida detections.
     /// Falls back to logging if the service lacks a desktop session or
@@ -15,6 +43,7 @@ namespace Gnyida.Core
         private readonly ILogger<ToastService> _logger;
         private static readonly Guid CLSID_ShellLink = new("00021401-0000-0000-C000-000000000046");
         private bool _hasAppId = false;
+        private readonly InformationalToastGate _information = new();
 
         /// <summary>
         /// When true, only ShowCriticalToast calls produce notifications.
@@ -44,7 +73,7 @@ namespace Gnyida.Core
         /// </summary>
         public void ShowToast(string title, string message, string? tag = null)
         {
-            if (CriticalOnly)
+            if (CriticalOnly || !_information.Admit(string.IsNullOrWhiteSpace(tag) ? title : tag!))
             {
                 _logger.LogDebug("ToastService: Suppressed non-critical toast - {Title}", title);
                 return;

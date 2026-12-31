@@ -120,24 +120,7 @@ namespace Gnyida.Core
                 {
                     if (pid <= 0) return;
 
-                    string processName = "unknown";
-                    var ancestry = _ancestryCache.GetParent(pid);
-                    if (ancestry.name != "unknown")
-                    {
-                        processName = ancestry.name;
-                    }
-                    else
-                    {
-                        try
-                        {
-                            using var proc = System.Diagnostics.Process.GetProcessById(pid);
-                            processName = proc.ProcessName;
-                        }
-                        catch (Exception ex) {
-                            // Ignore access denied / terminated
-                            BestEffort.Debug(ex, "AppNetworkPolicyMonitor.ProcessEstabConnection()");
-                        }
-                    }
+                    var processName = _ancestryCache.SocketOwnerName(pid);
 
                     RegisterConnection(pid, processName + ".exe", remoteIp);
                 }
@@ -348,9 +331,9 @@ namespace Gnyida.Core
         /// Verifies that a process claiming to be in the NetworkAllowlist is actually
         /// the legitimate binary - not malware renamed to "chrome.exe" or "svchost.exe".
         /// Requires EITHER a valid Authenticode signature OR residence in a system/protected directory.
-        /// Results are cached per PID to avoid repeated verification (expensive).
+        /// Results are cached per process lifetime and image path to avoid repeated verification (expensive).
         /// </summary>
-        private readonly System.Collections.Concurrent.ConcurrentDictionary<int, bool> _allowlistVerificationCache = new();
+        private readonly ConcurrentDictionary<(int Pid, long StartTicks), (string Path, bool Verified)> _allowlistVerificationCache = new();
 
         // Case-insensitive: "SVCHOST" must get the Windows-directory check, not the signer check.
         private static readonly HashSet<string> SystemEntryStems = new(StringComparer.OrdinalIgnoreCase)
@@ -366,19 +349,18 @@ namespace Gnyida.Core
 
         private bool IsVerifiedAllowlistProcess(int pid, string stem)
         {
-            if (_allowlistVerificationCache.TryGetValue(pid, out var cached))
-                return cached;
-
             bool verified = false;
             try
             {
+                long start = SecurityValidation.TryGetProcessCreationTime(pid);
+                if (start <= 0) return false;
                 var imagePath = SecurityValidation.GetProcessImagePath(pid);
-                if (string.IsNullOrEmpty(imagePath))
-                {
-                    // Can't resolve path - don't trust
-                    _allowlistVerificationCache[pid] = false;
+                if (string.IsNullOrEmpty(imagePath) ||
+                    !string.Equals(System.IO.Path.GetFileNameWithoutExtension(imagePath), stem, StringComparison.OrdinalIgnoreCase))
                     return false;
-                }
+                if (_allowlistVerificationCache.TryGetValue((pid, start), out var cached) &&
+                    string.Equals(cached.Path, imagePath, StringComparison.OrdinalIgnoreCase))
+                    return cached.Verified && SecurityValidation.TryGetProcessCreationTime(pid) == start;
 
                 // System processes (svchost, lsass, etc.) must be a signed binary in a Windows location
                 // that non-administrators cannot write. The process name ("stem") is attacker-chosen and
@@ -395,14 +377,17 @@ namespace Gnyida.Core
                     // Non-system allowlisted processes must be Authenticode signed
                     verified = _signerTrust != null && _signerTrust.IsSignedFile(imagePath!);
                 }
+                if (SecurityValidation.TryGetProcessCreationTime(pid) != start) return false;
+                if (_allowlistVerificationCache.Count >= MaxSignedInstances) _allowlistVerificationCache.Clear();
+                _allowlistVerificationCache[(pid, start)] = (imagePath!, verified);
             }
             catch (Exception ex)
             {
                 // Fail closed: verified stays false when the image cannot be resolved or checked.
                 BestEffort.Debug(ex, "AppNetworkPolicyMonitor.IsVerifiedAllowlistProcess");
+                return false;
             }
 
-            _allowlistVerificationCache[pid] = verified;
             return verified;
         }
 
