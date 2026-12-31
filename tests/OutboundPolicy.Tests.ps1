@@ -106,6 +106,56 @@ foreach ($choice in 'Balanced','Restricted','Emergency') {
     Assert-Policy ($permits.Count -eq 1 -and $permits[0].Program -eq 'C:\Gateway.exe' -and $permits[0].RemoteAddress[0] -eq 'Internet' -and $permits[0].RemotePort[0] -eq 443) "$choice gateway only"
     Assert-Rejection { New-InternetPermits $choice @() @() '' } '*unavailable*'
 }
+& {
+    $fixture=[IO.Path]::Combine([IO.Path]::GetTempPath(),[Guid]::NewGuid().ToString('N'))
+    $folder=Join-Path $fixture 'Apps\DriversGet'
+    $id='0123456789abcdef0123456789abcdef'
+    $marker=Join-Path $folder 'current.txt'
+    $exe=Join-Path $folder "$id\DriversGet.exe"
+    try {
+        [IO.Directory]::CreateDirectory((Split-Path $exe)) | Out-Null
+        [IO.File]::WriteAllText($exe,'changed')
+        [IO.File]::WriteAllLines($marker,[string[]]@($id,'0.1.2'))
+        Assert-Policy (!@(Get-ManagedProjects $fixture).Count) 'Changed executable accepted'
+        function Get-FileHash($LiteralPath,$Algorithm) {
+            if ($LiteralPath -eq $exe) { return [pscustomobject]@{Hash='05727b868d2ed49e4181147e7f43d88016b485ffb523016d83f7adfce88bbde4'} }
+            if ($LiteralPath -eq "$exe.config") { return [pscustomobject]@{Hash='734a0d0f3a57b978570b443d549d5a569de6245352f5f9ec98953a30f5a684db'} }
+            throw 'Unexpected asset'
+        }
+        Assert-Policy (!@(Get-ManagedProjects $fixture).Count) 'Missing DriversGet configuration accepted'
+        [IO.File]::WriteAllText("$exe.config",'fixture')
+        $managed=@(Get-ManagedProjects $fixture)
+        Assert-Policy ($managed.Count -eq 1 -and $managed[0].Path -eq $exe) 'Active DriversGet missing'
+        foreach ($choice in 'Balanced','Emergency','Restricted','Unrestricted') {
+            $items=@(New-InternetPermits $choice @() @() 'C:\Gateway.exe' $null $managed | Where-Object Program -eq $exe)
+            if ($choice -eq 'Unrestricted') {
+                Assert-Policy ($items.Count -eq 2 -and ($items.Protocol -join ',') -eq 'TCP,UDP') 'Managed project missing from default-deny permits'
+            } else { Assert-Policy (!$items.Count) 'Managed project bypassed site filter' }
+        }
+        foreach ($bad in '..\manual',('a'*32),'bad') {
+            [IO.File]::WriteAllLines($marker,[string[]]@($bad,'0.1.2'))
+            Assert-Policy (!@(Get-ManagedProjects $fixture).Count) 'Stale package accepted'
+        }
+        [IO.File]::Delete($marker)
+        Assert-Policy (!@(Get-ManagedProjects $fixture).Count) 'Manual copy accepted'
+    } finally {
+        foreach ($file in @($marker,$exe,"$exe.config")) { [IO.File]::Delete($file) }
+        foreach ($directory in @((Split-Path $exe),$folder,(Split-Path $folder),$fixture)) {
+            if ([IO.Directory]::Exists($directory)) { [IO.Directory]::Delete($directory) }
+        }
+    }
+}
+$releaseFixture=[pscustomobject]@{tag_name='v1.2.3';draft=$false;prerelease=$false;assets=@(
+    [pscustomobject]@{name='DriversGet.exe';state='uploaded';digest=('sha256:'+('a'*64))},
+    [pscustomobject]@{name='DriversGet.exe.config';state='uploaded';digest=('sha256:'+('b'*64))}
+)}
+Assert-Policy ((Convert-ProjectRelease $releaseFixture DriversGet.exe '1.2.3').Config -eq ('b'*64)) 'Valid release rejected'
+Assert-Policy (!(Convert-ProjectRelease $releaseFixture DriversGet.exe '1.2.4')) 'Version mismatch accepted'
+$releaseFixture.prerelease=$true
+Assert-Policy (!(Convert-ProjectRelease $releaseFixture DriversGet.exe '1.2.3')) 'Preview release accepted'
+$releaseFixture.prerelease=$false
+$releaseFixture.assets[1].digest=$null
+Assert-Policy (!(Convert-ProjectRelease $releaseFixture DriversGet.exe '1.2.3')) 'Missing config digest accepted'
 $peers=@(Get-GCenterPeers ([Net.IPAddress[]]@('140.82.121.6','185.199.110.133','127.0.0.1','10.0.0.1','::1','185.199.112.1','140.82.128.1')))
 Assert-Policy (($peers -join ',') -eq '140.82.121.6,185.199.110.133') 'GCenter peer boundaries'
 $store=[pscustomobject]@{Path='C:\Fixture\GCenter.exe';Peers=$peers}
@@ -125,6 +175,27 @@ Invoke-OutboundTransaction $Audit Unrestricted
 Assert-Policy ($script:rules[0].Enabled -eq 'True' -and $script:profiles[0].DefaultOutboundAction -eq 'Block') 'Default did not preserve existing permits'
 $current = [pscustomobject]@{Profiles=$script:profiles;ExistingAllows=@(Get-RuleInventory ($script:rules | Where-Object Action -eq Allow))}
 Assert-Policy ((Get-InternetStatus $current).Active) 'Installed readback'
+function Get-ManagedProfileProjects { $script:managedFixture }
+$script:managedFixture=@([pscustomobject]@{Path='C:\Fixture\first\DriversGet.exe'})
+Sync-ManagedProjects ($script:snapshot | ConvertFrom-Json)
+Assert-Policy ($script:rules.Count -eq 5) 'Refresh missed new package'
+$unchanged=$script:snapshot
+$script:fail=$true
+Sync-ManagedProjects ($script:snapshot | ConvertFrom-Json)
+Assert-Policy ($unchanged -ceq $script:snapshot) 'Idle refresh changed policy'
+$script:managedFixture[0].Path='C:\Fixture\updated\DriversGet.exe'
+Assert-Rejection { Sync-ManagedProjects ($script:snapshot | ConvertFrom-Json) } '*Fixture write failure*'
+Assert-Policy (($script:snapshot | ConvertFrom-Json).ManagedPending -and $script:rules.Count -eq 3) 'Interrupted update leaked old permits'
+$script:fail=$false
+Sync-ManagedProjects ($script:snapshot | ConvertFrom-Json)
+Assert-Policy (@($script:rules | Where-Object Program -eq $script:managedFixture[0].Path).Count -eq 2) 'Refresh retry failed'
+$current.ExistingAllows=@(Get-RuleInventory ($script:rules | Where-Object Action -eq Allow))
+Assert-Policy ((Get-InternetStatus $current).Active) 'Refresh lost active status'
+$script:managedFixture=@()
+Sync-ManagedProjects ($script:snapshot | ConvertFrom-Json)
+Assert-Policy ($script:rules.Count -eq 3) 'Removal left permits'
+$script:managedFixture=@([pscustomobject]@{Path='C:\Fixture\updated\DriversGet.exe'})
+Sync-ManagedProjects ($script:snapshot | ConvertFrom-Json)
 $previous = $script:snapshot | ConvertFrom-Json
 Restore-OutboundState $previous -KeepDeny
 Assert-Policy ($script:profiles[0].DefaultOutboundAction -eq 'Block') 'Default opened on switch'
@@ -142,11 +213,14 @@ foreach ($choice in 'Emergency','Restricted','Balanced','Unrestricted') {
     Assert-Policy (!$script:activated -and !$script:digest -and $script:snapshot) 'Old gateway still active'
     Assert-Policy ($script:rules.Count -eq 2 -and $script:rules[0].Enabled -eq 'True' -and $script:rules[1].Action -eq 'Block') 'Old policy leaked or foreign rules changed'
     Invoke-OutboundTransaction $Audit $choice $previous
+    if ($choice -ne 'Unrestricted') { Sync-ManagedProjects ($script:snapshot | ConvertFrom-Json) }
     Assert-Policy ($script:activated -ne $previous.Prefix -and $script:rules.Count -eq 3) 'Rules accumulated on mode switch'
 }
 # Manual Windows reset already removed all owned rules and restored profile defaults.
 $script:rules = @($script:rules[0],$script:rules[1])
 Set-NetFirewallProfile -Name Domain,Private,Public -DefaultOutboundAction Allow -LogBlocked False
+Sync-ManagedProjects ($script:snapshot | ConvertFrom-Json)
+Assert-Policy ($script:rules.Count -eq 2) 'Refresh reversed a manual reset'
 Restore-OutboundState ($script:snapshot | ConvertFrom-Json)
 Assert-Policy (!$script:activated -and !$script:digest) 'Stale activation after external restore'
 Assert-Policy (!$script:snapshot -and $script:profiles[0].DefaultOutboundAction -eq 'Allow') 'Did not recover pre-install state'

@@ -600,12 +600,12 @@ html.theme-light ::-webkit-scrollbar-thumb { background: rgba(0,0,0,.18); backgr
                     <h3 id="filter-label">Internet access</h3>
                     <p id="internet-state">Unrestricted selected by default. Checking Windows Firewall...</p>
                     <div class="internet-modes" role="group" aria-label="Machine-wide Internet mode">
-                        <button class="btn" aria-pressed="true" id="mode-Unrestricted" onclick="changeInternet('Unrestricted')">Unrestricted<small>Existing permits + general browsing</small></button>
+                        <button class="btn" aria-pressed="true" id="mode-Unrestricted" onclick="changeInternet('Unrestricted')">Unrestricted<small>Existing permits, browsing and GCenter apps</small></button>
                         <button class="btn" aria-pressed="false" id="mode-Balanced" onclick="changeInternet('Balanced')">Balanced<small>8,112 hosts including mail, news and shopping</small></button>
                         <button class="btn" aria-pressed="false" id="mode-Restricted" onclick="changeInternet('Restricted')">Restricted<small>7,886 hosts including health and transport</small></button>
                         <button class="btn" aria-pressed="false" id="mode-Emergency" onclick="changeInternet('Emergency')">Emergency<small>7,753 government and banking hosts</small></button>
                     </div>
-                    <p>Every mode blocks outbound traffic without a permit. Changes affect all users. Balanced, Restricted and Emergency suspend other local outbound permits. Reapply legacy modes after upgrading. Use the filtered browser in these modes. Apps, updates or VPNs may disconnect. Windows will request administrator approval.</p>
+                    <p>Every mode blocks outbound traffic without a permit. Changes affect all users. Balanced, Restricted and Emergency suspend other local outbound permits. Unrestricted refreshes verified GCenter project permits automatically. Reapply legacy modes after upgrading. Use the filtered browser in these modes. Apps, updates or VPNs may disconnect. Windows will request administrator approval.</p>
                     <button class="btn" id="emergency-launch" hidden style="display:none" onclick="changeInternet('Browser')">Open filtered browser and site list</button>
                     <button class="btn" onclick="changeInternet('Restore')">Restore previous firewall settings</button>
                     <p id="internet-result" role="status"></p>

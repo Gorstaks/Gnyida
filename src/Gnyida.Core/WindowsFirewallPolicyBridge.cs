@@ -33,6 +33,8 @@ namespace Gnyida.Core
             // No journal creation, ACL changes or policy request in the outbound audit path.
             if (operation == "OutboundAudit" && store == null && ruleName == null)
                 return await RunHostAsync(null, ct).ConfigureAwait(false);
+            if (operation == "RefreshManagedProjects" && store == null && ruleName == null)
+                return await RunHostAsync(null, ct, refresh: true).ConfigureAwait(false);
             if (operation != "Apply" && operation != "Restore" && operation != "Approve" && operation != "Revoke")
                 throw new ArgumentException("Unsupported firewall operation", nameof(operation));
             if ((operation == "Approve" || operation == "Revoke") && (store != "PersistentStore" && store != "localhost"))
@@ -93,12 +95,12 @@ namespace Gnyida.Core
             finally { gate.Release(); }
         }
 
-        private async Task<string> RunHostAsync(string? request, CancellationToken ct)
+        private async Task<string> RunHostAsync(string? request, CancellationToken ct, bool refresh = false)
         {
                 var start = CreateHostStartInfo(_installDirectory, request ?? string.Empty);
                 if (request == null)
                 {
-                    start.Arguments = "--outbound-audit";
+                    start.Arguments = refresh ? "--internet RefreshManagedProjects" : "--outbound-audit";
                     start.EnvironmentVariables.Remove(RequestVariable);
                 }
                 using var child = Process.Start(start) ?? throw new InvalidOperationException("Could not start Windows firewall management");
@@ -118,6 +120,7 @@ namespace Gnyida.Core
                     await combined.ConfigureAwait(false);
                     if (child.ExitCode != 0) throw new InvalidOperationException("Windows firewall policy management failed: " + await stderr.ConfigureAwait(false));
                     var output = await stdout.ConfigureAwait(false);
+                    if (refresh) return output;
                     using var document = JsonDocument.Parse(output); // Validate before callers inspect it.
                     return output;
                 }

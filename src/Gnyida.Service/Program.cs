@@ -407,6 +407,7 @@ namespace Gnyida.Service
                     services.AddSingleton<IWindowsFirewallPolicyBridge, WindowsFirewallPolicyBridge>();
                     services.AddSingleton<FirewallPolicyStatus>();
                     services.AddHostedService<LocalFirewallPolicyService>();
+                    services.AddHostedService<ManagedProjectRefreshService>();
 
                     // Compiled defaults + DPAPI config.enc only. Disk JSON is not bound.
                     var config = new GnyidaConfig();

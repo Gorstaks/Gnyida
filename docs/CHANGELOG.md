@@ -1,5 +1,9 @@
 # Changelog
 
+## [4.5.9] - 2026-12-31
+- In active Unrestricted mode, refresh GCenter project permits on startup and roughly every 90 seconds. Remove stale permits on package changes and retry interrupted updates without per-app prompts.
+- Verify recognized portable packages and cached installers against embedded or official GitHub release hashes. Unknown versions can require another cycle and network access. No new project permissions in filtered modes.
+
 ## [4.5.8] - 2026-12-31
 - Invalidate the previous gateway and verify removal of recorded permits in both firewall stores when changing modes. Retain recovery data if cleanup fails.
 - Balanced and Unrestricted check Desktop\Extras\Store\GCenter.exe against the 0.1.8 release hash when applying policy. Permit TCP 443 to selected GitHub IPv4 addresses for that path. Reapply after moving or updating the executable. Windows Firewall does not continuously verify its hash.

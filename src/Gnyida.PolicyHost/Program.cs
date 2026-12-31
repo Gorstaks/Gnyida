@@ -36,7 +36,7 @@ namespace Gnyida.PolicyHost
             bool audit = args.Length == 1 && args[0] == "--outbound-audit";
             string? mode = args.Length == 2 && args[0] == "--internet" ? args[1] : null;
             bool emergency = args.Length == 1 && args[0] == "--emergency-browser";
-            if (mode != null && !new[] { "Install", "Uninstall", "Restore", "Unrestricted", "Balanced", "Restricted", "Emergency", "Inspect" }.Contains(mode)) return 2;
+            if (mode != null && !new[] { "Install", "Uninstall", "Restore", "Unrestricted", "Balanced", "Restricted", "Emergency", "Inspect", "RefreshManagedProjects" }.Contains(mode)) return 2;
             if (!emergency && mode == null && !audit && (args.Length != 1 || args[0] != "--firewall-policy"))
             {
                 stderr.WriteLine("Gnyida.PolicyHost is started only by the Gnyida service.");
