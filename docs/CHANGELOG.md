@@ -1,5 +1,10 @@
 # Changelog
 
+## [4.5.7] - 2026-12-31
+- Add temporary access to selected sign-in, media, upload and download hosts across all three filtered modes. Move twelve previous direct permits into dependency rules.
+- Aggregate blocked hostnames in the gateway console without prompts or persistent browsing logs. Restart the filtered browser and gateway after updating.
+- Coverage is partial. A temporary permit applies throughout the gateway session and cannot identify the requesting tab.
+
 ## [4.5.6] - 2026-12-31
 - Emergency includes all 7,753 directory hosts automatically. Restricted includes 7,888 hosts and Balanced includes 8,124. The filtered browser starts with a searchable list.
 - Replace direct browser permits in filtered modes with gateway-only web access. The gateway checks exact CONNECT and TLS names before DNS resolution. Static destination IP pinning is removed.

@@ -9,8 +9,8 @@ Every active mode sets the outbound default to Block on Domain, Private and Publ
 | Mode | Permissions beyond DHCP, IPv6 discovery, DNS and time |
 | --- | --- |
 | Unrestricted | Existing permits plus general browser, service and signed application rules. An app with no matching permit can still be offline. |
-| Balanced | 8,124 exact hosts including Restricted plus mail, search, work, news, development, shopping and entertainment. |
-| Restricted | 7,888 exact hosts including Emergency plus health, reference, education, weather and transport. |
+| Balanced | 8,112 exact hosts including Restricted plus mail, search, work, news, development, shopping and entertainment. |
+| Restricted | 7,886 exact hosts including Emergency plus health, reference, education, weather and transport. |
 | Emergency | All 7,753 directory hosts for government and banking. |
 
 Other than Unrestricted, these modes suspend existing enabled local outbound permits. Explicit block rules are preserved. Managed policies, incomplete local inventory, disabled profiles and missing DNS can prevent deployment. The resolver service is scoped to current DNS addresses on TCP/UDP 53 and TCP 443/853. Windows Time uses UDP 123, with a service-scoped fallback if regional addresses differ. These infrastructure exceptions remain in Emergency.
@@ -20,6 +20,16 @@ Unrestricted checks exact signer identities for detected ChatGPT, Codex, WebView
 After upgrading, reapply a filtered mode once to replace legacy permits. Use Open filtered browser and site list to launch a separate Chrome or Edge profile on a randomly assigned loopback port. Keep the console window open. The browser handles authentication and normal TLS verification. The gateway checks CONNECT and the TLS ClientHello name without terminating TLS. It rejects missing, fragmented or encrypted greetings and mismatched names. Unsupported redirects, third-party resources, IP changes and ECH can prevent login or page loading. It cannot verify encrypted request contents or prevent every abuse of an approved site. Neither the system proxy nor the hosts file is changed.
 
 The original Croatian sites are gov.hr, nias.gov.hr, mojprofil.gov.hr, pretinac.gov.hr, vlada.gov.hr, www.hnb.hr, www.zaba.hr, e-zaba.zaba.hr, www.pbz.hr, www.erstebank.hr and george.erstebank.hr. Sources include [e-Građani](https://gov.hr/), [NIAS](https://nias.gov.hr/), [HNB](https://www.hnb.hr/), [Zaba](https://www.zaba.hr/home/), [PBZ](https://www.pbz.hr/) and [Erste](https://www.erstebank.hr/). The original list is included in every filtered mode.
+
+### Temporary dependencies in 4.5.7
+
+SiteDependencies.cs maps exact parent hosts to auxiliary hosts. The start page shows direct sites only. Twelve former direct entries now require a mapped parent. After forwarding a matching parent TLS greeting to a connected server, the gateway allows new connections to its mapped hosts for 120 seconds. It checks the active mode and exact TLS name on auxiliary connections too. Auxiliary traffic cannot renew the window. Existing connections may continue. Restart the gateway after updating.
+
+This is a gateway-wide time window. A local client can initiate a parent connection or use another tab's window. The gateway cannot verify the initiating page, HTTP path, upload contents or completion of browser certificate validation. Unmapped dependencies stay blocked. Known tracking hosts are denied, but first-party tracking and advertising inside approved content remain possible. No automatic discovery grants access.
+
+Every minute the gateway prints at most ten frequently blocked hostnames from up to 128 distinct denied CONNECT names. It clears the counters each interval. No URLs, query strings, credentials or page contents are logged. These names are diagnostic hints only.
+
+Sources include [GOV.UK assets](https://docs.publishing.service.gov.uk/manual/assets.html), [Singapore government](https://www.gov.sg/), [IRS](https://www.irs.gov/), [Erste](https://www.erstebank.hr/), [Bank of America](https://www.bankofamerica.com/), [Capital One](https://www.capitalone.com/), [U.S. Bank](https://www.usbank.com/), [PNC](https://www.pnc.com/), [Wells Fargo](https://www.wellsfargo.com/), [Wikimedia Commons](https://www.mediawiki.org/wiki/Wikimedia_Commons/en), [GitHub downloads](https://docs.github.com/en/actions/reference/runners/self-hosted-runners) and [GitHub uploads](https://docs.github.com/en/rest/releases/assets). Coverage is selective. Sign-ins, uploads, media and delayed requests can still fail.
 
 ### Site lists
 

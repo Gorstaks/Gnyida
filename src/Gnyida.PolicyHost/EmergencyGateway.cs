@@ -33,14 +33,21 @@ namespace Gnyida.PolicyHost
             return sites;
         }
 
-        internal static string? Destination(string request, HashSet<string> sites)
+        internal static string? Destination(string request, HashSet<string> sites, SiteDependencies? rules = null)
         {
             var parts = request.Split(' ');
             if (parts.Length != 3 || parts[0] != "CONNECT" ||
                 (parts[2] != "HTTP/1.1" && parts[2] != "HTTP/1.0") ||
                 !parts[1].EndsWith(":443", StringComparison.Ordinal)) return null;
             var host = parts[1].Substring(0, parts[1].Length - 4);
-            return sites.Contains(host) ? host.ToLowerInvariant() : null;
+            if (host.Length > 253 || host.EndsWith(".", StringComparison.Ordinal) ||
+                host.Any(c => !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '.')) ||
+                Uri.CheckHostName(host) != UriHostNameType.Dns) return null;
+            host = host.ToLowerInvariant();
+            if (rules == null) return sites.Contains(host) ? host : null;
+            if (rules.Allowed(host, sites)) return host;
+            rules.Denied(host);
+            return null;
         }
 
         // Accept one complete TLS ClientHello with one exact server name. Reject ambiguous,
@@ -89,7 +96,7 @@ namespace Gnyida.PolicyHost
             return bytes;
         }
 
-        private static async Task Tunnel(TcpClient client, HashSet<string> sites, byte[] index, Func<bool> active)
+        private static async Task Tunnel(TcpClient client, HashSet<string> sites, byte[] index, Func<bool> active, SiteDependencies rules)
         {
             using (client)
             using (var deadline = new Timer(_ => client.Close(), null, 15000, Timeout.Infinite))
@@ -113,7 +120,7 @@ namespace Gnyida.PolicyHost
                     await browser.WriteAsync(index, 0, index.Length);
                     return;
                 }
-                var name = Destination(line, sites);
+                var name = Destination(line, sites, rules);
                 var reply = Encoding.ASCII.GetBytes(name == null ? "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n" :
                     "HTTP/1.1 200 Connection Established\r\n\r\n");
                 browser.Write(reply, 0, reply.Length);
@@ -126,13 +133,14 @@ namespace Gnyida.PolicyHost
                 using var server = new TcpClient();
                 using var limit = new Timer(_ => server.Close(), null, 10000, Timeout.Infinite);
                 var ip = (await Dns.GetHostAddressesAsync(name)).FirstOrDefault(PublicV4);
-                if (ip == null || !active()) return;
+                if (ip == null || !active() || !rules.Allowed(name, sites)) return;
                 await server.ConnectAsync(ip, 443);
                 limit.Change(Timeout.Infinite, Timeout.Infinite);
                 deadline.Change(Timeout.Infinite, Timeout.Infinite);
                 var remote = server.GetStream();
                 await remote.WriteAsync(head, 0, head.Length);
                 await remote.WriteAsync(hello, 0, hello.Length);
+                rules.Connected(name);
                 var up = browser.CopyToAsync(remote);
                 var down = remote.CopyToAsync(browser);
                 await Task.WhenAny(up, down, Task.Delay(TimeSpan.FromMinutes(30)));
@@ -182,13 +190,23 @@ namespace Gnyida.PolicyHost
                 using var process = Process.Start(new ProcessStartInfo(browser,
                     "--user-data-dir=\"" + dir + "\" --no-first-run --disable-extensions --disable-quic --proxy-server=http://127.0.0.1:" +
                     port + " http://127.0.0.1:" + port + "/") { UseShellExecute = false });
+                var clock = Stopwatch.StartNew();
+                var rules = new SiteDependencies(sites, () => clock.ElapsedMilliseconds);
+                using var summary = new Timer(_ => {
+                    var lines = rules.Summary();
+                    if (lines.Length != 0)
+                    {
+                        try { Console.WriteLine("Blocked hosts in the last minute: " + string.Join(", ", lines)); }
+                        catch (IOException) { }
+                    }
+                }, null, 60000, 60000);
                 var slots = new SemaphoreSlim(48);
                 while (true)
                 {
                     var socket = listener.AcceptTcpClient();
                     if (!slots.Wait(0)) { socket.Close(); continue; }
                     _ = Task.Run(async () => {
-                        try { await Tunnel(socket, sites, index, active); }
+                        try { await Tunnel(socket, sites, index, active, rules); }
                         catch (Exception ex) { Trace.WriteLine(ex.GetType().Name); }
                         finally { slots.Release(); }
                     });

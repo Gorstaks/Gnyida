@@ -22,8 +22,8 @@ public sealed class InternetFilterAuditTests
         Assert.Equal(7753, emergency.Count);
         Assert.DoesNotContain("www.who.int", emergency);
         var restricted = EmergencyGateway.Catalog("Restricted", hosts);
-        Assert.Equal(7888, restricted.Count);
-        Assert.Equal(8124, EmergencyGateway.Catalog("Balanced", hosts).Count);
+        Assert.Equal(7886, restricted.Count);
+        Assert.Equal(8112, EmergencyGateway.Catalog("Balanced", hosts).Count);
         Assert.Contains("www.who.int", restricted);
         Assert.DoesNotContain("github.com", restricted);
         Assert.Contains("github.com", EmergencyGateway.Catalog("Balanced", hosts));
@@ -33,6 +33,40 @@ public sealed class InternetFilterAuditTests
         {
             Assert.Contains(host, hosts);
             Assert.Equal(host, EmergencyGateway.Destination("CONNECT " + host + ":443 HTTP/1.1", emergency));
+        }
+    }
+
+    [Fact]
+    public void DependenciesAreExactTemporaryAndSessionScoped()
+    {
+        long now = 0;
+        foreach (var mode in new[] { "Emergency", "Restricted", "Balanced" })
+        {
+            var sites = EmergencyGateway.Catalog(mode, new[] { "www.gov.uk", "www.erstebank.hr" });
+            var rules = new SiteDependencies(sites, () => now);
+            string? Request(string host) => EmergencyGateway.Destination("CONNECT " + host + ":443 HTTP/1.1", sites, rules);
+            const string asset = "assets.publishing.service.gov.uk";
+            Assert.Null(Request(asset));
+            Assert.Null(Request(asset));
+            Assert.Equal(new[] { asset + " (2)" }, rules.Summary());
+            Assert.Empty(rules.Summary());
+            rules.Connected("www.gov.uk");
+            Assert.Equal(asset, Request(asset));
+            Assert.Null(Request(asset + ".evil.example"));
+            Assert.Null(Request("cdn.erstegroup.com"));
+            Assert.Null(Request("www.google-analytics.com"));
+            Assert.False(new SiteDependencies(sites, () => now).Allowed(asset, sites));
+            rules.Connected("en.wikipedia.org");
+            rules.Connected("github.com");
+            Assert.Equal(mode != "Emergency", Request("upload.wikimedia.org") != null);
+            Assert.Equal(mode == "Balanced", Request("github.githubassets.com") != null);
+            Assert.Equal(mode == "Balanced", Request("uploads.github.com") != null);
+            now += 119999;
+            rules.Connected(asset);
+            now++;
+            Assert.Null(Request(asset));
+            for (int i = 0; i < 200; i++) Assert.Null(Request("test" + i + ".example"));
+            Assert.Equal(10, rules.Summary().Length);
         }
     }
 

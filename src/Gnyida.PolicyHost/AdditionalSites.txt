@@ -66,11 +66,9 @@ Restricted ta.wikipedia.org
 Restricted te.wikipedia.org
 Restricted tfl.gov.uk
 Restricted th.wikipedia.org
-Restricted tile.openstreetmap.org
 Restricted tools.usps.com
 Restricted tr.wikipedia.org
 Restricted uk.wikipedia.org
-Restricted upload.wikimedia.org
 Restricted ur.wikipedia.org
 Restricted vi.wikipedia.org
 Restricted www.airport-zagreb.hr
@@ -140,8 +138,6 @@ Restricted www.wiktionary.org
 Restricted www.worldbank.org
 Restricted www.zet.hr
 Restricted zh.wikipedia.org
-Balanced aadcdn.msauth.net
-Balanced aadcdn.msftauth.net
 Balanced account.apple.com
 Balanced account.live.com
 Balanced account.microsoft.com
@@ -155,7 +151,6 @@ Balanced app.fastmail.com
 Balanced app.slack.com
 Balanced app.zoom.us
 Balanced auth.openai.com
-Balanced avatars.githubusercontent.com
 Balanced aws.amazon.com
 Balanced bitbucket.org
 Balanced bolt.eu
@@ -181,22 +176,17 @@ Balanced drive.proton.me
 Balanced duckduckgo.com
 Balanced edition.cnn.com
 Balanced elpais.com
-Balanced fonts.googleapis.com
-Balanced fonts.gstatic.com
 Balanced gemini.google.com
 Balanced github.com
-Balanced github.githubassets.com
 Balanced gitlab.com
 Balanced go.dev
 Balanced help.openai.com
 Balanced hrt.hr
 Balanced html.duckduckgo.com
 Balanced hub.docker.com
-Balanced i.ytimg.com
 Balanced idmsa.apple.com
 Balanced keep.google.com
 Balanced learn.microsoft.com
-Balanced lh3.googleusercontent.com
 Balanced login.live.com
 Balanced login.microsoftonline.com
 Balanced login.yahoo.com
@@ -231,7 +221,6 @@ Balanced sheets.google.com
 Balanced signal.org
 Balanced slack.com
 Balanced slides.google.com
-Balanced ssl.gstatic.com
 Balanced stackexchange.com
 Balanced stackoverflow.com
 Balanced store.steampowered.com
@@ -309,7 +298,6 @@ Balanced www.google.es
 Balanced www.google.fr
 Balanced www.google.hr
 Balanced www.google.it
-Balanced www.gstatic.com
 Balanced www.hgspot.hr
 Balanced www.hrt.hr
 Balanced www.icloud.com
