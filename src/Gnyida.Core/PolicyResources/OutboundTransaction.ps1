@@ -84,7 +84,7 @@ function Invoke-OutboundTransaction($Audit, [string]$InternetMode = '', $Prior =
     $state = [pscustomobject]@{Version=1; Prefix=$prefix; ReviewId=$ReviewId; Profiles=@(Get-LocalProfiles)
         InternetMode=$InternetMode; Existing=$saved; Suspended=@($suspend | ForEach-Object Name);
         Expected=@($Audit.Plan.Proposed | ForEach-Object { $prefix + $_.Id }); StartedUtc=[DateTime]::UtcNow.ToString('o'); Mode=$Mode}
-    if ($InternetMode -eq 'Emergency') { $state | Add-Member -NotePropertyName EmergencySites -NotePropertyValue @($EmergencySites) }
+    if ($InternetMode -in 'Emergency','Balanced','Restricted') { $state | Add-Member -NotePropertyName SitePolicy -NotePropertyValue 1 }
     if ($Prior) { $state.Profiles = $Prior.Profiles }
     if (!(Test-Path -LiteralPath $stateKey)) { New-Item -Path $stateKey | Out-Null }
     $payload = ConvertTo-Json $state -Depth 8 -Compress

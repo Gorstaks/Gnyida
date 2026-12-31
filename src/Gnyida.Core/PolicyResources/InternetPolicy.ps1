@@ -41,27 +41,25 @@ function Get-ReviewedPrograms {
     }
 }
 
-function New-InternetPermits($Choice,$Browsers,$Apps,$Gateway,$Servers) {
+function New-InternetPermits($Choice,$Browsers,$Apps,$Gateway) {
     $hostPath = Join-Path ([Environment]::SystemDirectory) 'svchost.exe'
     function Permit($Id,$Program,$Protocol,$Ports,$Peers,$Service) {
         $p = [ordered]@{Id=$Id;Program=$Program;Protocol=$Protocol;RemotePort=@($Ports);RemoteAddress=@($Peers)}
         if ($Service) { $p.Service=$Service }
         [pscustomobject]$p
     }
-    if ($Choice -eq 'Emergency') {
-        if (!$Servers.Count -or !$Gateway) { throw 'Emergency sites unavailable. No general web fallback.' }
-        Permit 'Croatia' $Gateway TCP 443 @(Get-ExactPeers $Servers) $null
+    if ($Choice -in 'Balanced','Restricted','Emergency') {
+        if (!$Gateway) { throw 'Site gateway unavailable.' }
+        Permit 'SiteGateway' $Gateway TCP 443 Internet $null
         return
     }
-    if ($Choice -notin 'Unrestricted','Balanced','Restricted') { throw 'Unknown Internet mode' }
-    $ports = if ($Choice -eq 'Restricted') { 443 } else { 80,443 }
+    if ($Choice -ne 'Unrestricted') { throw 'Unknown Internet mode' }
+    $ports = 80,443
     $i=0
     foreach ($b in $Browsers) { Permit "Browser-$i" $b.Path TCP $ports Any $null; $i++ }
     foreach ($svc in 'wuauserv','DoSvc','BITS','CryptSvc') {
-        if ($Choice -eq 'Restricted' -and $svc -in 'BITS','DoSvc') { continue }
         Permit "Windows-$svc" $hostPath TCP $ports Any $svc
     }
-    if ($Choice -eq 'Restricted') { return }
     Permit 'Push' $hostPath TCP 443 Any WpnService
     foreach ($app in $Apps) {
         Permit "App-$i" $app.Path TCP 443 Any $null
@@ -94,13 +92,11 @@ function Get-InternetPlan($Choice) {
     }
     $browsers = @(Get-MachineBrowsers)
     $apps = @()
-    $servers = @()
-    if ($Choice -in 'Unrestricted','Balanced') { $apps=@(Get-ReviewedPrograms) }
-    if ($Choice -eq 'Emergency') {
-        if (!@($browsers | Where-Object Product -in 'Google Chrome','Microsoft Edge').Count) { throw 'Emergency requires verified Chrome or Edge.' }
-        $servers = @($EmergencyAddresses)
-    } elseif (!$browsers.Count -and $Choice -ne 'Unrestricted') { throw 'No verified machine browser available.' }
-    $rules = @(New-InternetPermits $Choice $browsers $apps $GatewayPath $servers)
+    if ($Choice -eq 'Unrestricted') { $apps=@(Get-ReviewedPrograms) }
+    if ($Choice -in 'Balanced','Restricted','Emergency') {
+        if (!@($browsers | Where-Object Product -in 'Google Chrome','Microsoft Edge').Count) { throw 'Site filtering requires verified Chrome or Edge.' }
+    }
+    $rules = @(New-InternetPermits $Choice $browsers $apps $GatewayPath)
     $report.Plan.Proposed = @($report.Plan.Proposed) + $rules
     $report.Plan.Preset = $Choice
     $report.ReviewId = Get-PolicyDigest $report.Plan

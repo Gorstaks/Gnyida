@@ -73,4 +73,7 @@
   <ItemGroup>
     <EmbeddedResource Include="../../src/Gnyida.PolicyHost/EmergencySites.txt" LogicalName="EmergencySites.txt" />
   </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../src/Gnyida.PolicyHost/AdditionalSites.txt" LogicalName="AdditionalSites.txt" />
+  </ItemGroup>
 </Project>

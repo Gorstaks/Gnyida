@@ -600,13 +600,13 @@ html.theme-light ::-webkit-scrollbar-thumb { background: rgba(0,0,0,.18); backgr
                     <h3 id="filter-label">Internet access</h3>
                     <p id="internet-state">Unrestricted selected by default. Checking Windows Firewall...</p>
                     <div class="internet-modes" role="group" aria-label="Machine-wide Internet mode">
-                        <button class="btn" aria-pressed="true" id="mode-Unrestricted" onclick="changeInternet('Unrestricted')">Unrestricted<small>Existing permits + Balanced</small></button>
-                        <button class="btn" aria-pressed="false" id="mode-Balanced" onclick="changeInternet('Balanced')">Balanced<small>Browsers, selected apps and services</small></button>
-                        <button class="btn" aria-pressed="false" id="mode-Restricted" onclick="changeInternet('Restricted')">Restricted<small>Browser HTTPS and essential services</small></button>
-                        <button class="btn" aria-pressed="false" id="mode-Emergency" onclick="changeInternet('Emergency')">Emergency<small>Choose government and banking sites worldwide</small></button>
+                        <button class="btn" aria-pressed="true" id="mode-Unrestricted" onclick="changeInternet('Unrestricted')">Unrestricted<small>Existing permits + general browsing</small></button>
+                        <button class="btn" aria-pressed="false" id="mode-Balanced" onclick="changeInternet('Balanced')">Balanced<small>8,124 hosts including mail, news and shopping</small></button>
+                        <button class="btn" aria-pressed="false" id="mode-Restricted" onclick="changeInternet('Restricted')">Restricted<small>7,888 hosts including health and transport</small></button>
+                        <button class="btn" aria-pressed="false" id="mode-Emergency" onclick="changeInternet('Emergency')">Emergency<small>7,753 government and banking hosts</small></button>
                     </div>
-                    <p>Every mode blocks outbound traffic without a permit. Changes affect all users. Balanced, Restricted and Emergency suspend other local outbound permits. Apps, updates or VPNs may disconnect. Windows will request administrator approval.</p>
-                    <button class="btn" id="emergency-launch" hidden style="display:none" onclick="changeInternet('Browser')">Open emergency browser</button>
+                    <p>Every mode blocks outbound traffic without a permit. Changes affect all users. Balanced, Restricted and Emergency suspend other local outbound permits. Reapply legacy modes after upgrading. Use the filtered browser in these modes. Apps, updates or VPNs may disconnect. Windows will request administrator approval.</p>
+                    <button class="btn" id="emergency-launch" hidden style="display:none" onclick="changeInternet('Browser')">Open filtered browser and site list</button>
                     <button class="btn" onclick="changeInternet('Restore')">Restore previous firewall settings</button>
                     <p id="internet-result" role="status"></p>
                 </section><p id="loss-check" role="status"></p><div id="ops-grid"><div class="empty-state">Loading metrics...</div></div></div>
@@ -1716,7 +1716,7 @@ function renderInternetPreview(audit) {
     label.textContent = name + ' / ' + (current ? current.State : 'Enforcement unverified') +
         (current && current.Active ? ' / Unmatched outbound traffic blocked' : ' / Check before relying on protection');
     var launch = document.getElementById('emergency-launch');
-    launch.hidden = !(current && current.Active && name === 'Emergency');
+    launch.hidden = !(current && current.Active && ['Balanced','Restricted','Emergency'].includes(name));
     launch.style.display = launch.hidden ? 'none' : 'inline-flex';
 }
 function loadOps() {

@@ -1,5 +1,10 @@
 # Changelog
 
+## [4.5.6] - 2026-12-31
+- Emergency includes all 7,753 directory hosts automatically. Restricted includes 7,888 hosts and Balanced includes 8,124. The filtered browser starts with a searchable list.
+- Replace direct browser permits in filtered modes with gateway-only web access. The gateway checks exact CONNECT and TLS names before DNS resolution. Static destination IP pinning is removed.
+- Reapply an existing filtered mode after upgrading. Unlisted login or content hosts may prevent some sites from loading.
+
 ## [4.5.5] - 2026-12-31
 - Emergency now offers a searchable directory of 7,753 exact hosts across 188 jurisdiction codes. Choose up to 16 per deployment. Coverage varies and some services need additional login hosts.
 - Store the selection with the firewall recovery snapshot. Resolve only selected sites and open the first in the emergency browser.

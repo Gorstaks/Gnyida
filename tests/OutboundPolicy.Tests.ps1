@@ -91,14 +91,11 @@ Assert-Policy (!$script:snapshot -and $script:profiles[2].DefaultOutboundAction 
 . (Join-Path $PSScriptRoot '..\src\Gnyida.Core\PolicyResources\InternetPolicy.ps1')
 $browser = [pscustomobject]@{Path='C:\Program Files\Chrome\chrome.exe'}
 $client = [pscustomobject]@{Path='C:\Program Files\Example\ChatGPT.exe';Name='ChatGPT.exe'}
-$balanced = @(New-InternetPermits Balanced @($browser) @($client) '' @())
-$restricted = @(New-InternetPermits Restricted @($browser) @($client) '' @())
-$emergency = @(New-InternetPermits Emergency @($browser) @($client) 'C:\Gateway.exe' @('192.0.2.1'))
-Assert-Policy (@($balanced | Where-Object Program -eq $client.Path).Count -eq 1) 'Balanced app scope'
-Assert-Policy (@($balanced | Where-Object Service -eq 'WpnService').Count -eq 1) 'Push scope'
-Assert-Policy (!@($restricted | Where-Object { $_.Program -eq $client.Path -or $_.RemotePort -contains 80 }).Count) 'Restricted web scope'
-Assert-Policy ($emergency.Count -eq 1 -and $emergency[0].Program -eq 'C:\Gateway.exe' -and $emergency[0].RemoteAddress[0] -eq '192.0.2.1') 'Emergency fallback'
-Assert-Rejection { New-InternetPermits Emergency @() @() 'C:\Gateway.exe' @() } '*unavailable*'
+foreach ($choice in 'Balanced','Restricted','Emergency') {
+    $permits = @(New-InternetPermits $choice @($browser) @($client) 'C:\Gateway.exe')
+    Assert-Policy ($permits.Count -eq 1 -and $permits[0].Program -eq 'C:\Gateway.exe' -and $permits[0].RemoteAddress[0] -eq 'Internet' -and $permits[0].RemotePort[0] -eq 443) "$choice gateway only"
+    Assert-Rejection { New-InternetPermits $choice @() @() '' } '*unavailable*'
+}
 function Set-ItemProperty($LiteralPath,$Name,$Value) {
     if ($Name -eq 'Activated') { $script:activated=$Value }
     if ($Name -eq 'RuleDigest') { $script:digest=$Value }

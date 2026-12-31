@@ -1,6 +1,6 @@
 # Outbound policy review
 
-## Internet access in 4.5.4
+## Internet access
 
 The default-selected Windows Firewall setup task requests Unrestricted on first installation or upgrade from an older release. It keeps an existing Gnyida mode and declines to replace a pre-existing default-deny policy automatically. Clear the setup task to skip. With silent setup, /MERGETASKS="!internetfilter" excludes this task. Installer completion alone does not establish activation. Check the dashboard for Active status.
 
@@ -8,22 +8,22 @@ Every active mode sets the outbound default to Block on Domain, Private and Publ
 
 | Mode | Permissions beyond DHCP, IPv6 discovery, DNS and time |
 | --- | --- |
-| Unrestricted | Existing permits plus the Balanced rules. An app with no matching permit can still be offline. |
-| Balanced | Machine Chrome, Edge and Firefox on TCP 80/443. Selected Windows update, certificate and push services. Detected signed communication, developer and VPN apps. |
-| Restricted | Machine browsers on TCP 443 plus Windows Update and certificate services on TCP 443. |
-| Emergency | Only the local emergency gateway for web traffic, on TCP 443 to IPv4 addresses resolved for up to 16 selected directory sites. |
+| Unrestricted | Existing permits plus general browser, service and signed application rules. An app with no matching permit can still be offline. |
+| Balanced | 8,124 exact hosts including Restricted plus mail, search, work, news, development, shopping and entertainment. |
+| Restricted | 7,888 exact hosts including Emergency plus health, reference, education, weather and transport. |
+| Emergency | All 7,753 directory hosts for government and banking. |
 
 Other than Unrestricted, these modes suspend existing enabled local outbound permits. Explicit block rules are preserved. Managed policies, incomplete local inventory, disabled profiles and missing DNS can prevent deployment. The resolver service is scoped to current DNS addresses on TCP/UDP 53 and TCP 443/853. Windows Time uses UDP 123, with a service-scoped fallback if regional addresses differ. These infrastructure exceptions remain in Emergency.
 
-Balanced checks exact signer identities for detected ChatGPT, Codex, WebView2, Git HTTP helpers, GitHub CLI, VS Code, Teams, Outlook, OneDrive, OpenVPN and WireGuard. App permissions use TCP 443 with additional UDP 1194 for OpenVPN and UDP 51820 for WireGuard. They cannot cover every endpoint or tunnel configuration. No VPN is installed or controlled. Some apps must be running at selection time. File signatures are checked during selection. Windows path rules do not continuously bind a signature, especially on writable versioned user paths. Keep app control protections enabled. Re-select a mode after updating an application or changing resolvers. No unconditional command shell or whole svchost permit is added. Other pre-existing rules in Unrestricted may already be broad.
+Unrestricted checks exact signer identities for detected ChatGPT, Codex, WebView2, Git HTTP helpers, GitHub CLI, VS Code, Teams, Outlook, OneDrive, OpenVPN and WireGuard. App permissions use TCP 443 with additional UDP 1194 for OpenVPN and UDP 51820 for WireGuard. They cannot cover every endpoint or tunnel configuration. No VPN is installed or controlled. Some apps must be running at selection time. File signatures are checked during selection. Windows path rules do not continuously bind a signature, especially on writable versioned user paths. Keep app control protections enabled. Re-select a mode after updating an application or changing resolvers. No unconditional command shell or whole svchost permit is added. Other pre-existing rules in Unrestricted may already be broad.
 
-Emergency uses the Open emergency browser button to launch a separate Chrome or Edge profile on a randomly assigned loopback port. Keep the console window open. The browser handles authentication and normal TLS verification. The gateway checks CONNECT and the TLS ClientHello name without terminating TLS. It rejects missing, fragmented or encrypted greetings and mismatched names. Unsupported redirects, third-party resources, IP changes and ECH can prevent login or page loading. It cannot verify encrypted request contents or prevent every abuse of an approved site. Neither the system proxy nor the hosts file is changed.
+After upgrading, reapply a filtered mode once to replace legacy permits. Use Open filtered browser and site list to launch a separate Chrome or Edge profile on a randomly assigned loopback port. Keep the console window open. The browser handles authentication and normal TLS verification. The gateway checks CONNECT and the TLS ClientHello name without terminating TLS. It rejects missing, fragmented or encrypted greetings and mismatched names. Unsupported redirects, third-party resources, IP changes and ECH can prevent login or page loading. It cannot verify encrypted request contents or prevent every abuse of an approved site. Neither the system proxy nor the hosts file is changed.
 
-The original Croatian sites are gov.hr, nias.gov.hr, mojprofil.gov.hr, pretinac.gov.hr, vlada.gov.hr, www.hnb.hr, www.zaba.hr, e-zaba.zaba.hr, www.pbz.hr, www.erstebank.hr and george.erstebank.hr. Sources include [e-Građani](https://gov.hr/), [NIAS](https://nias.gov.hr/), [HNB](https://www.hnb.hr/), [Zaba](https://www.zaba.hr/home/), [PBZ](https://www.pbz.hr/) and [Erste](https://www.erstebank.hr/). Existing 4.5.4 Emergency deployments retain this selection until reconfigured.
+The original Croatian sites are gov.hr, nias.gov.hr, mojprofil.gov.hr, pretinac.gov.hr, vlada.gov.hr, www.hnb.hr, www.zaba.hr, e-zaba.zaba.hr, www.pbz.hr, www.erstebank.hr and george.erstebank.hr. Sources include [e-Građani](https://gov.hr/), [NIAS](https://nias.gov.hr/), [HNB](https://www.hnb.hr/), [Zaba](https://www.zaba.hr/home/), [PBZ](https://www.pbz.hr/) and [Erste](https://www.erstebank.hr/). The original list is included in every filtered mode.
 
-### Emergency directory
+### Site lists
 
-After administrator approval, enter a two-letter jurisdiction code or part of a hostname. Add the exact sites you need and select Apply. The first opens in the emergency browser. Close old emergency browsers before changing the selection. Only selected names are resolved during activation, with four parallel lookups at most. A site with no usable IPv4 result may remain inaccessible. Reapply to refresh addresses.
+No selection is required. The local browser start page lists the active hosts. Ctrl+F searches the list. AdditionalSites.txt contains curated defaults for Restricted and Balanced. These additions have not been independently verified. Each filtered mode grants Internet TCP 443 to PolicyHost for the gateway. The firewall no longer pins a static IP set. The gateway checks exact CONNECT and TLS names before resolving the requested host and connecting to a public IPv4 address. A compromised gateway could bypass these checks. DNS and time exceptions remain. Direct browser and general app web permits are omitted. Normal mode changes invalidate the old gateway session.
 
 The embedded EmergencySites.txt snapshot (31 December 2026) records jurisdiction, source and exact host. It contains 7,753 hosts across 188 codes. Directory verification establishes a published association only. Availability, current ownership, redirects, login flows and dependencies were not tested. No live directory downloads or wildcard approvals occur.
 

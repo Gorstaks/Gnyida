@@ -9,7 +9,7 @@ namespace Gnyida.Tests;
 public sealed class InternetFilterAuditTests
 {
     [Fact]
-    public void DirectoryHasUniqueExactHostsAndDoesNotGrantAccessByMembership()
+    public void DirectoryHasUniqueExactHostsAndGrantsExactAccess()
     {
         using var reader = new System.IO.StreamReader(typeof(InternetFilterAuditTests).Assembly.GetManifestResourceStream("EmergencySites.txt")!);
         var hosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -18,11 +18,21 @@ public sealed class InternetFilterAuditTests
             Assert.Matches(@"^[A-Z]{2} (UN|CISA|GOVUK|FDIC|RBI|BOJ|BIS|HR) ([a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$", line);
             Assert.True(hosts.Add(line.Split(' ')[2]));
         }
-        foreach (var host in EmergencyGateway.Sites) Assert.Contains(host, hosts);
+        var emergency = EmergencyGateway.Catalog("Emergency", hosts);
+        Assert.Equal(7753, emergency.Count);
+        Assert.DoesNotContain("www.who.int", emergency);
+        var restricted = EmergencyGateway.Catalog("Restricted", hosts);
+        Assert.Equal(7888, restricted.Count);
+        Assert.Equal(8124, EmergencyGateway.Catalog("Balanced", hosts).Count);
+        Assert.Contains("www.who.int", restricted);
+        Assert.DoesNotContain("github.com", restricted);
+        Assert.Contains("github.com", EmergencyGateway.Catalog("Balanced", hosts));
+        foreach (var host in hosts)
+            Assert.Equal(host, EmergencyGateway.Destination("CONNECT " + host + ":443 HTTP/1.1", emergency));
         foreach (var host in new[] { "www.gov.uk", "sbi.bank.in", "www.gov.br", "www.rba.gov.au", "www.gov.za", "www.federalreserve.gov" })
         {
             Assert.Contains(host, hosts);
-            Assert.Null(EmergencyGateway.Destination("CONNECT " + host + ":443 HTTP/1.1"));
+            Assert.Equal(host, EmergencyGateway.Destination("CONNECT " + host + ":443 HTTP/1.1", emergency));
         }
     }
 
@@ -56,12 +66,12 @@ public sealed class InternetFilterAuditTests
     [InlineData("CONNECT gov.hr:444 HTTP/1.1")]
     [InlineData("CONNECT gov.hr@evil.example:443 HTTP/1.1")]
     [InlineData("GET https://gov.hr/ HTTP/1.1")]
-    public void OnlyExactEmergencyDestinations(string line) => Assert.Null(EmergencyGateway.Destination(line));
+    public void OnlyExactEmergencyDestinations(string line) => Assert.Null(EmergencyGateway.Destination(line, new(StringComparer.OrdinalIgnoreCase) { "gov.hr" }));
 
     [Fact]
     public void EmergencyChecksRequestedHostAgainstTlsName()
     {
-        Assert.Equal("gov.hr", EmergencyGateway.Destination("CONNECT GOV.HR:443 HTTP/1.1"));
+        Assert.Equal("gov.hr", EmergencyGateway.Destination("CONNECT GOV.HR:443 HTTP/1.1", new(StringComparer.OrdinalIgnoreCase) { "gov.hr" }));
         var body = new List<byte>(new byte[34]);
         body.AddRange(new byte[] { 0, 0, 2, 19, 1, 1, 0, 0, 15, 0, 0, 0, 11, 0, 9, 0, 0, 6 });
         body.AddRange(Encoding.ASCII.GetBytes("gov.hr"));
