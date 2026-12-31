@@ -8,10 +8,12 @@ Every active mode sets the outbound default to Block on Domain, Private and Publ
 
 | Mode | Permissions beyond DHCP, IPv6 discovery, DNS and time |
 | --- | --- |
-| Unrestricted | Existing permits plus general browser, service and signed application rules. An app with no matching permit can still be offline. |
+| Unrestricted | Existing permits except the two broad Wi-Fi Direct System permits, plus general browser, service and signed application rules. An app with no matching permit can still be offline. |
 | Balanced | 8,112 exact hosts including Restricted plus mail, search, work, news, development, shopping and entertainment. |
 | Restricted | 7,886 exact hosts including Emergency plus health, reference, education, weather and transport. |
 | Emergency | All 7,753 directory hosts for government and banking. |
+
+Unrestricted suspends enabled local WiFiDirect-KM-Driver-Out-TCP and WiFiDirect-KM-Driver-Out-UDP permits for System with unrestricted addresses and ports. This can affect Wi-Fi Direct and wireless displays. The service checks older active Unrestricted deployments at refresh. Recovery records the original filters before suspension and verifies them before re-enabling rules on restore. Existing explicit blocks, disabled rules and unrelated System permits remain untouched. This does not block PID 4 as a whole.
 
 Other than Unrestricted, these modes suspend existing enabled local outbound permits. Explicit block rules are preserved. Managed policies, incomplete local inventory, disabled profiles and missing DNS can prevent deployment. The resolver service is scoped to current DNS addresses on TCP/UDP 53 and TCP 443/853. Windows Time uses UDP 123, with a service-scoped fallback if regional addresses differ. These infrastructure exceptions remain in Emergency.
 

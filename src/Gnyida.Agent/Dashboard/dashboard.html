@@ -605,7 +605,7 @@ html.theme-light ::-webkit-scrollbar-thumb { background: rgba(0,0,0,.18); backgr
                         <button class="btn" aria-pressed="false" id="mode-Restricted" onclick="changeInternet('Restricted')">Restricted<small>7,886 hosts including health and transport</small></button>
                         <button class="btn" aria-pressed="false" id="mode-Emergency" onclick="changeInternet('Emergency')">Emergency<small>7,753 government and banking hosts</small></button>
                     </div>
-                    <p>Every mode blocks outbound traffic without a permit. Changes affect all users. Balanced, Restricted and Emergency suspend other local outbound permits. Unrestricted refreshes verified GCenter project permits automatically. Reapply legacy modes after upgrading. Use the filtered browser in these modes. Apps, updates or VPNs may disconnect. Windows will request administrator approval.</p>
+                    <p>Every mode blocks outbound traffic without a permit. Changes affect all users. Balanced, Restricted and Emergency suspend other local outbound permits. Unrestricted suspends broad Wi-Fi Direct driver permits, which may affect wireless displays. It refreshes verified GCenter project permits automatically. Reapply legacy modes after upgrading. Use the filtered browser in these modes. Apps, updates or VPNs may disconnect. Windows will request administrator approval.</p>
                     <button class="btn" id="emergency-launch" hidden style="display:none" onclick="changeInternet('Browser')">Open filtered browser and site list</button>
                     <button class="btn" onclick="changeInternet('Restore')">Restore previous firewall settings</button>
                     <p id="internet-result" role="status"></p>

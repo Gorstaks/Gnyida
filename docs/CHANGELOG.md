@@ -1,5 +1,9 @@
 # Changelog
 
+## [4.6.0] - 2026-12-31
+- Unrestricted suspends the two broad Windows Wi-Fi Direct driver outbound permits for System. Active Unrestricted deployments pick up the change on the next service refresh.
+- Wi-Fi Direct and wireless display connections may be affected. Restore returns unchanged permits to their prior state. Other System traffic can still match separate rules.
+
 ## [4.5.9] - 2026-12-31
 - In active Unrestricted mode, refresh GCenter project permits on startup and roughly every 90 seconds. Remove stale permits on package changes and retry interrupted updates without per-app prompts.
 - Verify recognized portable packages and cached installers against embedded or official GitHub release hashes. Unknown versions can require another cycle and network access. No new project permissions in filtered modes.

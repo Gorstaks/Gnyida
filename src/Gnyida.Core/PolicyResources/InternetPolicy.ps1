@@ -333,6 +333,30 @@ function Save-ManagedSnapshot($State) {
     if ((Get-ItemPropertyValue -LiteralPath $stateKey -Name Snapshot) -cne $payload) { throw 'Managed snapshot verification failed' }
 }
 
+# Upgrade an active deployment under the same mode mutex, without reapplying unrelated rules.
+function Suspend-BroadWiFiDirect($State) {
+    $ids=@('WiFiDirect-KM-Driver-Out-TCP','WiFiDirect-KM-Driver-Out-UDP')
+    $local=@(Get-NetFirewallRule -PolicyStore PersistentStore -Direction Outbound -ErrorAction Stop |
+        Where-Object { $_.Name -in $ids -and "$($_.Enabled)" -eq 'True' -and "$($_.Action)" -eq 'Allow' })
+    foreach ($rule in $local) {
+        $entry=Get-RuleInventory $rule
+        if (!(Test-BroadWiFiDirectPermit $entry)) { continue }
+        $digest=Get-PolicyDigest $entry
+        if ($rule.Name -in $State.Suspended) {
+            $saved=$State.Existing | Where-Object Name -eq $rule.Name
+            if (!$saved -or $saved.Fingerprint -cne $digest) { throw 'Wi-Fi Direct rule changed since backup' }
+        } else {
+            $State.Suspended=@($State.Suspended)+@($rule.Name)
+            $State.Existing=@($State.Existing)+@([pscustomobject]@{Name=$rule.Name;Fingerprint=$digest})
+            Save-ManagedSnapshot $State
+        }
+        $rule | Disable-NetFirewallRule -ErrorAction Stop
+        $remaining=@(Get-NetFirewallRule -PolicyStore ActiveStore -Direction Outbound -ErrorAction Stop |
+            Where-Object { $_.Name -eq $rule.Name -and "$($_.Enabled)" -eq 'True' -and "$($_.Action)" -eq 'Allow' })
+        if ($remaining.Count) { throw 'Wi-Fi Direct permit still active' }
+    }
+}
+
 function Sync-ManagedProjects($State) {
     if (!$State -or $State.Version -ne 1 -or $State.InternetMode -ne 'Unrestricted' -or
         $State.Prefix -cnotmatch '^OwnerEgress-[a-f0-9]{32}-$') { return }
@@ -356,6 +380,7 @@ function Sync-ManagedProjects($State) {
     if ($State.ManagedPending) {
         if ($State.ManagedPending -cne $baseDigest) { throw 'Baseline changed during project refresh' }
     } elseif ($before.Count -ne $State.Expected.Count -or (Get-PolicyDigest $inventory) -cne $record.RuleDigest) { return }
+    Suspend-BroadWiFiDirect $State
     $refreshContext=@{Checked=@{};Calls=0;Needed=$false;Ready=($before.Name -contains ($managed+'Metadata'))}
     $projects=@(Get-ManagedProfileProjects | Sort-Object Path -Unique)
     $desired=@(New-InternetPermits Unrestricted @() @() '' $null $projects | Where-Object Id -like 'Managed-*')

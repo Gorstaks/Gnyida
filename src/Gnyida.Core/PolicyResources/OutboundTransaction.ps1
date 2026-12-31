@@ -95,7 +95,8 @@ function Invoke-OutboundTransaction($Audit, [string]$InternetMode = '', $Prior =
     $prefix = 'OwnerEgress-' + [guid]::NewGuid().ToString('N') + '-'
     $local = @(Get-NetFirewallRule -PolicyStore PersistentStore -Direction Outbound | Where-Object { "$($_.Enabled)" -eq 'True' -and "$($_.Action)" -eq 'Allow' } | Sort-Object Name)
     if ($local.Count -ne $Audit.Plan.ExistingAllows.Count -or ($local.Count -and (Compare-Object @($local.Name) @($Audit.Plan.ExistingAllows.Name)))) { throw 'Active and local permit sets differ.' }
-    $suspend = @($local | Where-Object { !$preserve })
+    $exceptions = @($Audit.Plan.ExistingAllows | Where-Object { Test-BroadWiFiDirectPermit $_ } | ForEach-Object Name)
+    $suspend = @($local | Where-Object { !$preserve -or $_.Name -in $exceptions })
     $saved = @(Get-RuleInventory $suspend | ForEach-Object { [pscustomobject]@{Name=$_.Name;Fingerprint=Get-PolicyDigest $_} })
     $state = [pscustomobject]@{Version=1; Prefix=$prefix; ReviewId=$ReviewId; Profiles=@(Get-LocalProfiles)
         InternetMode=$InternetMode; Existing=$saved; Suspended=@($suspend | ForEach-Object Name);
@@ -112,7 +113,7 @@ function Invoke-OutboundTransaction($Audit, [string]$InternetMode = '', $Prior =
         # Suspend only the reviewed local allow set. Preserve all explicit blocks, inbound policy and IPsec.
         foreach ($rule in $suspend) { $rule | Disable-NetFirewallRule }
         $expected = @()
-        if ($preserve) { $expected = @($local | ForEach-Object Name) }
+        if ($preserve) { $expected = @($local | Where-Object Name -NotIn $exceptions | ForEach-Object Name) }
         foreach ($rule in $Audit.Plan.Proposed) {
             New-PolicyRule $rule $prefix
             $expected += $prefix + $rule.Id

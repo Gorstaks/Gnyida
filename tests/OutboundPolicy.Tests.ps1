@@ -49,7 +49,7 @@ function Get-NetFirewallRule($PolicyStore,$Direction) {
     $script:rules
     if ($PolicyStore -eq 'ActiveStore' -and $script:stuck) { $script:stuck }
 }
-function Get-RuleInventory($Rules) { foreach ($r in $Rules) { [pscustomobject]@{Name=$r.Name;Service=$r.Service;Program=$r.Program;Protocol=$r.Protocol;RemotePort=$r.RemotePort;RemoteAddress=$r.RemoteAddress} } }
+function Get-RuleInventory($Rules) { foreach ($r in $Rules) { [pscustomobject]@{Name=$r.Name;Service=$r.Service;Program=$r.Program;Protocol=$r.Protocol;LocalPort=$r.LocalPort;LocalAddress=$r.LocalAddress;RemotePort=$r.RemotePort;RemoteAddress=$r.RemoteAddress} } }
 function Get-NetFirewallProfile($Name,$PolicyStore) { $script:profiles | Where-Object { !$Name -or $_.Name -in $Name } }
 function Set-NetFirewallProfile($Name,$PolicyStore,$DefaultOutboundAction,$LogBlocked) {
     foreach ($p in $script:profiles) { if ($p.Name -in $Name) {
@@ -224,4 +224,35 @@ Assert-Policy ($script:rules.Count -eq 2) 'Refresh reversed a manual reset'
 Restore-OutboundState ($script:snapshot | ConvertFrom-Json)
 Assert-Policy (!$script:activated -and !$script:digest) 'Stale activation after external restore'
 Assert-Policy (!$script:snapshot -and $script:profiles[0].DefaultOutboundAction -eq 'Allow') 'Did not recover pre-install state'
+# New and upgraded Unrestricted policies suspend just the two broad System permits.
+$script:managedFixture=@()
+$wifi=@(foreach ($proto in 'TCP','UDP') {
+    [pscustomobject]@{Name="WiFiDirect-KM-Driver-Out-$proto";Program='System';Service='Any';Protocol=$proto;
+        LocalPort=@('Any');RemotePort=@('Any');LocalAddress=@('Any');RemoteAddress=@('Any');Enabled='True';Action='Allow'}
+})
+$other=$wifi[0].PSObject.Copy()
+$other.Name='Other-System-TCP'
+Assert-Policy (!(Test-BroadWiFiDirectPermit $other)) 'Unrelated System rule targeted'
+$narrow=$wifi[1].PSObject.Copy()
+$narrow.RemoteAddress=@('LocalSubnet')
+Assert-Policy (!(Test-BroadWiFiDirectPermit $narrow)) 'Scoped Wi-Fi Direct rule targeted'
+$script:rules+=@($other)+$wifi
+$Audit.Plan.ExistingAllows=@(Get-RuleInventory ($script:rules | Where-Object Action -eq Allow))
+Invoke-OutboundTransaction $Audit Unrestricted
+Assert-Policy (@($wifi | Where-Object Enabled -eq 'False').Count -eq 2 -and $other.Enabled -eq 'True') 'WFD suspension scope'
+$state=$script:snapshot | ConvertFrom-Json
+Assert-Policy ($state.Suspended.Count -eq 2) 'Missing WFD recovery data'
+Restore-OutboundState $state
+Assert-Policy (@($wifi | Where-Object Enabled -eq 'True').Count -eq 2) 'WFD restore failed'
+$wifi[1].Enabled='False'
+$script:rules=@($script:rules | Where-Object Name -ne $wifi[0].Name)
+$Audit.Plan.ExistingAllows=@(Get-RuleInventory ($script:rules | Where-Object { $_.Action -eq 'Allow' -and $_.Enabled -eq 'True' }))
+Invoke-OutboundTransaction $Audit Unrestricted
+$script:rules+=$wifi[0]
+$current.ExistingAllows=@(Get-RuleInventory ($script:rules | Where-Object { $_.Action -eq 'Allow' -and $_.Enabled -eq 'True' }))
+Assert-Policy (!(Get-InternetStatus $current).Active) 'Broad System access marked active'
+Sync-ManagedProjects ($script:snapshot | ConvertFrom-Json)
+Assert-Policy ($wifi[0].Enabled -eq 'False') 'Existing deployment did not suspend new permit'
+Restore-OutboundState ($script:snapshot | ConvertFrom-Json)
+Assert-Policy ($wifi[0].Enabled -eq 'True' -and $wifi[1].Enabled -eq 'False') 'Restore changed originally disabled permit'
 Write-Output 'Outbound policy fixtures passed.'

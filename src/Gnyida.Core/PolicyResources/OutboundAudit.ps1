@@ -239,6 +239,15 @@ function Get-OutboundAudit {
 }
 
 
+# Inputs are enabled outbound permits. Use invariant Windows IDs, never translated labels.
+function Test-BroadWiFiDirectPermit($Rule) {
+    if ($Rule.Name -notin 'WiFiDirect-KM-Driver-Out-TCP','WiFiDirect-KM-Driver-Out-UDP') { return $false }
+    return ($Rule.Program -eq 'System' -and $Rule.Name -eq ("WiFiDirect-KM-Driver-Out-" + $Rule.Protocol) -and
+        $Rule.Service -eq 'Any' -and !$Rule.Package -and !$Rule.AppId -and
+        ($Rule.LocalPort -join ',') -eq 'Any' -and ($Rule.RemotePort -join ',') -eq 'Any' -and
+        ($Rule.LocalAddress -join ',') -eq 'Any' -and ($Rule.RemoteAddress -join ',') -eq 'Any')
+}
+
 function Get-InternetStatus($Plan) {
     $record = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\GnyidaOwnerEgress' -ErrorAction SilentlyContinue
     $result = [ordered]@{Selected='Unrestricted';Active=$false;State='Not applied'; Rules=@()}
@@ -252,6 +261,10 @@ function Get-InternetStatus($Plan) {
     $result.State='Recovery or policy review needed'
     if ($state.Prefix -notmatch '^OwnerEgress-[a-f0-9]{32}-$' -or $state.Prefix -cne $record.Activated) { return [pscustomobject]$result }
     $all=@($Plan.ExistingAllows)
+    if ($state.InternetMode -eq 'Unrestricted' -and @($all | Where-Object { Test-BroadWiFiDirectPermit $_ }).Count) {
+        $result.State='Broad Wi-Fi Direct System permit active'
+        return [pscustomobject]$result
+    }
     $ours=@($all | Where-Object { $_.Name.StartsWith($state.Prefix,[StringComparison]::Ordinal) } | Sort-Object Name)
     if ($ours.Count -gt 0 -and $ours.Count -eq $state.Expected.Count -and
         ($state.InternetMode -eq 'Unrestricted' -or $ours.Count -eq $all.Count) -and
