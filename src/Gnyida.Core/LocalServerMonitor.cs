@@ -14,8 +14,9 @@ namespace Gnyida.Core
     /// - Unauthorized web servers or proxy services
     /// Behavioral - detects new listening sockets that weren't present at baseline.
     /// </summary>
-    public sealed class LocalServerMonitor : IDisposable
+    public sealed class LocalServerMonitor : IDisposable, ISensorProgressSource
     {
+        public SensorProgress Progress { get; } = new(TimeSpan.FromSeconds(75)) { Scope = "TCP listener snapshots" };
         private readonly DetectionEngine _detectionEngine;
         private readonly ILogger<LocalServerMonitor> _logger;
         private readonly System.Threading.Timer _timer;
@@ -40,6 +41,7 @@ namespace Gnyida.Core
             {
                 var properties = IPGlobalProperties.GetIPGlobalProperties();
                 var listeners = properties.GetActiveTcpListeners();
+                Progress.Succeeded(listeners.Length);
                 var current = new HashSet<string>();
 
                 foreach (var ep in listeners)
@@ -108,6 +110,7 @@ namespace Gnyida.Core
             }
             catch (Exception ex)
             {
+                Progress.Failed(ex.GetType().Name);
                 _logger.LogDebug(ex, "[LocalServerMonitor] Scan error");
             }
         }

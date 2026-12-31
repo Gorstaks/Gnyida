@@ -1,5 +1,12 @@
 # Changelog
 
+## [4.5.3] - 2026-12-31
+- Keep empty YARA arrivals pending for delayed writes. Retry locked arrivals after 30 and 60 seconds beyond the short retries and report exhausted retries without walking drives.
+- Report independent collection progress for eight more monitors covering network tables, application logons, Winsock, ARP and process inventory.
+- Verify Microsoft catalog membership and publisher for Winsock providers. Recheck providers each cycle and deduplicate only the resulting alerts.
+- Match Windows TCP owner modules to hosted services per IPv4 or IPv6 socket. Keep ambiguous hosts explicit and outbound previews audit-only.
+- Preserve and close native WinTrust state, release marshalled strings and record private memory, managed heap size and generation 2 collection counts in health records.
+
 ## [4.5.2] - 2026-12-31
 - Group optional informational notifications by category and limit them to three per ten minutes. Critical alerts and incident records remain independent.
 - Run a silent machine-wide outbound preview and publish the status in Ops. Verify machine browser candidates and check the Windows Time configuration without granting access.

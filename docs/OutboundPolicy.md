@@ -1,5 +1,7 @@
 # Outbound policy review
 
+In public_tcp_sample, SocketModuleMatch means the Windows TCP owner module name matched a service hosted by the same live process. The lookup checks both endpoints and the PID, then rechecks process creation time. SingleHosted and SharedHost describe possible services only. Unknown includes unavailable inventory and exited processes. A module match cannot establish connection direction or intent. Only sampled established TCP connections are covered.
+
 The Windows PowerShell 5.1 tool in tools/OutboundPolicy.ps1 is a standalone administrator operation. Audit is the default. It requires the Windows NetSecurity module. It does not change policy, install App Control tags or treat recorded traffic as trusted.
 
 ## Automatic machine audit

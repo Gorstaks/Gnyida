@@ -888,13 +888,22 @@ namespace Gnyida.Core
 
     // 
     // Public TCP observations only. Administrative outbound policy is separate.
-    public sealed class OutboundConnectionWhitelist : BackgroundService
+    public sealed class OutboundConnectionWhitelist : BackgroundService, ISensorProgressSource
     {
+        public SensorProgress Progress { get; } = new(TimeSpan.FromMinutes(2)) { Scope = "TCP table snapshots and hosted service inventory. Policy preview has separate health." };
+
+        internal static string Attribution(IReadOnlyList<string> hosted, string? module, IDictionary<string, string> metadata)
+        {
+            if (string.IsNullOrEmpty(module) || !hosted.Contains(module!, StringComparer.OrdinalIgnoreCase))
+                return hosted.Count == 0 ? "Unknown" : hosted.Count == 1 ? "SingleHosted" : "SharedHost";
+            metadata["ServiceModule"] = module!;
+            return "SocketModuleMatch";
+        }
         private readonly JsonlEventLogger _journal;
         private readonly ILogger<OutboundConnectionWhitelist> _logger;
         private readonly OutboundPolicyAudit _policyAudit;
         private readonly Stopwatch _clock = Stopwatch.StartNew();
-        private readonly Dictionary<(int Pid, long Born, string Address, int Port), TimeSpan> _recent = new();
+        private readonly Dictionary<(int Pid, long Born, string Address, int Port, string Local, int LocalPort), TimeSpan> _recent = new();
 
         internal static bool IsAuditPeer(ConnectionRow row) =>
             row.IsEstablished && SanityCheckupService.IsPublicAddress(row.RemoteAddress);
@@ -984,20 +993,28 @@ namespace Gnyida.Core
                 // cannot await.
                 var candidates = new List<ConnectionRow>();
                 var generations = new Dictionary<int, long>();
-                NativeConnectionTable.Enumerate(includeUdp: false, row =>
+                bool readable = NativeConnectionTable.Enumerate(includeUdp: false, row =>
                 {
                     if (!IsAuditPeer(row)) return true;
                     if (!generations.TryGetValue(row.Pid, out long born))
                         generations[row.Pid] = born = SecurityValidation.TryGetProcessCreationTime(row.Pid);
-                    var key = (row.Pid, born, row.RemoteAddress, row.RemotePort);
+                    var key = (row.Pid, born, row.RemoteAddress, row.RemotePort, row.LocalAddress, row.LocalPort);
                     if (_recent.ContainsKey(key)) return true;
                     if (_recent.Count >= 4096) _recent.Clear();
                     _recent[key] = _clock.Elapsed;
                     candidates.Add(row);
                     return candidates.Count < 256; // bounded per scan
                 });
-                if (candidates.Count > 0)
-                    _serviceMap.Refresh(ct: ct);
+                if (!readable) { Progress.Failed("TCP tables unavailable"); return; }
+                bool mapped = candidates.Count == 0 || _serviceMap.TryRefresh(TimeSpan.Zero, ct);
+                var modules = new Dictionary<ConnectionRow, string?>();
+                if (mapped)
+                {
+                    foreach (var socket in candidates)
+                        if (_serviceMap.TryGetServicesForPid(socket.Pid, out _)) modules[socket] = null;
+                    try { NativeConnectionTable.ReadServiceModules(modules); }
+                    catch (Exception ex) { _logger.LogDebug(ex, "TCP module lookup unavailable"); }
+                }
                 var peers = new List<object>();
                 foreach (var row in candidates)
                 {
@@ -1006,21 +1023,25 @@ namespace Gnyida.Core
                     var name = TryGetProcessName(pid);
                     bool stable = pid == 4 || (generations[pid] > 0 &&
                         SecurityValidation.TryGetProcessCreationTime(pid) == generations[pid]);
-                    IReadOnlyList<string> services = stable && _serviceMap.TryGetServicesForPid(pid, out var hosted)
+                    IReadOnlyList<string> services = mapped && stable && _serviceMap.TryGetServicesForPid(pid, out var hosted)
                         ? hosted : Array.Empty<string>();
                     var entry = BuildDetection(row.RemoteAddress + ":" + row.RemotePort,
                         row.RemoteAddress.Trim('[', ']'), pid, stable ? name : null, services);
-                    peers.Add(new { entry.ProcessName, entry.ProcessId, entry.Metadata, row.RemotePort });
+                    modules.TryGetValue(row, out string? module);
+                    entry.Metadata["ServiceAttribution"] = Attribution(services, module, entry.Metadata);
+                    peers.Add(new { row.LocalAddress, row.LocalPort, entry.ProcessName, entry.ProcessId, entry.Metadata, row.RemotePort });
                 }
                 // One bounded journal record per scan, never a popup or detection input.
                 if (peers.Count > 0)
                     await _journal.LogEventAsync("public_tcp_sample", new
                     {
                         Peers = peers, SampleLimitReached = peers.Count == 256,
-                        ServiceAttribution = "HostedOnly", Direction = "Unknown", Enforcement = "None"
+                        ServiceAttribution = "PerPeer", Direction = "Unknown", Enforcement = "None"
                     });
+                if (mapped) Progress.Succeeded(peers.Count);
+                else Progress.Failed("Service inventory unavailable");
             }
-            catch (Exception ex) { _logger.LogDebug(ex, "[OutboundConnectionWhitelist] Scan error"); }
+            catch (Exception ex) { Progress.Failed(ex.GetType().Name); _logger.LogDebug(ex, "[OutboundConnectionWhitelist] Scan error"); }
         }
     }
 }

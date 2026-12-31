@@ -14,6 +14,8 @@ internal sealed class ArrivalQueue
         public long Due { get; set; }
         public (long Length, DateTime Write)? Sample { get; set; }
         public int Attempts { get; set; }
+        public int RecoveryPasses { get; set; }
+        public int EmptyChecks { get; set; }
         public Item(string path) => Path = path;
     }
 
@@ -59,6 +61,24 @@ internal sealed class ArrivalQueue
         lock (_items) if (Current(item)) _items.Remove(item.Path);
     }
 
+    // Retain an empty placeholder for delayed writes. Changed replaces the ticket immediately.
+    internal void WaitForContent(Item item, long now)
+    {
+        if (++item.EmptyChecks >= 10) { Finish(item); return; }
+        item.Sample = null;
+        item.Due = now + 30000;
+    }
+
+    internal bool Recover(Item item, long now)
+    {
+        if (!Current(item)) return true;
+        if (item.Attempts < 4) return Retry(item, now);
+        if (++item.RecoveryPasses > 2) { Finish(item); return false; }
+        item.Sample = null;
+        item.Due = now + 30000 * item.RecoveryPasses;
+        return true;
+    }
+
     internal bool Retry(Item item, long now)
     {
         if (!Current(item) || ++item.Attempts > 4) { Finish(item); return false; }
@@ -75,7 +95,7 @@ public sealed class YaraArrivalMonitor : BackgroundService, ISensorProgressSourc
     private readonly ArrivalQueue _pending = new();
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly Dictionary<string, FileSystemWatcher> _watchers = new(StringComparer.OrdinalIgnoreCase);
-    private int _faults, _drops, _failures;
+    private int _faults, _drops, _failures, _completed, _recovered;
     private long _nextScan;
     public SensorProgress Progress { get; } = new(TimeSpan.FromMinutes(2))
     {
@@ -179,17 +199,24 @@ public sealed class YaraArrivalMonitor : BackgroundService, ISensorProgressSourc
             _log.LogWarning("YARA arrival coverage gap. Watchers {Count}, reset {Reset}, dropped {Dropped}, failed {Errors}, rules available {Available}",
                 _watchers.Count, rebuild, dropped, _failures, _scanner.Available);
         }
-        else if (_scanner.Available) Progress.Succeeded();
+        else if (_scanner.Available) Progress.Succeeded(_completed);
+        if (_recovered > 0) _log.LogInformation("YARA arrival retries completed for {Count} tickets", _recovered);
+        _completed = _recovered = 0;
         _failures = 0;
     }
 
     internal static (long Length, DateTime Write)? Sample(string path)
     {
         var info = new FileInfo(path);
-        if (!info.Exists || info.Length > 256L * 1024 * 1024 ||
-            (info.Attributes & (FileAttributes.Directory | FileAttributes.Offline | FileAttributes.ReparsePoint)) != 0)
-            return null;
-        return (info.Length, info.LastWriteTimeUtc);
+        // Exists hides access errors. Only a genuinely vanished path ends the ticket quietly.
+        try
+        {
+            if ((info.Attributes & (FileAttributes.Directory | FileAttributes.Offline | FileAttributes.ReparsePoint)) != 0 ||
+                info.Length > 256L * 1024 * 1024) return null;
+            return (info.Length, info.LastWriteTimeUtc);
+        }
+        catch (FileNotFoundException) { return null; }
+        catch (DirectoryNotFoundException) { return null; }
     }
 
     internal async Task PumpAsync(CancellationToken ct)
@@ -203,6 +230,7 @@ public sealed class YaraArrivalMonitor : BackgroundService, ISensorProgressSourc
                 if (item.Sample.HasValue && (!_scanner.Available || _clock.ElapsedMilliseconds < _nextScan)) continue;
                 var stamp = Sample(item.Path);
                 if (!stamp.HasValue) { _pending.Finish(item); continue; }
+                if (stamp.Value.Length == 0) { _pending.WaitForContent(item, _clock.ElapsedMilliseconds); continue; }
                 if (!_pending.Settled(item, stamp.Value, _clock.ElapsedMilliseconds) ||
                     !_scanner.Available || _clock.ElapsedMilliseconds < _nextScan) continue;
                 bool Stable() => _pending.Current(item) && Sample(item.Path) == stamp;
@@ -210,7 +238,11 @@ public sealed class YaraArrivalMonitor : BackgroundService, ISensorProgressSourc
                 try
                 {
                     if (await _scanner.InspectArrivalAsync(item.Path, Stable, ct).ConfigureAwait(false))
+                    {
+                        if (item.Attempts > 0) _recovered++;
+                        _completed++;
                         _pending.Finish(item);
+                    }
                     else if (_pending.Current(item)) item.Sample = null;
                 }
                 finally
@@ -222,10 +254,11 @@ public sealed class YaraArrivalMonitor : BackgroundService, ISensorProgressSourc
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
-                if (!_pending.Retry(item, _clock.ElapsedMilliseconds))
+                if (!_pending.Recover(item, _clock.ElapsedMilliseconds))
                 {
                     _failures++;
-                    _log.LogDebug(ex, "YARA arrival unavailable for {Path}", item.Path);
+                    if (_failures == 1) _log.LogWarning("YARA arrival exhausted retries for {Extension}: {Reason} ({Code})",
+                        Path.GetExtension(item.Path), ex.GetType().Name, ex.HResult);
                 }
             }
         }

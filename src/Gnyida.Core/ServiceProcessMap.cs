@@ -17,6 +17,13 @@ namespace Gnyida.Core
     {
         private readonly ILogger<ServiceProcessMap>? _logger;
         private readonly object _refreshLock = new();
+        private readonly System.Diagnostics.Stopwatch _age = System.Diagnostics.Stopwatch.StartNew();
+        private long _published = -1;
+        private bool Fresh(TimeSpan min)
+        {
+            long published = Interlocked.Read(ref _published);
+            return published >= 0 && _age.ElapsedMilliseconds - published < min.TotalMilliseconds;
+        }
 
         private ConcurrentDictionary<string, int> _serviceToPid =
             new(StringComparer.OrdinalIgnoreCase);
@@ -36,16 +43,16 @@ namespace Gnyida.Core
         /// Refresh maps from Win32_Service. Safe to call often; skips if last refresh
         /// was within <paramref name="minInterval"/> (default 10s).
         /// </summary>
-        public void Refresh(TimeSpan? minInterval = null, CancellationToken ct = default)
+        public void Refresh(TimeSpan? minInterval = null, CancellationToken ct = default) => TryRefresh(minInterval, ct);
+
+        internal bool TryRefresh(TimeSpan? minInterval = null, CancellationToken ct = default)
         {
             var min = minInterval ?? TimeSpan.FromSeconds(10);
-            if (DateTimeOffset.UtcNow - _lastRefreshUtc < min && _serviceToPid.Count > 0)
-                return;
+            if (Fresh(min)) return true;
 
             lock (_refreshLock)
             {
-                if (DateTimeOffset.UtcNow - _lastRefreshUtc < min && _serviceToPid.Count > 0)
-                    return;
+                if (Fresh(min)) return true;
 
                 try
                 {
@@ -98,11 +105,15 @@ namespace Gnyida.Core
                     _pidToServices = pidToServices;
                     _serviceDisplayNames = displayNames;
                     _lastRefreshUtc = DateTimeOffset.UtcNow;
+                    if (serviceToPid.IsEmpty) return false;
+                    Interlocked.Exchange(ref _published, _age.ElapsedMilliseconds);
+                    return true;
                 }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex)
                 {
                     _logger?.LogDebug(ex, "[ServiceProcessMap] Refresh failed");
+                    return false;
                 }
             }
         }

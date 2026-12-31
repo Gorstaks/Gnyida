@@ -20,8 +20,9 @@ namespace Gnyida.Core
     /// - Connections from processes running in suspicious paths
     /// Purely behavioral - no domain/IP blocklists.
     /// </summary>
-    public sealed class NetworkMonitor : IDisposable
+    public sealed class NetworkMonitor : IDisposable, ISensorProgressSource
     {
+        public SensorProgress Progress { get; } = new(TimeSpan.FromSeconds(30)) { Scope = "IPv4 and IPv6 TCP snapshots" };
         private readonly DetectionEngine _detectionEngine;
         private readonly TelemetryFusionEngine _fusionEngine;
         private readonly ProcessAncestryCache _ancestryCache;
@@ -441,6 +442,7 @@ namespace Gnyida.Core
                     }
                 }
 
+                int families = 0;
                 // --- Part A: Scan IPv4 Connections ---
                 int ipv4Size = 0;
                 uint ret = GetExtendedTcpTable(IntPtr.Zero, ref ipv4Size, true, 2, TCP_TABLE_CLASS.TCP_TABLE_OWNER_PID_ALL, 0);
@@ -452,6 +454,7 @@ namespace Gnyida.Core
                         ret = GetExtendedTcpTable(ipv4Buffer, ref ipv4Size, true, 2, TCP_TABLE_CLASS.TCP_TABLE_OWNER_PID_ALL, 0);
                         if (ret == 0)
                         {
+                            families++;
                             int numEntries = Marshal.ReadInt32(ipv4Buffer);
                             int structSize = Marshal.SizeOf<MIB_TCPROW_OWNER_PID>();
                             for (int i = 0; i < numEntries; i++)
@@ -486,6 +489,7 @@ namespace Gnyida.Core
                         ret = GetExtendedTcpTable(ipv6Buffer, ref ipv6Size, true, 23, TCP_TABLE_CLASS.TCP_TABLE_OWNER_PID_ALL, 0);
                         if (ret == 0)
                         {
+                            families++;
                             int numEntries = Marshal.ReadInt32(ipv6Buffer);
                             int structSize = Marshal.SizeOf<MIB_TCP6ROW_OWNER_PID>();
                             for (int i = 0; i < numEntries; i++)
@@ -515,6 +519,8 @@ namespace Gnyida.Core
                     _connectionCounts[key] = count;
                 }
 
+                if (families != 2) { Progress.Failed("Incomplete TCP snapshot"); return; }
+                Progress.Succeeded(currentCounts.Count);
                 var staleKeys = _connectionCounts.Keys.Except(currentCounts.Keys).ToList();
                 foreach (var k in staleKeys)
                 {
@@ -523,6 +529,7 @@ namespace Gnyida.Core
             }
             catch (Exception ex)
             {
+                Progress.Failed(ex.GetType().Name);
                 _logger.LogDebug(ex, "[NetworkMonitor] Scan error");
             }
         }

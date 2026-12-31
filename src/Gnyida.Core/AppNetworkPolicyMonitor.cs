@@ -8,8 +8,9 @@ using System.Runtime.InteropServices;
 
 namespace Gnyida.Core
 {
-    public class AppNetworkPolicyMonitor : IDisposable
+    public class AppNetworkPolicyMonitor : IDisposable, ISensorProgressSource
     {
+        public SensorProgress Progress { get; } = new(TimeSpan.FromSeconds(30)) { Scope = "IPv4 and IPv6 application TCP table scans" };
         private readonly DateTime _startTime = DateTime.UtcNow;
         private readonly ConcurrentDictionary<string, HashSet<string>> _processSubnets = new();
         private readonly DetectionEngine _detectionEngine;
@@ -126,8 +127,10 @@ namespace Gnyida.Core
                 }
 
                 // 1. Scan IPv4 connections
+                int families = 0;
                 if (QueryTcpTable(AF_INET) == 0) // NO_ERROR
                 {
+                    families++;
                     int numEntries = Marshal.ReadInt32(_tcpTable);
                     IntPtr rowPtr = _tcpTable + Marshal.SizeOf<int>();
                     int rowSize = Marshal.SizeOf<MIB_TCPROW_OWNER_PID>();
@@ -148,6 +151,7 @@ namespace Gnyida.Core
                 // 2. Scan IPv6 connections
                 if (QueryTcpTable(23 /* AF_INET6 */) == 0) // NO_ERROR
                 {
+                    families++;
                     int numEntries = Marshal.ReadInt32(_tcpTable);
                     IntPtr rowPtr = _tcpTable + Marshal.SizeOf<int>();
                     int rowSize = Marshal.SizeOf<MIB_TCP6ROW_OWNER_PID>();
@@ -164,9 +168,11 @@ namespace Gnyida.Core
                         }
                     }
                 }
+                if (families == 2) Progress.Succeeded();
+                else Progress.Failed("Incomplete TCP family coverage");
             }
             catch (Exception ex) {
-                // Degrade gracefully
+                Progress.Failed(ex.GetType().Name);
                 BestEffort.Debug(ex, "AppNetworkPolicyMonitor.ScanNetworkConnections()");
             }
             finally

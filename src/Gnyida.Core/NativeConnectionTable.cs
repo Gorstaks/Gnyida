@@ -78,16 +78,46 @@ namespace Gnyida.Core
             return any;
         }
 
-        private static bool WithTable(int family, bool udp, Action<IntPtr, int> use)
+        [DllImport("iphlpapi.dll", ExactSpelling = true)]
+        private static extern uint GetOwnerModuleFromTcpEntry(IntPtr row, int level, IntPtr info, ref int size);
+        [DllImport("iphlpapi.dll", ExactSpelling = true)]
+        private static extern uint GetOwnerModuleFromTcp6Entry(IntPtr row, int level, IntPtr info, ref int size);
+
+        internal static void ReadServiceModules(System.Collections.Generic.Dictionary<ConnectionRow, string?> targets)
+        {
+            if (targets.Count == 0) return;
+            foreach (int family in new[] { AfInet, AfInet6 })
+            {
+                WithTable(family, false, (table, size) =>
+                    WalkTcp(table, size, family, _ => true, (socket, row) =>
+                    {
+                        if (!targets.ContainsKey(socket)) return;
+                        int bytes = 8192;
+                        IntPtr info = Marshal.AllocHGlobal(bytes);
+                        try
+                        {
+                            Marshal.WriteIntPtr(info, IntPtr.Zero);
+                            Marshal.WriteIntPtr(info, IntPtr.Size, IntPtr.Zero);
+                            uint status = family == AfInet
+                                ? GetOwnerModuleFromTcpEntry(row, 0, info, ref bytes)
+                                : GetOwnerModuleFromTcp6Entry(row, 0, info, ref bytes);
+                            if (status == 0) targets[socket] = Marshal.PtrToStringUni(Marshal.ReadIntPtr(info));
+                        }
+                        finally { Marshal.FreeHGlobal(info); }
+                    }), ownerModule: true);
+            }
+        }
+
+        private static bool WithTable(int family, bool udp, Action<IntPtr, int> use, bool ownerModule = false)
         {
             int size = 0;
-            Call(IntPtr.Zero, ref size, family, udp);
+            Call(IntPtr.Zero, ref size, family, udp, ownerModule);
             for (int attempt = 0; attempt < 3 && size > 0; attempt++)
             {
                 IntPtr buffer = Marshal.AllocHGlobal(size);
                 try
                 {
-                    uint status = Call(buffer, ref size, family, udp);
+                    uint status = Call(buffer, ref size, family, udp, ownerModule);
                     if (status == 0) { use(buffer, size); return true; }
                     if (status != ErrorInsufficientBuffer) return false; // the table grew: retry with the size the call reported
                 }
@@ -96,19 +126,21 @@ namespace Gnyida.Core
             return false;
         }
 
-        private static uint Call(IntPtr buffer, ref int size, int family, bool udp) =>
+        private static uint Call(IntPtr buffer, ref int size, int family, bool udp, bool ownerModule) =>
             udp ? GetExtendedUdpTable(buffer, ref size, false, family, UdpTableOwnerPid, 0)
-                : GetExtendedTcpTable(buffer, ref size, false, family, TcpTableOwnerPidAll, 0);
+                : GetExtendedTcpTable(buffer, ref size, false, family, ownerModule ? 8 /* TCP_TABLE_OWNER_MODULE_ALL */ : TcpTableOwnerPidAll, 0);
 
         /// <summary>Walks a MIB_TCPTABLE_OWNER_PID or MIB_TCP6TABLE_OWNER_PID in place. False when the visitor stopped it.</summary>
-        internal static bool WalkTcp(IntPtr table, int size, int family, Func<ConnectionRow, bool> visit)
+        internal static bool WalkTcp(IntPtr table, int size, int family, Func<ConnectionRow, bool> visit,
+            Action<ConnectionRow, IntPtr>? module = null)
         {
             if (size < 4) return true;
-            int rowSize = family == AfInet ? 24 : 56;
+            // OWNER_MODULE has the PID prefix followed by an aligned timestamp and 16 ULONG64s.
+            int rowSize = (family == AfInet ? 24 : 56) + (module == null ? 0 : 136);
             long count = (uint)Marshal.ReadInt32(table);
             for (long i = 0; i < count; i++)
             {
-                long offset = 4 + i * rowSize;
+                long offset = (module == null ? 4 : 8) + i * rowSize;
                 if (offset + rowSize > size) return true; // a table that claims more rows than it holds is cut short, not trusted
                 IntPtr row = IntPtr.Add(table, (int)offset);
                 ConnectionRow value;
@@ -126,6 +158,7 @@ namespace Gnyida.Core
                         V6(row, 24, Marshal.ReadInt32(row, 40)), Port(Marshal.ReadInt32(row, 44)),
                         StateName((uint)Marshal.ReadInt32(row, 48)));
                 }
+                module?.Invoke(value, row);
                 if (!visit(value)) return false;
             }
             return true;

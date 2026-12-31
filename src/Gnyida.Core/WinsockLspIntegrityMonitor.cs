@@ -37,8 +37,9 @@ namespace Gnyida.Core
     /// The reference technique (catalog layout, provider-path resolution) is derived from the
     /// public HijackThis O10 check; all data and code here are original.
     /// </summary>
-    public sealed class WinsockLspIntegrityMonitor : BackgroundService
+    public sealed class WinsockLspIntegrityMonitor : BackgroundService, ISensorProgressSource
     {
+        public SensorProgress Progress { get; } = new(TimeSpan.FromMinutes(15)) { Scope = "Winsock protocol and namespace catalog reads" };
         private readonly DetectionEngine _detectionEngine;
         private readonly SignerTrustService _signerTrust;
         private readonly ILogger<WinsockLspIntegrityMonitor> _logger;
@@ -80,10 +81,12 @@ namespace Gnyida.Core
                 try
                 {
                     await ScanCatalogAsync(ct);
+                    if (!ct.IsCancellationRequested) Progress.Succeeded();
                 }
                 catch (OperationCanceledException) { break; }
                 catch (Exception ex)
                 {
+                    Progress.Failed(ex.GetType().Name);
                     // Graceful degradation: a catalog read failure must never crash the host.
                     _logger.LogDebug(ex, "[WinsockLspIntegrityMonitor] Scan error");
                 }
@@ -98,13 +101,14 @@ namespace Gnyida.Core
             using var paramsKey = Registry.LocalMachine.OpenSubKey(WinsockParamsKey, writable: false);
             if (paramsKey == null)
             {
-                _logger.LogDebug("[WinsockLspIntegrityMonitor] Winsock2 Parameters key not found");
-                return;
+                throw new IOException("Winsock2 Parameters key not found");
             }
 
             var currentProtocol = paramsKey.GetValue("Current_Protocol_Catalog") as string;
             var currentNamespace = paramsKey.GetValue("Current_NameSpace_Catalog") as string;
 
+            if (string.IsNullOrEmpty(currentProtocol) || string.IsNullOrEmpty(currentNamespace))
+                throw new IOException("Missing Winsock catalog name");
             if (!string.IsNullOrEmpty(currentProtocol))
             {
                 await ScanProtocolCatalogAsync(
@@ -121,10 +125,10 @@ namespace Gnyida.Core
         private async Task ScanProtocolCatalogAsync(string catalogKeyPath, CancellationToken ct)
         {
             using var catalogKey = Registry.LocalMachine.OpenSubKey(catalogKeyPath, writable: false);
-            if (catalogKey == null) return;
+            if (catalogKey == null) throw new IOException("Missing Winsock catalog");
 
             int count = ReadDword(catalogKey, "Num_Catalog_Entries");
-            if (count <= 0) return;
+            if (count <= 0) throw new IOException("Empty Winsock catalog");
 
             for (int i = 1; i <= count; i++)
             {
@@ -149,10 +153,10 @@ namespace Gnyida.Core
         private async Task ScanNamespaceCatalogAsync(string catalogKeyPath, CancellationToken ct)
         {
             using var catalogKey = Registry.LocalMachine.OpenSubKey(catalogKeyPath, writable: false);
-            if (catalogKey == null) return;
+            if (catalogKey == null) throw new IOException("Missing Winsock catalog");
 
             int count = ReadDword(catalogKey, "Num_Catalog_Entries");
-            if (count <= 0) return;
+            if (count <= 0) throw new IOException("Empty Winsock catalog");
 
             for (int i = 1; i <= count; i++)
             {
@@ -187,14 +191,10 @@ namespace Gnyida.Core
 
             string normalized = dllPath!.Trim();
 
-            lock (_reportedProviders)
-            {
-                if (!_reportedProviders.Add(normalized)) return; // already reported this DLL
-            }
-
             // Missing backing DLL - dangling provider (broken chain / removal residue).
             if (!File.Exists(normalized))
             {
+                lock (_reportedProviders) if (!_reportedProviders.Add("missing:" + normalized)) return;
                 await _detectionEngine.EmitAsync(BuildMissingProviderEvent(catalogType, normalized));
                 return;
             }
@@ -203,7 +203,8 @@ namespace Gnyida.Core
             string? signer = signed ? _signerTrust.GetSignerName(normalized) : null;
             bool microsoftSigned = signed && IsMicrosoftSigner(signer);
 
-            if (microsoftSigned) return; // Microsoft-provided LSP - baseline, no alert.
+            if (microsoftSigned || WindowsServicingTrust.VerifyCatalogSignature(normalized, _logger, requireMicrosoft: true)) return;
+            lock (_reportedProviders) if (!_reportedProviders.Add(normalized)) return;
 
             await _detectionEngine.EmitAsync(BuildNonMicrosoftProviderEvent(catalogType, normalized, signed, signer));
         }
@@ -237,7 +238,7 @@ namespace Gnyida.Core
             => new DetectionEvent
             {
                 RuleName = "Network: Non-Microsoft Winsock LSP Provider",
-                Evidence = $"Winsock {catalogType} catalog loads a {(signed ? "non-Microsoft-signed" : "unsigned")} " +
+                Evidence = $"Winsock {catalogType} catalog loads a {(signed ? "non-Microsoft-signed" : "signature-unverified")} " +
                            $"Layered Service Provider DLL system-wide: '{providerDll}'" +
                            (signed ? $" (signer: {signer})." : "."),
                 Reasoning = "A Layered Service Provider is loaded into every process that opens a socket, giving it " +
@@ -254,7 +255,7 @@ namespace Gnyida.Core
                 {
                     ["Catalog"] = catalogType,
                     ["ProviderDll"] = providerDll,
-                    ["Condition"] = signed ? $"Non-Microsoft signer ({signer})" : "Unsigned",
+                    ["Condition"] = signed ? $"Non-Microsoft signer ({signer})" : "Signature unverified",
                     ["Signed"] = signed.ToString()
                 }
             };

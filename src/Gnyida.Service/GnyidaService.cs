@@ -129,23 +129,23 @@ namespace Gnyida.Service
 
         private void RegisterInjectedMonitors()
         {
-            void Reg(string name, MonitorCategory cat)
+            void Reg(string name, MonitorCategory cat, ISensorProgressSource? progress = null)
             {
-                _monitorRegistry.Register(name, cat, null);
+                _monitorRegistry.Register(name, cat, progressSource: progress);
                 _monitorRegistry.MarkStarted(name);
                 _ownedSingletonNames.Add(name);
             }
 
-            Reg(nameof(AppNetworkPolicyMonitor), MonitorCategory.NetworkMonitoring);
+            Reg(nameof(AppNetworkPolicyMonitor), MonitorCategory.NetworkMonitoring, _networkPolicyMonitor);
             Reg(nameof(WmiProcessMonitor), MonitorCategory.ProcessMonitoring);
             Reg(nameof(FileActivityMonitor), MonitorCategory.FileMonitoring);
-            Reg(nameof(NetworkMonitor), MonitorCategory.NetworkMonitoring);
+            Reg(nameof(NetworkMonitor), MonitorCategory.NetworkMonitoring, _networkMonitor);
             Reg(nameof(LsassDumpCanaryMonitor), MonitorCategory.CredentialProtection);
             Reg(nameof(RouteTableMonitor), MonitorCategory.NetworkMonitoring);
             Reg(nameof(MemoryBehaviorAnalyzer), MonitorCategory.MemoryAnalysis);
             Reg(nameof(TokenIntegrityMonitor), MonitorCategory.SystemIntegrity);
             Reg(nameof(CredentialCanaryMonitor), MonitorCategory.CredentialProtection);
-            Reg(nameof(LocalServerMonitor), MonitorCategory.NetworkMonitoring);
+            Reg(nameof(LocalServerMonitor), MonitorCategory.NetworkMonitoring, _localServerMonitor);
             Reg(nameof(ParentPidSpoofDetector), MonitorCategory.ProcessMonitoring);
             Reg(nameof(ChainTracer), MonitorCategory.ResponseEngine);
         }

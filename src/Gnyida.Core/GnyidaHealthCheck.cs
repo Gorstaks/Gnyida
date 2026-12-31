@@ -56,7 +56,7 @@ namespace Gnyida.Core
                     var quarantineDir = logDir != null ? Path.Combine(logDir, "Quarantine") : null;
                     if (quarantineDir != null && Directory.Exists(quarantineDir))
                     {
-                        quarantineCount = Directory.GetFiles(quarantineDir).Length;
+                        quarantineCount = System.Linq.Enumerable.Count(Directory.EnumerateFiles(quarantineDir));
                     }
 
                     // Thread pool
@@ -65,6 +65,9 @@ namespace Gnyida.Core
                     var health = new
                     {
                         WorkingSetMB = workingSetMb,
+                        PrivateMB = proc.PrivateMemorySize64 / 1048576d,
+                        ManagedMB = GC.GetTotalMemory(false) / 1048576d,
+                        Gen2Collections = GC.CollectionCount(2),
                         HandleCount = handleCount,
                         ThreadCount = threadCount,
                         LogFileSizeMB = logFileSizeMb,

@@ -2,7 +2,7 @@
 
 ## Outbound access
 
-[Outbound policy](OutboundPolicy.md) runs automatically in audit mode across sessions. Enforcement remains a separate administrator operation. The service records sampled public TCP peers in the journal. An established connection alone proves neither direction nor which service inside a shared host sent traffic. Polling misses short-lived connections and cannot reconstruct UDP peers. No observed peer grants access. The old OutboundWhitelistEnforced registry switch no longer creates rules.
+[Outbound policy](OutboundPolicy.md) runs automatically in audit mode across sessions. Enforcement remains a separate administrator operation. The service records sampled public TCP peers in the journal. A socket module matching a hosted service is labelled separately from the list of possible services. An established connection alone proves neither direction nor which service inside a shared host sent traffic. Polling misses short-lived connections and cannot reconstruct UDP peers. No observed peer grants access. The old OutboundWhitelistEnforced registry switch no longer creates rules.
 
 ## Timing and evidence limits
 

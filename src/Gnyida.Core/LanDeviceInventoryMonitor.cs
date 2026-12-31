@@ -12,8 +12,9 @@ namespace Gnyida.Core
     /// Network inspector (observe-only). Keeps an inventory of the devices in the local ARP table
     /// and reports a new device joining the LAN. Tier2 / LogOnly; it never blocks a device.
     /// </summary>
-    public sealed class LanDeviceInventoryMonitor : BackgroundService
+    public sealed class LanDeviceInventoryMonitor : BackgroundService, ISensorProgressSource
     {
+        public SensorProgress Progress { get; } = new(TimeSpan.FromSeconds(300)) { Scope = "ARP inventory reads" };
         private static readonly TimeSpan Interval = TimeSpan.FromMinutes(2);
         private static readonly Regex ArpLine = new(@"^\s*(\d{1,3}(?:\.\d{1,3}){3})\s+([0-9a-fA-F]{2}(?:-[0-9a-fA-F]{2}){5})\s+(dynamic|static)\s*$",
             RegexOptions.Compiled | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -34,6 +35,7 @@ namespace Gnyida.Core
                 try
                 {
                     var found = ParseArp(await RunArpAsync(ct));
+                    Progress.Succeeded(found.Count);
                     foreach (var d in found)
                     {
                         if (!_known.Add(d.Mac) || !_baselined) continue;
@@ -54,7 +56,7 @@ namespace Gnyida.Core
                     await Task.Delay(Interval, ct);
                 }
                 catch (OperationCanceledException) { break; }
-                catch (Exception ex) { _logger.LogDebug(ex, "[LanInventory] scan failed"); try { await Task.Delay(Interval, ct); } catch (OperationCanceledException) { break; } }
+                catch (Exception ex) { Progress.Failed(ex.GetType().Name); _logger.LogDebug(ex, "[LanInventory] scan failed"); try { await Task.Delay(Interval, ct); } catch (OperationCanceledException) { break; } }
             }
         }
         internal readonly struct Device
@@ -86,15 +88,16 @@ namespace Gnyida.Core
                 RedirectStandardOutput = true,
             };
             using var p = Process.Start(psi);
-            if (p == null) return string.Empty;
+            if (p == null) throw new InvalidOperationException("ARP failed to start");
             var read = p.StandardOutput.ReadToEndAsync();
             var done = await Task.WhenAny(read, Task.Delay(TimeSpan.FromSeconds(10), ct));
             if (done != read)
             {
                 try { p.Kill(); } catch (InvalidOperationException ex) { BestEffort.Debug(ex, "LanDeviceInventoryMonitor.RunArpAsync"); }
                 ct.ThrowIfCancellationRequested();
-                return string.Empty;
+                throw new TimeoutException("ARP read timeout");
             }
+            if (!p.WaitForExit(1000) || p.ExitCode != 0) throw new InvalidOperationException("ARP query failed");
             return await read;
         }
     }

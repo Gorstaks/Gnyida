@@ -16,8 +16,9 @@ namespace Gnyida.Core
     /// (agentic recon, credential harvest, package install, LOLBin spawn).
     /// LogOnly by default; KillProcessTree only when agent + credential path + network tool.
     /// </summary>
-    public sealed class AgenticProcessMonitor : BackgroundService
+    public sealed class AgenticProcessMonitor : BackgroundService, ISensorProgressSource
     {
+        public SensorProgress Progress { get; } = new(TimeSpan.FromSeconds(45)) { Scope = "Process inventory snapshots" };
         private readonly DetectionEngine _detectionEngine;
         private readonly ProcessAncestryCache _ancestryCache;
         private readonly ILogger<AgenticProcessMonitor> _logger;
@@ -66,6 +67,7 @@ namespace Gnyida.Core
                 catch (OperationCanceledException) { break; }
                 catch (Exception ex)
                 {
+                    Progress.Failed(ex.GetType().Name);
                     _logger.LogDebug(ex, "[AgenticProcessMonitor] scan error");
                 }
 
@@ -80,16 +82,8 @@ namespace Gnyida.Core
             foreach (var kv in _agentPids.Where(k => now - k.Value > TimeSpan.FromMinutes(10)).ToList())
                 _agentPids.TryRemove(kv.Key, out _);
 
-            Process[] procs;
-            try { procs = Process.GetProcesses(); }
-            catch { return; }
-
-            var byId = new Dictionary<int, Process>();
-            foreach (var p in procs)
-            {
-                try { byId[p.Id] = p; }
-                catch (Exception ex) { /* disposed */ _logger.LogDebug(ex, "[AgenticProcessMonitor] Scan #1 failed"); }
-            }
+            var procs = Process.GetProcesses();
+            Progress.Succeeded(procs.Length);
 
             foreach (var p in procs)
             {

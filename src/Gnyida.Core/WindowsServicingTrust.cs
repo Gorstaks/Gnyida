@@ -350,6 +350,7 @@ namespace Gnyida.Core
         private static bool VerifyEmbedded(string filePath)
         {
             IntPtr fileInfoPtr = IntPtr.Zero;
+            bool marshaled = false;
             IntPtr dataPtr = IntPtr.Zero;
             try
             {
@@ -362,6 +363,7 @@ namespace Gnyida.Core
                 };
                 fileInfoPtr = Marshal.AllocHGlobal(Marshal.SizeOf<WINTRUST_FILE_INFO>());
                 Marshal.StructureToPtr(fileInfo, fileInfoPtr, false);
+                marshaled = true;
 
                 var data = new WINTRUST_DATA
                 {
@@ -380,8 +382,8 @@ namespace Gnyida.Core
                 int result = WinVerifyTrust(IntPtr.Zero, ref action, dataPtr);
 
                 // Close trust-provider state to avoid wintrust.dll leaks.
-                data.dwStateAction = WTD_STATEACTION_CLOSE;
-                Marshal.StructureToPtr(data, dataPtr, true);
+                // Preserve hWVTStateData written by the native provider.
+                Marshal.WriteInt32(dataPtr, Marshal.OffsetOf<WINTRUST_DATA>(nameof(WINTRUST_DATA.dwStateAction)).ToInt32(), WTD_STATEACTION_CLOSE);
                 WinVerifyTrust(IntPtr.Zero, ref action, dataPtr);
 
                 return result == 0;
@@ -389,18 +391,17 @@ namespace Gnyida.Core
             catch { return false; }
             finally
             {
+                if (marshaled) Marshal.DestroyStructure<WINTRUST_FILE_INFO>(fileInfoPtr);
                 if (fileInfoPtr != IntPtr.Zero) Marshal.FreeHGlobal(fileInfoPtr);
                 if (dataPtr != IntPtr.Zero) Marshal.FreeHGlobal(dataPtr);
             }
         }
 
         /// <summary>
-        /// Catalog-store verification without the lifetime-signing flag. The catalog store
-        /// (%SystemRoot%\System32\catroot2) is ACL-protected and writable only by
-        /// TrustedInstaller, so a file whose hash is present in a signed catalog is genuinely
-        /// of Microsoft origin even if the catalog's signing cert has since expired.
+        /// Catalog-store verification without the lifetime-signing flag. A valid catalog can also belong
+        /// to a third party. Winsock requires an explicit publisher check in addition to membership.
         /// </summary>
-        private static bool VerifyCatalogSignature(string filePath, Microsoft.Extensions.Logging.ILogger? logger)
+        internal static bool VerifyCatalogSignature(string filePath, Microsoft.Extensions.Logging.ILogger? logger, bool requireMicrosoft = false)
         {
             IntPtr hCatAdmin = IntPtr.Zero;
             IntPtr hFile = INVALID_HANDLE_VALUE;
@@ -408,6 +409,7 @@ namespace Gnyida.Core
             IntPtr hCatInfo = IntPtr.Zero;
             IntPtr catDataPtr = IntPtr.Zero;
             IntPtr catInfoPtr = IntPtr.Zero;
+            bool marshaled = false;
             try
             {
                 if (!CryptCATAdminAcquireContext2(out hCatAdmin, IntPtr.Zero, "SHA256", IntPtr.Zero, 0))
@@ -433,6 +435,9 @@ namespace Gnyida.Core
                 var catInfo = new CATALOG_INFO { cbStruct = Marshal.SizeOf<CATALOG_INFO>() };
                 if (!CryptCATCatalogInfoFromContext(hCatInfo, ref catInfo, 0)) return false;
 
+                if (requireMicrosoft && !MicrosoftPublisher.IsMicrosoftCommonName(TryGetEmbeddedSigner(catInfo.wszCatalogFile)))
+                    return false;
+
                 var hashBytes = new byte[hashSize];
                 Marshal.Copy(hashPtr, hashBytes, 0, hashSize);
                 string memberTag = BitConverter.ToString(hashBytes).Replace("-", "");
@@ -451,6 +456,7 @@ namespace Gnyida.Core
                 };
                 catInfoPtr = Marshal.AllocHGlobal(Marshal.SizeOf<WINTRUST_CATALOG_INFO>());
                 Marshal.StructureToPtr(catWt, catInfoPtr, false);
+                marshaled = true;
 
                 var data = new WINTRUST_DATA
                 {
@@ -468,8 +474,8 @@ namespace Gnyida.Core
                 var action = WINTRUST_ACTION_GENERIC_VERIFY_V2;
                 int result = WinVerifyTrust(IntPtr.Zero, ref action, catDataPtr);
 
-                data.dwStateAction = WTD_STATEACTION_CLOSE;
-                Marshal.StructureToPtr(data, catDataPtr, true);
+                // Preserve hWVTStateData written by the native provider.
+                Marshal.WriteInt32(catDataPtr, Marshal.OffsetOf<WINTRUST_DATA>(nameof(WINTRUST_DATA.dwStateAction)).ToInt32(), WTD_STATEACTION_CLOSE);
                 WinVerifyTrust(IntPtr.Zero, ref action, catDataPtr);
 
                 return result == 0;
@@ -481,6 +487,7 @@ namespace Gnyida.Core
             }
             finally
             {
+                if (marshaled) Marshal.DestroyStructure<WINTRUST_CATALOG_INFO>(catInfoPtr);
                 if (catInfoPtr != IntPtr.Zero) Marshal.FreeHGlobal(catInfoPtr);
                 if (catDataPtr != IntPtr.Zero) Marshal.FreeHGlobal(catDataPtr);
                 if (hCatInfo != IntPtr.Zero && hCatAdmin != IntPtr.Zero)

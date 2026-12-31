@@ -14,8 +14,9 @@ using Microsoft.Win32;
 namespace Gnyida.Core
 {
     // Independent of the Security log. Application data never enters the Windows isolation tracker.
-    public sealed class ApplicationLogonMonitor : BackgroundService
+    public sealed class ApplicationLogonMonitor : BackgroundService, ISensorProgressSource
     {
+        public SensorProgress Progress { get; } = new(TimeSpan.FromSeconds(105)) { Scope = "Application log and installed OpenSSH sign-in channels" };
         private readonly DetectionEngine _engine;
         private readonly ILogger<ApplicationLogonMonitor> _logger;
         private readonly Channel[] _channels =
@@ -53,9 +54,10 @@ namespace Gnyida.Core
         {
             while (!ct.IsCancellationRequested)
             {
+                bool complete = true;
                 foreach (var channel in _channels)
                 {
-                    if (DateTime.UtcNow < channel.RetryAfter) continue;
+                    if (DateTime.UtcNow < channel.RetryAfter) { complete = false; continue; }
                     List<DetectionEvent> findings;
                     try
                     {
@@ -68,7 +70,12 @@ namespace Gnyida.Core
                     {
                         channel.RetryAfter = DateTime.UtcNow.AddMinutes(1);
                         if (ex is EventLogNotFoundException && !channel.Seen && channel.Id == 4 && !SshInstalled())
+                        {
+                            channel.RetryAfter = DateTime.MinValue;
                             continue; // Optional component absent on most workstations.
+                        }
+                        complete = false;
+                        Progress.Failed(channel.Name + " " + ex.GetType().Name);
                         _logger.LogDebug(ex, "Unable to process {Channel} sign-in events", channel.Name);
                         var gap = channel.Health.Update(channel.Name, false);
                         if (gap == null) continue;
@@ -84,6 +91,7 @@ namespace Gnyida.Core
                         }
                     }
                 }
+                if (complete && !ct.IsCancellationRequested) Progress.Succeeded();
                 await Task.Delay(TimeSpan.FromSeconds(15), ct).ConfigureAwait(false);
             }
         }
