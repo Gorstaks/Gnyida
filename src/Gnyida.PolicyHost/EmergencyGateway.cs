@@ -16,7 +16,7 @@ namespace Gnyida.PolicyHost
     // TLS termination, content inspection, credentials, history or persistent proxy settings.
     internal static class EmergencyGateway
     {
-        internal static readonly string[] Sites = {
+        internal static string[] Sites = {
             "gov.hr", "nias.gov.hr", "mojprofil.gov.hr", "pretinac.gov.hr", "vlada.gov.hr",
             "www.hnb.hr", "www.zaba.hr", "e-zaba.zaba.hr", "www.pbz.hr",
             "www.erstebank.hr", "george.erstebank.hr"
@@ -131,8 +131,9 @@ namespace Gnyida.PolicyHost
                 !(b[0] == 169 && b[1] == 254) && !(b[0] == 100 && b[1] >= 64 && b[1] <= 127);
         }
 
-        internal static int Run()
+        internal static int Run(string[] selected)
         {
+            Sites = selected;
             if (new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
                 throw new InvalidOperationException("Run the emergency browser without elevation.");
             var browser = new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 }
@@ -149,7 +150,7 @@ namespace Gnyida.PolicyHost
                 Console.WriteLine("Keep this window open while browsing. Close it to stop the local gateway.\n" + string.Join("\n", Sites));
                 using var process = Process.Start(new ProcessStartInfo(browser,
                     "--user-data-dir=\"" + dir + "\" --no-first-run --disable-extensions --disable-quic --proxy-server=http://127.0.0.1:" +
-                    port + " https://gov.hr/") { UseShellExecute = false });
+                    port + " https://" + Sites[0] + "/") { UseShellExecute = false });
                 var slots = new SemaphoreSlim(48);
                 while (true)
                 {

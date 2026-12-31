@@ -11,7 +11,7 @@ Every active mode sets the outbound default to Block on Domain, Private and Publ
 | Unrestricted | Existing permits plus the Balanced rules. An app with no matching permit can still be offline. |
 | Balanced | Machine Chrome, Edge and Firefox on TCP 80/443. Selected Windows update, certificate and push services. Detected signed communication, developer and VPN apps. |
 | Restricted | Machine browsers on TCP 443 plus Windows Update and certificate services on TCP 443. |
-| Emergency | Only the local emergency gateway for web traffic, on TCP 443 to IPv4 addresses resolved for the fixed Croatian list. |
+| Emergency | Only the local emergency gateway for web traffic, on TCP 443 to IPv4 addresses resolved for up to 16 selected directory sites. |
 
 Other than Unrestricted, these modes suspend existing enabled local outbound permits. Explicit block rules are preserved. Managed policies, incomplete local inventory, disabled profiles and missing DNS can prevent deployment. The resolver service is scoped to current DNS addresses on TCP/UDP 53 and TCP 443/853. Windows Time uses UDP 123, with a service-scoped fallback if regional addresses differ. These infrastructure exceptions remain in Emergency.
 
@@ -19,7 +19,19 @@ Balanced checks exact signer identities for detected ChatGPT, Codex, WebView2, G
 
 Emergency uses the Open emergency browser button to launch a separate Chrome or Edge profile on a randomly assigned loopback port. Keep the console window open. The browser handles authentication and normal TLS verification. The gateway checks CONNECT and the TLS ClientHello name without terminating TLS. It rejects missing, fragmented or encrypted greetings and mismatched names. Unsupported redirects, third-party resources, IP changes and ECH can prevent login or page loading. It cannot verify encrypted request contents or prevent every abuse of an approved site. Neither the system proxy nor the hosts file is changed.
 
-The initial exact sites are gov.hr, nias.gov.hr, mojprofil.gov.hr, pretinac.gov.hr, vlada.gov.hr, www.hnb.hr, www.zaba.hr, e-zaba.zaba.hr, www.pbz.hr, www.erstebank.hr and george.erstebank.hr. Sources include [e-Građani](https://gov.hr/), [NIAS](https://nias.gov.hr/), [HNB](https://www.hnb.hr/), [Zaba](https://www.zaba.hr/home/), [PBZ](https://www.pbz.hr/) and [Erste](https://www.erstebank.hr/). No public directory is used as a trust source.
+The original Croatian sites are gov.hr, nias.gov.hr, mojprofil.gov.hr, pretinac.gov.hr, vlada.gov.hr, www.hnb.hr, www.zaba.hr, e-zaba.zaba.hr, www.pbz.hr, www.erstebank.hr and george.erstebank.hr. Sources include [e-Građani](https://gov.hr/), [NIAS](https://nias.gov.hr/), [HNB](https://www.hnb.hr/), [Zaba](https://www.zaba.hr/home/), [PBZ](https://www.pbz.hr/) and [Erste](https://www.erstebank.hr/). Existing 4.5.4 Emergency deployments retain this selection until reconfigured.
+
+### Emergency directory
+
+After administrator approval, enter a two-letter jurisdiction code or part of a hostname. Add the exact sites you need and select Apply. The first opens in the emergency browser. Close old emergency browsers before changing the selection. Only selected names are resolved during activation, with four parallel lookups at most. A site with no usable IPv4 result may remain inaccessible. Reapply to refresh addresses.
+
+The embedded EmergencySites.txt snapshot (31 December 2026) records jurisdiction, source and exact host. It contains 7,753 hosts across 188 codes. Directory verification establishes a published association only. Availability, current ownership, redirects, login flows and dependencies were not tested. No live directory downloads or wildcard approvals occur.
+
+- UN uses national portals with matching country suffixes from [UN DESA](https://ekap.desa.un.org/Resources).
+- CISA and GOVUK match government candidates at the registered name or www against [CISA](https://get.gov/about/data/) and [GOV.UK](https://www.gov.uk/government/publications/list-of-gov-uk-domain-names).
+- FDIC uses active bank website records from [BankFind](https://api.fdic.gov/banks/docs/). RBI uses [Reserve Bank of India bank listings](https://www.rbi.org.in/commonperson/English/Scripts/BanksInIndia.aspx), including foreign banks operating there.
+- BOJ matches central bank candidates to the [Bank of Japan](https://www.boj.or.jp/en/about/link/cb.htm). BIS matches [BIS members](https://www.bis.org/about/member_cb.htm) against that directory. HR denotes the original Croatian entries.
+- Of 93,568 candidate country and host pairs, 3,629 matched the final catalog. Other catalog records came directly from institutional directories or the original Croatian list. Coverage is incomplete, especially for retail banking.
 
 Restore previous firewall settings in the dashboard or run `Gnyida.PolicyHost.exe --internet Restore` as administrator from the installed folder, even offline. Uninstall also requests recovery. Re-selecting a mode keeps default deny during the transition. A failed transition may leave default deny pending manual recovery. The recovery journal is under HKLM\SOFTWARE\GnyidaOwnerEgress. Do not remove it by hand. Active means last verified profile defaults and owned filter inventory, not ongoing enforcement against another administrator. Rule match samples exclude existing third-party permits and are not firewall verdicts.
 

@@ -594,9 +594,9 @@ namespace Gnyida.Agent
                     FileName = executable, WorkingDirectory = AppContext.BaseDirectory,
                     Arguments = browser ? "--emergency-browser" : "--internet " + mode,
                     UseShellExecute = true, Verb = browser ? "open" : "runas",
-                    WindowStyle = browser ? System.Diagnostics.ProcessWindowStyle.Normal : System.Diagnostics.ProcessWindowStyle.Hidden
+                    WindowStyle = browser || mode == "Emergency" ? System.Diagnostics.ProcessWindowStyle.Normal : System.Diagnostics.ProcessWindowStyle.Hidden
                 }) ?? throw new InvalidOperationException("Internet settings could not start.");
-                bool ok = browser || (await Task.Run(() => process.WaitForExit(150000)).ConfigureAwait(false) && process.ExitCode == 0);
+                bool ok = browser || (await Task.Run(() => process.WaitForExit(mode == "Emergency" ? -1 : 150000)).ConfigureAwait(false) && process.ExitCode == 0);
                 await WriteJson(response, new { ok, error = ok ? "" : "Change unverified. Check firewall status or use Restore." }).ConfigureAwait(false);
             }
             catch (Exception ex)

@@ -70,4 +70,7 @@
     <Reference Include="System.IO.Compression.FileSystem" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="../../src/Gnyida.PolicyHost/EmergencySites.txt" LogicalName="EmergencySites.txt" />
+  </ItemGroup>
 </Project>

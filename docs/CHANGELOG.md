@@ -1,5 +1,9 @@
 # Changelog
 
+## [4.5.5] - 2026-12-31
+- Emergency now offers a searchable directory of 7,753 exact hosts across 188 jurisdiction codes. Choose up to 16 per deployment. Coverage varies and some services need additional login hosts.
+- Store the selection with the firewall recovery snapshot. Resolve only selected sites and open the first in the emergency browser.
+
 ## [4.5.4] - 2026-12-31
 - Enable outbound default-deny through the default-selected installer task. Unrestricted retains existing permits and adds the Balanced baseline. Apps without permits may go offline.
 - Add four machine-wide dashboard buttons, verified firewall readback, rollback and offline recovery. No per-connection prompts.

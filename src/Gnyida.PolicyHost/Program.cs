@@ -30,6 +30,7 @@ namespace Gnyida.PolicyHost
         internal const string RequestVariable = "GNYIDA_FIREWALL_REQUEST";
         private const string ScriptResource = "Gnyida.PolicyHost.LocalFirewallPolicy.ps1";
 
+        [STAThread]
         private static int Main(string[] args)
         {
             var stderr = new StreamWriter(Console.OpenStandardError(), new UTF8Encoding(false)) { AutoFlush = true };
@@ -44,7 +45,7 @@ namespace Gnyida.PolicyHost
             }
             try
             {
-                if (emergency) return EmergencyGateway.Run();
+                if (emergency) return EmergencyGateway.Run(EmergencyDirectory.Active());
                 if (mode != null && mode != "Inspect" &&
                     !new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator))
                     throw new UnauthorizedAccessException("Internet policy changes require local administrator approval.");
@@ -105,10 +106,13 @@ namespace Gnyida.PolicyHost
                 runspace.SessionStateProxy.SetVariable("InternetChoice", mode);
                 if (mode == "Emergency")
                 {
-                    var addresses = EmergencyGateway.Sites.SelectMany(host => {
+                    var sites = EmergencyDirectory.Pick();
+                    runspace.SessionStateProxy.SetVariable("EmergencySites", sites);
+                    var addresses = sites.AsParallel().WithDegreeOfParallelism(4).SelectMany(host => {
                         try { return Dns.GetHostAddresses(host).Where(EmergencyGateway.PublicV4); }
                         catch (System.Net.Sockets.SocketException) { return Enumerable.Empty<IPAddress>(); }
                     }).Select(ip => ip.ToString()).Distinct().ToArray();
+                    if (addresses.Length == 0) throw new InvalidOperationException("No public IPv4 destinations resolved.");
                     runspace.SessionStateProxy.SetVariable("EmergencyAddresses", addresses);
                 }
                 ps.AddScript(Resource("Gnyida.PolicyHost.InternetPolicy.ps1"), useLocalScope: false);

@@ -9,6 +9,24 @@ namespace Gnyida.Tests;
 public sealed class InternetFilterAuditTests
 {
     [Fact]
+    public void DirectoryHasUniqueExactHostsAndDoesNotGrantAccessByMembership()
+    {
+        using var reader = new System.IO.StreamReader(typeof(InternetFilterAuditTests).Assembly.GetManifestResourceStream("EmergencySites.txt")!);
+        var hosts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while (reader.ReadLine() is string line)
+        {
+            Assert.Matches(@"^[A-Z]{2} (UN|CISA|GOVUK|FDIC|RBI|BOJ|BIS|HR) ([a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$", line);
+            Assert.True(hosts.Add(line.Split(' ')[2]));
+        }
+        foreach (var host in EmergencyGateway.Sites) Assert.Contains(host, hosts);
+        foreach (var host in new[] { "www.gov.uk", "sbi.bank.in", "www.gov.br", "www.rba.gov.au", "www.gov.za", "www.federalreserve.gov" })
+        {
+            Assert.Contains(host, hosts);
+            Assert.Null(EmergencyGateway.Destination("CONNECT " + host + ":443 HTTP/1.1"));
+        }
+    }
+
+    [Fact]
     public void TcpEvidenceRequiresARealVerifiedRule()
     {
         var filter = new InternetFilterAudit();
