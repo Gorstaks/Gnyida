@@ -205,7 +205,7 @@ namespace Gnyida.Tests
         [Fact]
         public void RedactedExportDoesNotLeakRawIdentifiersOrMutateOriginals()
         {
-            var detection = Signal("C2 Beacon user-private.exe", DateTime.UtcNow);
+            var detection = Signal("C2 Beacon user-private.exe", new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
             detection.Evidence = "private-user and private-path";
             detection.Reasoning = "private-reason";
             detection.Metadata["CommandLine"] = "private-argument";
@@ -213,7 +213,9 @@ namespace Gnyida.Tests
             var export = new InvestigationExport().Redact(new[] { detection, detection });
             var json = JsonSerializer.Serialize(export);
             Assert.DoesNotContain("private", json);
-            Assert.DoesNotContain("9001", json);
+            // A valid digest can contain the PID digits by coincidence.
+            Assert.Matches("^[0-9a-f]{64}$", export.SourceSha256);
+            Assert.DoesNotContain("9001", json.Replace(export.SourceSha256, ""));
             Assert.Equal(export.Events[0].ProcessAlias, export.Events[1].ProcessAlias);
             Assert.Equal("private-argument", detection.Metadata["CommandLine"]);
             Assert.True(export.DerivedRedactedCopy);

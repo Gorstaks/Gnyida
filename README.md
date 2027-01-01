@@ -36,6 +36,8 @@ The Protections page shows **Waiting for data** for optional sources without inp
 
 ## Before you install
 
+- Gnyida enforces **Always notify** at startup, on registry change notifications and every minute as a fallback. Administrators confirm elevation on the secure desktop and standard users must enter administrator credentials. This overrides other UAC prompt settings. File copies that already have write permission do not trigger a prompt.
+
 - You need Windows 10 or 11, 64-bit, .NET Framework 4.8 and administrator access. The installer adds a background service, a watchdog that restarts it, a tray app and scheduled checks for Windows security fixes.
 - Gnyida changes firewall and security policies. That can affect remote access, shared folders and older applications. Test it on a spare PC first. On a work computer, ask the administrator.
 - **Leave password rotation and script blocking unchecked unless you understand the consequences.** Rotation temporarily leaves a blank password at startup and can lock you out of encrypted data. Script blocking can break installers and maintenance tools.

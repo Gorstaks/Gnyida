@@ -13,6 +13,19 @@ namespace Gnyida.Tests
     {
         private const string KvrtDbghelpSha256 = "C06430B8CB025BE506BE50A756488E1BCC3827C4F45158D93E4E3EEB98CE1E4F";
 
+        private static void DeleteFixture(string dir)
+        {
+            // A scanner can still have the fixture open after the assertions.
+            for (int attempt = 0; ; attempt++)
+            {
+                try { Directory.Delete(dir, true); break; }
+                catch (IOException ex) when (attempt < 5 && (ex.HResult & 0xffff) == 32)
+                {
+                    System.Threading.Thread.Sleep(50 * (attempt + 1));
+                }
+            }
+        }
+
         [Fact]
         public void ApprovedHash_MatchesOnlyTheExactNameAndContent()
         {
@@ -41,15 +54,7 @@ namespace Gnyida.Tests
             }
             finally
             {
-                // A scanner can still have the fixture open after the assertions.
-                for (int attempt = 0; ; attempt++)
-                {
-                    try { Directory.Delete(dir, true); break; }
-                    catch (IOException ex) when (attempt < 5 && (ex.HResult & 0xffff) == 32)
-                    {
-                        System.Threading.Thread.Sleep(50 * (attempt + 1));
-                    }
-                }
+                DeleteFixture(dir);
             }
         }
 
@@ -66,7 +71,7 @@ namespace Gnyida.Tests
                     Assert.False(ApprovedBundledModules.IsApproved(dll, _ => true));
                 }
             }
-            finally { Directory.Delete(Path.GetDirectoryName(dll)!, true); }
+            finally { DeleteFixture(Path.GetDirectoryName(dll)!); }
         }
 
         [Fact]

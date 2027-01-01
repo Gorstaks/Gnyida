@@ -1,4 +1,8 @@
 # Changelog
+## [4.6.3] - 2027-01-01
+- The service checks Windows UAC at startup, on registry change notifications and every minute as a fallback. It enforces Always notify, with secure-desktop consent for administrators and secure-desktop credentials for standard users. This replaces other prompt policies, including administrator password prompts and automatic denial for standard users.
+- Verify each changed value and log corrections or failures. Restart Windows if UAC was disabled. The guard leaves file permissions unchanged, so writes already allowed by Windows do not require elevation.
+
 ## [4.6.2] - 2027-01-01
 - Restore Kernel-File read event 15 when the credential tracker is attached. Native and callback filters agree. Reject unrelated file keys before queueing. This adds callback load and can still miss events under pressure.
 - Register a server-to-shell observation for specific server processes. Exclude general developer runtimes and prevent isolated ancestry signals from authorizing response. Check live installer signatures and deduplicate PPID findings by process lifetime.

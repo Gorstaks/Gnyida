@@ -632,6 +632,8 @@ namespace Gnyida.Service
                     services.AddHostedService<ScheduledScanService>();
                     // 4.2.3: sanity checkup - built-in tool sweep every ~15 min; feeds correlation only (Tier2, LogOnly).
                     services.AddHostedService<SanityCheckupService>();
+                    services.AddSingleton<IUacPolicyStore, WindowsUacPolicyStore>();
+                    services.AddHostedService<UacPolicyGuard>();
 
                     // 
                     // v1.4.4: Monitor Groups - replaces flat AddHostedService registrations.
