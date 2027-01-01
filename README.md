@@ -60,7 +60,19 @@ Gnyida can send a file's digital fingerprint to an online lookup service. Local 
 - [Capabilities and threat model](docs/CAPABILITY_MATRIX.md) covers response authority, data flows, blind spots and test evidence.
 - [Investigation and recovery](docs/INVESTIGATION.md) covers daily copies, manual ZIPs, inventory comparisons and DNS repair.
 - [Engineering constraints](docs/constraints.md) covers architecture, development rules and validation. The source version is in [version.txt](version.txt).
-- The standalone diagnostics tool verifies evidence packs and replays detections without installing the service. Install it with Scoop: `scoop bucket add gorstaks https://github.com/Gorstaks/scoop-bucket`, then `scoop install gorstaks/gnyida-diagnostics`.
+
+### Standalone diagnostics
+
+For evidence verification and detection replay without the monitoring service, install the diagnostics tool with Scoop. For full protection, use the [Gnyida installer](https://github.com/Gorstaks/Gnyida/releases/latest) after reading the precautions above. Add the Gorstaks bucket once per Windows account, then run the install command.
+
+**Scoop**
+
+```powershell
+scoop bucket add gorstaks https://github.com/Gorstaks/scoop-bucket
+scoop install gorstaks/gnyida-diagnostics
+```
+
+Update with `scoop update gorstaks/gnyida-diagnostics`.
 
 ## Legal disclaimer
 
