@@ -40,21 +40,33 @@ When a unit of work (a spec, a feature, a fix) is complete and verified, perform
 1. **Update docs.** Add a `docs/CHANGELOG.md` entry headed with the version the release will
    produce - i.e. the result of the carry rule applied to the current `version.txt` (compute it
    with `installer/release.ps1 -DryRun`). The release publishes GitHub notes by extracting this
-   section, so the heading must exactly match the released `MAJOR.MINOR.PATCH`. Update
-   `docs/THREAT_MODEL.md`, `docs/requirements.md`, or `docs/design.md` if behavior changed.
+   section, so the heading must exactly match the released `MAJOR.MINOR.PATCH`. Update the
+   Design, Requirements or Threat model section of `docs/design.md` and the row in
+   `docs/CAPABILITY_MATRIX.md` if behavior changed. Keep `docs/` to the few existing files: add
+   history to `CHANGELOG.md`, never a new per-release or per-audit file, and never trim it.
 2. **Build the release.** Run `installer/release.ps1`, which:
    - computes the next version per the policy and writes `version.txt`,
    - runs `installer/build.ps1` (publish Service + Agent, stamp, compile the Inno Setup installer,
-     copy to `releases/<version>/`).
-   Use `installer/release.ps1 -DryRun` first if unsure. Note: `release.ps1` also *attempts* a git
-   commit/push, but that step is best-effort and will (correctly) fail if `.git` is absent - it is
-   NOT the authoritative publish path. Do not treat a failed git step here as a blocker.
+     copy to `releases/<version>/`) and a mandatory Defender scan,
+   - then commits, pushes and creates the GitHub release with `gh` (unless `-NoPublish`). Any git or
+     `gh` failure aborts the script; it is not best-effort.
+   Use `-DryRun` to see the next version, `-PrepareOnly` to stamp `version.txt` and the projects
+   without building (CI then builds), or `installer/build.ps1 -StampOnly` after setting
+   `version.txt` by hand to the carry-rule result.
 3. **Publish.** Run `D:\Gorstak\push.ps1 -ProjectFilter gnyida` from `D:\Gorstak`. This is the
    authoritative, owner-authorized push/release path: it inits the repo if needed, commits,
    fetches + rebases onto `origin/main`, resolves divergence (force-with-lease, local wins), and
    uploads the `releases/<version>/` installer as GitHub release `v<version>`. Run it without
    pausing for confirmation - the owner has pre-authorized its behavior. A missing `.git` is not a
    blocker; `push.ps1` recreates it. See `git-rules.md`.
+   **Before running `push.ps1`, check that the local checkout is not behind `origin/main`**
+   (`git fetch` then compare `version.txt` with `git show origin/main:version.txt`). Its
+   "local wins on divergence" rule would overwrite newer published releases from a stale
+   checkout. If the checkout is stale, apply the change in a fresh worktree on `origin/main` and
+   push that as a plain fast-forward instead.
+4. **Which path publishes.** Only one release per version ever exists: `release.yml` skips a
+   version that is already published, and `gh release create` fails on an existing tag. A plain
+   push to `main` whose Build & Test run succeeds publishes through `release.yml`.
 
 ### Git safety for releases
 

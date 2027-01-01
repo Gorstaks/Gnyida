@@ -713,8 +713,38 @@ namespace Gnyida.Core
             _logger = logger;
         }
 
+        // 4.6.1: at most two analyses in flight. A signature check on an unreachable share can block, and
+        // one task per process start is the Task.Run proliferation class fixed in 3.2.1; extras are dropped.
+        private readonly SemaphoreSlim _inFlight = new(2, 2);
+        private CancellationToken _stopping = CancellationToken.None;
+
+        /// <summary>
+        /// Called by <see cref="EtwEventDispatcher"/> for every process start. Local paths return at once
+        /// (string checks plus GetVolumePathName/GetDriveType); network, WSL and container paths are analyzed
+        /// off the ETW worker thread.
+        /// </summary>
+        public void QueueProcessCreation(string? processPath, int processId, string? parentName)
+        {
+            if (string.IsNullOrEmpty(processPath) || _alertedPaths.ContainsKey(processPath!)) return;
+            if (!ClassifyFilesystem(processPath!).IsRemote) return;
+            if (!_inFlight.Wait(0))
+            {
+                _logger.LogDebug("[CrossFilesystemExecutionMonitor] Analysis busy; skipped {Path}", processPath);
+                return;
+            }
+            var stopping = _stopping;
+            _ = Task.Run(async () =>
+            {
+                try { await AnalyzeProcessCreation(processPath!, processId, parentName ?? "", stopping).ConfigureAwait(false); }
+                catch (OperationCanceledException ex) { _logger.LogDebug(ex, "[CrossFilesystemExecutionMonitor] Analysis cancelled"); }
+                catch (Exception ex) { _logger.LogDebug(ex, "[CrossFilesystemExecutionMonitor] Analysis failed for {Path}", processPath); }
+                finally { _inFlight.Release(); }
+            });
+        }
+
         protected override async Task ExecuteAsync(CancellationToken ct)
         {
+            _stopping = ct;
             _logger.LogInformation("[CrossFilesystemExecutionMonitor] Started");
 
             while (!ct.IsCancellationRequested)

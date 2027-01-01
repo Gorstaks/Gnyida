@@ -535,6 +535,9 @@ namespace Gnyida.Service
                     services.AddTransient<IDetectionRule, LoginCrackerRule>();
                     services.AddTransient<IDetectionRule, OffensiveToolkitRule>();
                     services.AddTransient<IDetectionRule, CampaignIocRule>();
+                    services.AddSingleton<IDetectionRule, AmateraLoaderChainRule>();
+                    services.AddSingleton<IDetectionRule, ChainIocContactRule>();
+                    services.AddSingleton<IDetectionRule, LoaderTradecraftRule>();
                     services.AddTransient<IDetectionRule, UnsignedBinaryRule>();
                     services.AddTransient<IDetectionRule, IdsCommandLineRule>();
                     services.AddTransient<IDetectionRule, RemoteDialToolRule>();
@@ -695,6 +698,7 @@ namespace Gnyida.Service
                             ("DiskWideDllScanner",           s => s.GetRequiredService<DiskWideDllScanner>()),
                             ("DormantPayloadMonitor",        s => s.GetRequiredService<DormantPayloadMonitor>()),
                             ("ComHijackMonitor",             s => s.GetRequiredService<ComHijackMonitor>()),
+                            ("LoaderChainPersistenceMonitor", s => s.GetRequiredService<LoaderChainPersistenceMonitor>()),
                             ("PersistentConnectionMonitor",  s => s.GetRequiredService<PersistentConnectionMonitor>()),
                             ("DataExfiltrationMonitor",      s => s.GetRequiredService<DataExfiltrationMonitor>()),
                             ("AdsDataStagingMonitor",        s => s.GetRequiredService<AdsDataStagingMonitor>()),
@@ -717,7 +721,8 @@ namespace Gnyida.Service
                             ("MotwBypassMonitor",            s => s.GetRequiredService<MotwBypassMonitor>()),
                             ("ContainerIsolationTamperMonitor", s => s.GetRequiredService<ContainerIsolationTamperMonitor>()),
                             ("WpadProxyMonitor",             s => s.GetRequiredService<WpadProxyMonitor>()),
-                            ("SensitiveFileAccessMonitor",   s => s.GetRequiredService<SensitiveFileAccessMonitor>())
+                            ("SensitiveFileAccessMonitor",   s => s.GetRequiredService<SensitiveFileAccessMonitor>()),
+                            ("CrossFilesystemExecutionMonitor", s => s.GetRequiredService<CrossFilesystemExecutionMonitor>())
                         );
                         return new MonitorGroup(
                             new MonitorGroupConfig
@@ -755,6 +760,8 @@ namespace Gnyida.Service
                     services.AddSingleton<DiskWideDllScanner>();
                     services.AddSingleton<DormantPayloadMonitor>();
                     services.AddSingleton<ComHijackMonitor>();
+                    services.AddSingleton<LoaderChainPersistenceMonitor>();
+                    services.AddSingleton<CrossFilesystemExecutionMonitor>();
                     services.AddSingleton<DataExfiltrationMonitor>();
                     services.AddSingleton<AdsDataStagingMonitor>();
                     services.AddSingleton<ScriptExecutionMonitor>();

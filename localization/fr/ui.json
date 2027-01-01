@@ -135,7 +135,7 @@
   ,"Select a running process above and click Audit Now": "Sélectionnez un processus en cours ci-dessus et cliquez sur Auditer maintenant"
   ,"About Gnyida": "Environ Gnyida"
   ,"is a userland IDS/EDR for Windows built to battle hackers on machines people actually use.": "est un IDS/EDR utilisateur pour Windows conçu pour lutter contre les pirates informatiques sur les machines que les gens utilisent réellement."
-  ,"Gnyida was developed mostly in Kiro IDE with its Auto model, under the supervision of Croatian cybersecurity researcher Goran Štambuk Gorštak. Its aim is to fight hackers and protect both high-profile targets and single-user gamers and their gaming machines.": "Gnyida a été développé principalement dans Kiro IDE avec son modèle Auto, sous la supervision du chercheur croate en cybersécurité Goran Štambuk Gorštak. Son objectif est de lutter contre les pirates informatiques et de protéger à la fois les cibles de premier plan et les joueurs mono-utilisateurs et leurs machines de jeux."
+  ,"Gnyida was developed with the help of several AI coding assistants, under the supervision of Croatian cybersecurity researcher Goran Štambuk Gorštak. Its aim is to fight hackers and protect both high-profile targets and single-user machines and gamers.": "Gnyida a été développé avec l\u0027aide de plusieurs assistants de programmation IA, sous la supervision du chercheur croate en cybersécurité Goran Štambuk Gorštak. Son objectif est de combattre les pirates informatiques et de protéger à la fois les cibles de premier plan, les ordinateurs à utilisateur unique et les joueurs."
   ,"Core processes": "Processus de base"
   ,"Framework": "Cadre"
   ,"Platform": "Plateforme"

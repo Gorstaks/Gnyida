@@ -1732,3 +1732,80 @@ cefsharp.browsersubprocess => Valve|Discord Inc.|Spotify AB|Slack Technologies
 [credRead.sessionStoreSuffixes]
 .ldb
 .log
+# ChainIocContactRule: published infrastructure of recent Windows infection chains. "host => campaign key".
+# Hosts match as the exact name or any subdomain of it (DNS query names, command lines). Sources:
+# amatera - Deception.Pro, ClearFake to Amatera (Dec 2026); fakeclaude - Cyderes Howler Cell (Dec 2026);
+# terminalfix - Microsoft Threat Intelligence (Aug 2026); stormstealer - Point Wild (Dec 2026).
+[chainIoc.domains]
+satalink.click => amatera
+cgroupset.cfd => amatera
+hostrack.in.net => amatera
+semsdraw.lat => amatera
+danfcrowed.skin => amatera
+swiftnodehm.top => amatera
+glowskinco.cc => amatera
+twinty27.christmas => amatera
+version-516.com => fakeclaude
+oakenfjrod.ru => fakeclaude
+gitnow.dev => terminalfix
+bestsocialmedianewspapper.com => terminalfix
+offlineupdater.com => terminalfix
+linked-log.com => terminalfix
+cloudflare2protection.com => stormstealer
+# ChainIocContactRule: C2 / payload IPv4 addresses from the same reports. "ip => campaign key".
+[chainIoc.ips]
+5.35.33.103 => amatera
+188.137.178.48 => amatera
+185.177.239.255 => fakeclaude
+13.143.167.42 => stormstealer
+196.251.122.23 => stormstealer
+# ChainIocContactRule / LoaderChainPersistenceMonitor: campaign key => label shown in evidence.
+[chainIoc.campaigns]
+amatera => Amatera / ACR Stealer via ClearFake (Deception.Pro, Dec 2026)
+fakeclaude => Fake Claude Code installer, MSHTA ClickFix (Cyderes, Dec 2026)
+terminalfix => TerminalFix reverse tunnel (Microsoft, Aug 2026)
+stormstealer => StormStealer MP4 carrier (Point Wild, Dec 2026)
+lunex => Lunex Stealer script chain (ThreatDown, Dec 2026)
+amca => AmcaStealer (ThreatMon, Dec 2026)
+yoba => Yoba fake AI installers (Check Point, Oct 2026)
+suomirat => SUOMIRAT via KongTuke ClickFix (Elastic, Dec 2026)
+# LoaderChainPersistenceMonitor: user Run/RunOnce value-name prefixes these chains use. "prefix => campaign key".
+[chainPersistence.runValuePrefixes]
+MNO Security notification icon => amatera
+WindowsSystemService => amca
+LockScreenContentServer_ => terminalfix
+# LoaderChainPersistenceMonitor: native messaging host names registered by browser-extension kits.
+[chainPersistence.nativeHostNames]
+com.filelister => amatera
+com.lunex.explorer => lunex
+# LoaderTradecraftRule: DLL names that signed host programs load from their own folder and that these
+# chains plant beside a relocated or bundled signed program (T1574.002). Lower-case.
+[chainTradecraft.sideloadDlls]
+winmm.dll
+dui70.dll
+wmpdui.dll
+mozglue.dll
+version.dll
+cryptbase.dll
+dbghelp.dll
+winhttp.dll
+uxtheme.dll
+dwrite.dll
+userenv.dll
+wtsapi32.dll
+secur32.dll
+iphlpapi.dll
+vim64.dll
+# LoaderChainPersistenceMonitor: HKLM keys whose value names are Defender exclusions. "key => kind".
+[chainPersistence.defenderExclusionKeys]
+SOFTWARE\Microsoft\Windows Defender\Exclusions\Paths => path
+SOFTWARE\Microsoft\Windows Defender\Exclusions\Processes => process
+SOFTWARE\Microsoft\Windows Defender\Exclusions\Extensions => extension
+SOFTWARE\Policies\Microsoft\Windows Defender\Exclusions\Paths => path
+SOFTWARE\Policies\Microsoft\Windows Defender\Exclusions\Processes => process
+SOFTWARE\Policies\Microsoft\Windows Defender\Exclusions\Extensions => extension
+# LoaderTradecraftRule: command-line fragments that add a Microsoft Defender exclusion (lower-case).
+[chainTradecraft.defenderExclusionMarkers]
+add-mppreference
+set-mppreference
+windows defender\exclusions

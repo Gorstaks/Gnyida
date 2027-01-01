@@ -40,16 +40,35 @@ namespace Gnyida.Core
             "EventLog", "BFE", "mpssvc", "RpcSs", "DcomLaunch", "LSM", "samss", "Winmgmt", "wuauserv", "TrustedInstaller",
         };
 
+        /// <summary>Per-user logon script value (T1037.001). Only this one value under Environment is removable.</summary>
+        public const string EnvironmentKey = "Environment";
+        public const string LogonScriptValue = "UserInitMprLogonScript";
+        // Interactive-user SIDs only (the SYSTEM service reaches user hives through HKEY_USERS).
+        private static readonly Regex UserSidPattern = new Regex(@"^S-1-5-21(-\d{1,10}){1,14}$", RegexOptions.CultureInvariant);
+        /// <summary>True for an HKEY_USERS subkey name that is an interactive user's hive (not _Classes, not service SIDs).</summary>
+        public static bool IsUserHiveSid(string? sid) => !string.IsNullOrEmpty(sid) && UserSidPattern.IsMatch(sid!);
         public static bool ValueRemovalAllowed(string? hive, string? keyPath, string? valueName, out string reason)
         {
             reason = "";
-            if (!string.Equals(hive, "HKLM", StringComparison.OrdinalIgnoreCase) &&
+            bool hku = string.Equals(hive, "HKU", StringComparison.OrdinalIgnoreCase);
+            if (!hku && !string.Equals(hive, "HKLM", StringComparison.OrdinalIgnoreCase) &&
                 !string.Equals(hive, "HKCU", StringComparison.OrdinalIgnoreCase))
             { reason = "hive not allowed"; return false; }
             if (string.IsNullOrEmpty(valueName) || valueName!.Length > 260 || HasControlCharacters(valueName))
             { reason = "invalid value name"; return false; }
             var key = (keyPath ?? "").Trim('\\');
-            bool root = IsOneOf(key, RunRoots) ||
+            bool userHive = hku || string.Equals(hive, "HKCU", StringComparison.OrdinalIgnoreCase);
+            if (hku)
+            {
+                // HKU\<user SID>\<root>: the SID must be an interactive user's hive.
+                int slash = key.IndexOf('\\');
+                if (slash <= 0 || !IsUserHiveSid(key.Substring(0, slash)))
+                { reason = "HKU key is not under an interactive user hive"; return false; }
+                key = key.Substring(slash + 1);
+            }
+            bool logonScript = userHive && string.Equals(key, EnvironmentKey, StringComparison.OrdinalIgnoreCase) &&
+                               string.Equals(valueName, LogonScriptValue, StringComparison.OrdinalIgnoreCase);
+            bool root = logonScript || IsOneOf(key, RunRoots) ||
                         (IsOneOf(key, ExtensionPolicyRoots));
             if (!root) { reason = "key is not an allowed autorun or extension-policy root"; return false; }
             if (string.Equals(valueName, "GnyidaAgent", StringComparison.OrdinalIgnoreCase))

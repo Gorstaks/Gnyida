@@ -23,7 +23,7 @@ namespace Gnyida.Tests
             var data = new TheoryData<string>();
             foreach (var s in new[]
             {
-                "agent.credentialPaths", "agent.criticalChildren", "agent.highRiskChildren", "attackMap.toolTechniques",
+                "agent.credentialPaths", "agent.criticalChildren", "agent.highRiskChildren", "chainIoc.campaigns", "chainIoc.domains", "chainIoc.ips", "chainPersistence.nativeHostNames", "chainPersistence.runValuePrefixes", "chainTradecraft.defenderExclusionMarkers", "chainTradecraft.sideloadDlls", "attackMap.toolTechniques",
                 "attackTools.signatures", "browserGuard.chromiumTargets", "browserGuard.firefoxLoginsFile",
                 "campaign.dreamJob.cmdline", "campaign.dreamJob.domains", "campaign.dreamJob.ips", "campaign.text",
                 "campaignIoc.domainPatterns", "coercion.remoteAccessTools", "coercion.sessionTheftExtra",

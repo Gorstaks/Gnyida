@@ -17,9 +17,8 @@ Focus: transparency, safety, real-world threat detection, and blue-team educatio
 
 ## Authoritative requirements
 
-The full, canonical functional and non-functional requirements live in `docs/requirements.md`
-and are the source of truth. When implementing or reviewing changes, honor them exactly
-(detection tiers, response contracts, logging, explainability, plugin/IPC/ops-metrics
-surfaces, posture rules, and version history).
-
-#[[file:../../docs/requirements.md]]
+The full functional and non-functional requirements live in the **Requirements** section of
+`docs/design.md` (restored in 4.6.1; as of 4.2.9, with later changes in `docs/CHANGELOG.md`).
+When implementing or reviewing changes, read that section and honor it (detection tiers,
+response contracts, logging, explainability, plugin/IPC/ops-metrics surfaces, posture rules).
+It is referenced, not auto-included: `architecture.md` loads `docs/design.md` when relevant.

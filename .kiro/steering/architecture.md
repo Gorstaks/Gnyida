@@ -16,8 +16,10 @@ Monitors -> TelemetryFusionEngine -> DetectionEngine -> AdvancedResponseEngine -
   the `EventGraph`; it never blocks, kills, or modifies telemetry.
 - All components are wired via `Microsoft.Extensions.DependencyInjection`.
 - Monitors are registered via `MonitorGroup` (staggered startup, restart policy, health checks) -
-  never a flat `AddHostedService`. Each monitor class lives in its group file under `Monitors/`.
-- Runtime monitor types live in `Gnyida.Core` (the `Monitors/` folder is layout only).
+  never a flat `AddHostedService` (a few standalone services such as `ScheduledScanService` are
+  the exception). Register each monitor in its group's list in `src/Gnyida.Service/Program.cs`.
+- Runtime monitor types live in `Gnyida.Core`: about half under `Monitors/`, the rest in the Core
+  root. The folder is layout only.
 - The **Service is the authority**; the Agent provides user-session visibility/UI and must never
   expose a way to disable ActiveResponse.
 

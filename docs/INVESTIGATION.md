@@ -31,7 +31,7 @@ Both tools support DOC, DOCX, XLS, XLSX, PPT, PPTX, ODT, ODS, PDF, TXT, RTF, CSV
 
 ### Using the dashboard
 
-Go to **Tools → Diagnostics → Document recovery**. Choose **Copy now** for one copy or **Enable daily copies** to start immediately. While running, the Agent checks every 15 minutes whether the newest version is at least 24 hours old. **Turn off** retains existing copies.
+Go to **Tools → Diagnostics → Document recovery**. Choose **Copy now** for one copy or **Enable daily copies** to start immediately. While running, the Agent checks every 15 minutes whether the newest version is at least 24 hours old. After a failed copy it waits an hour before trying again. **Turn off** retains existing copies.
 
 If all seven slots are occupied, new copies stop. Move older versions to independent storage without renaming them. To recover an archived version, put the original file back in the vault with its original name and use the same Windows profile. Password resets or loss of profile keys can make it unreadable.
 
@@ -72,4 +72,4 @@ The comparison covers installed applications, processes, established TCP connect
 
 ## DNS repair
 
-Open **Scan**, inspect the affected adapter and confirm the intended resolver profile with an administrator. The service records the prior state before applying an approved profile. Refresh to check the result. The service can reapply that selection after drift on supported, unmanaged adapters. Restore uses the saved settings and revokes that policy. Managed adapters, VPNs and unresolved transactions need separate review.
+Open **Tools → DNS setup**, choose **Inspect DNS** for the affected adapter and confirm the intended resolver profile with an administrator. The service records the prior state before applying an approved profile. Refresh to check the result. The service can reapply that selection after drift on supported, unmanaged adapters. Restore uses the saved settings and revokes that policy. Managed adapters, VPNs and unresolved transactions need separate review.

@@ -42,5 +42,9 @@ must not be made.
 The complete constraint set - including DLL-unload identity rules, always-on hardening,
 transparency requirements, code-quality/testing constraints, and operational limits - lives in
 `docs/constraints.md` and is authoritative. Read and honor it in full.
+These are rules for new and changed code. The current code does not meet all of them yet: the
+"Known deviations" section of `docs/constraints.md` lists the measured gaps (bare
+`catch { return <default>; }` blocks, `Thread.Sleep` calls, static mutable dictionaries, a response
+entry point without a cancellation token). Do not add new ones; fix them when you touch that code.
 
 #[[file:../../docs/constraints.md]]

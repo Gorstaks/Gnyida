@@ -30,6 +30,9 @@ namespace Gnyida.Core
         private readonly ProcessAncestryCache _ancestryCache;
         private readonly BehavioralBaselineService? _baseline;
         private readonly DllUnloadEngine? _dllUnloadEngine;
+        // 4.6.1: restored hook. The 3.6.6 monitor was never called on this line; the fix existed only in
+        // the 4.2.3-4.4.4 line that was rolled back on 2026-12-26.
+        private readonly CrossFilesystemExecutionMonitor? _crossFilesystem;
         private readonly ILogger<EtwEventDispatcher> _logger;
         private readonly CredentialReadTracker _credentialReads = new();
         private readonly UdpDatagramCoalescer _udpFlows = new();
@@ -92,8 +95,10 @@ namespace Gnyida.Core
             ProcessAncestryCache ancestryCache,
             ILogger<EtwEventDispatcher> logger,
             BehavioralBaselineService? baseline = null,
-            DllUnloadEngine? dllUnloadEngine = null)
+            DllUnloadEngine? dllUnloadEngine = null,
+            CrossFilesystemExecutionMonitor? crossFilesystem = null)
         {
+            _crossFilesystem = crossFilesystem;
             _fusionEngine = fusionEngine;
             _detectionEngine = detectionEngine;
             _ancestryCache = ancestryCache;
@@ -254,6 +259,9 @@ namespace Gnyida.Core
             phaseStarted = Stopwatch.GetTimestamp();
             _detectionEngine.SubmitTelemetry(context);
             detectionSubmitMs = ElapsedMilliseconds(phaseStarted);
+            // Network share / WSL / container execution (Tier2 observe). Local paths return at once;
+            // remote ones are analyzed off this ETW worker with a small in-flight bound.
+            _crossFilesystem?.QueueProcessCreation(imagePath, pid, parentName);
 
             if (!string.IsNullOrEmpty(imagePath) &&
                 !imagePath.StartsWith(@"\\", StringComparison.Ordinal) &&

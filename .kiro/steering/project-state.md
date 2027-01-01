@@ -6,8 +6,8 @@ inclusion: always
 
 ## Read history before acting (mandatory)
 
-`docs/CHANGELOG.md` is the record of what was added, integrated, retired and why. It is too large
-to load whole (8,000+ lines), so **search it** before you:
+`docs/CHANGELOG.md` is the record of what was added, integrated, retired and why. It holds the full
+history (about 11,800 lines) and is too large to load whole, so **search it** before you:
 
 - treat a missing file, project, script, CI step or feature as a bug or an accident;
 - restore, re-add or re-wire anything that is absent;
@@ -31,6 +31,19 @@ If history does not explain it, ask the owner - do not offer "restore it" as a d
   and `VpnTunnelLeakMonitor` (observe-only). Never trust a VPN client's log (user-writable).
 - **`Network Tamper: Local MitM Chain` is a LogOnly report**, pinned by
   `ResponsePolicy.IsReportOnlyNetworkTamper`.
+- **The 2026-12-26 rollback (`46a3e55`) was deliberate.** The owner reset 4.4.4 back to 4.2.2 and
+  rebuilt 4.2.3 onward. The GFocus default-deny firewall was removed on purpose: it was trivially
+  bypassed and caused problems. Do not restore it; the outbound design is the Internet modes in
+  `docs/OutboundPolicy.md`. The abandoned line's notes are a record under 4.2.3 in the changelog.
+- **Documentation layout.** `docs/` is intentionally a few files that contain everything:
+  `CHANGELOG.md` (full history plus release/audit/incident records), `design.md` (Design,
+  Requirements, Threat model, reference notes, with a corrections list at the top),
+  `constraints.md` (rules, known deviations, full historical constraints), `CAPABILITY_MATRIX.md`,
+  `INVESTIGATION.md`, `OutboundPolicy.md`, `YARA.md`. Do not add per-release or per-audit files.
+- **Known gaps, not features:** `MlThreatScorer` is compiled but not wired; ContextBus signals have
+  no subscribers except `VoipSessionMonitor`; only direct socket-shell proof bypasses the kill
+  budget (the 2.1.8 chain-confirmed bypass is gone, reason unrecorded). See the corrections list
+  at the top of `docs/design.md` before relying on older design text.
 
 ## Scope discipline
 

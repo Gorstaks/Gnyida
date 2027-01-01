@@ -16,6 +16,14 @@ Rules (see also `project-state.md`):
 - Before treating anything absent as a bug, search this file for it. Integrations and
   retirements (for example NanoAV integrated in 3.4.5, GVPN split out in 3.6.8) are recorded here.
 - Add a section for every release, headed exactly `## [MAJOR.MINOR.PATCH] - YYYY-MM-DD`, newest
-  first. Record removals and CI changes as well as features and fixes.
-
-#[[file:../../docs/CHANGELOG.md]]
+  first. Record removals and CI changes as well as features and fixes, and say why.
+- The file holds the full history (about 11,800 lines) and is not auto-included: search it
+  (`Select-String`, `git grep`) and read the matching sections. Historical release, audit,
+  incident and review documents live inside their version as `### Record: <name>` subsections.
+  The abandoned 4.2.3-4.4.4 line (rolled back on 2026-12-26; GFocus removed on purpose) is a
+  record under 4.2.3.
+- Never trim it and never move history into new files. Only level-2 `## [version]` headings
+  may start a line with `## `; demote headings inside records.
+- Be honest: write what the code does, not what was intended. When an old note turns out to be
+  false, add an indented `**Correction (<version> audit):**` line under it instead of editing
+  the original text. `tools/validation/CheckDocs.ps1` must pass.

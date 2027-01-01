@@ -16,6 +16,65 @@ namespace Gnyida.Tests
     /// </summary>
     public class CrossFilesystemExecutionMonitorTests
     {
+        // 4.6.1: the dispatcher hook was restored. Local paths must not start background work; a WSL path
+        // (here a container path) must reach the detection log as the Tier2 observation.
+        [Fact]
+        public async System.Threading.Tasks.Task QueueProcessCreation_SkipsLocalPaths_AndReportsContainerPath()
+        {
+            var tempDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "gnyida_xfs_" + Guid.NewGuid().ToString("N").Substring(0, 8));
+            System.IO.Directory.CreateDirectory(tempDir);
+            var logPath = System.IO.Path.Combine(tempDir, "events.jsonl");
+            var cache = new SecureCacheStore(tempDir);
+            var metrics = new GnyidaMetrics();
+            var eventLog = new JsonlEventLogger(logPath);
+            var config = new GnyidaConfig { ActiveResponse = false };
+            var allowlist = new AllowlistService(cache, Microsoft.Extensions.Logging.Abstractions.NullLogger<AllowlistService>.Instance);
+            var reputation = new HashReputationService(cache, new ThreatReportingConfig(), Microsoft.Extensions.Logging.Abstractions.NullLogger<HashReputationService>.Instance);
+            var signerTrust = new SignerTrustService(Microsoft.Extensions.Logging.Abstractions.NullLogger<SignerTrustService>.Instance);
+            var engine = new DetectionEngine(new List<IDetectionRule>(), metrics, eventLog,
+                new AdvancedResponseEngine(config, metrics, eventLog, new QuarantineManager(tempDir)),
+                new IoCScanner(cache), reputation,
+                new FileReputationEngine(reputation, signerTrust, cache, Microsoft.Extensions.Logging.Abstractions.NullLogger<FileReputationEngine>.Instance),
+                new BehavioralCorrelationEngine(),
+                new ScoringEngine(allowlist, new SafeProcessExemptionRegistry(), Microsoft.Extensions.Logging.Abstractions.NullLogger<ScoringEngine>.Instance),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<DetectionEngine>.Instance);
+            try
+            {
+                var monitor = new CrossFilesystemExecutionMonitor(engine, signerTrust,
+                    Microsoft.Extensions.Logging.Abstractions.NullLogger<CrossFilesystemExecutionMonitor>.Instance);
+                monitor.QueueProcessCreation(null, 1, null);
+                monitor.QueueProcessCreation("", 1, "explorer.exe");
+                monitor.QueueProcessCreation(Environment.GetFolderPath(Environment.SpecialFolder.System) + @"\notepad.exe", 5002, "explorer.exe");
+                // A container-classified path takes the remote route without touching the network redirector.
+                monitor.QueueProcessCreation(System.IO.Path.Combine(tempDir, "docker", "payload.exe"), 5003, "cmd.exe");
+                string text = "";
+                for (int i = 0; i < 50 && !text.Contains("Cross-Filesystem Source"); i++)
+                {
+                    await System.Threading.Tasks.Task.Delay(100);
+                    try
+                    {
+                        // The logger keeps the file open for writing: read with compatible sharing.
+                        if (System.IO.File.Exists(logPath))
+                        {
+                            using var fs = new System.IO.FileStream(logPath, System.IO.FileMode.Open, System.IO.FileAccess.Read, System.IO.FileShare.ReadWrite | System.IO.FileShare.Delete);
+                            using var sr = new System.IO.StreamReader(fs);
+                            text = sr.ReadToEnd();
+                        }
+                    }
+                    catch (System.IO.IOException) { text = ""; }
+                }
+                Assert.Contains("Cross-Filesystem Source", text);
+                Assert.Contains("payload.exe", text);
+                Assert.DoesNotContain("notepad.exe", text);
+            }
+            finally
+            {
+                engine.Stop();
+                await eventLog.DisposeAsync();
+                try { System.IO.Directory.Delete(tempDir, true); } catch (System.IO.IOException) { } catch (UnauthorizedAccessException) { }
+            }
+        }
+
         [Fact]
         public void DetectionEvent_Tier2Indicator_NoKillAuthorized()
         {

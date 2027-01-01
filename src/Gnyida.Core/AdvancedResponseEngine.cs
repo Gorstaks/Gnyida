@@ -930,7 +930,11 @@ namespace Gnyida.Core
                         }
                         else
                         {
-                            var regHive = string.Equals(hive, "HKCU", StringComparison.OrdinalIgnoreCase)
+                            // HKU carries "<user SID>\<root>" (validated above): the SYSTEM service's own
+                            // HKCU is not the signed-in user's hive.
+                            var regHive = string.Equals(hive, "HKU", StringComparison.OrdinalIgnoreCase)
+                                ? Microsoft.Win32.Registry.Users
+                                : string.Equals(hive, "HKCU", StringComparison.OrdinalIgnoreCase)
                                 ? Microsoft.Win32.Registry.CurrentUser : Microsoft.Win32.Registry.LocalMachine;
                             using var key = regHive.OpenSubKey(keyPath, writable: true);
                             if (key != null)
@@ -1162,6 +1166,23 @@ namespace Gnyida.Core
                 else
                 {
                     execution.AddProcessTree(HardeningModule.SafeKillProcessTree(detection.ProcessId));
+                }
+
+                // 4.6.1: a signed sideload host is refused by quarantine (genuine vendor file), so move the
+                // planted unsigned DLLs beside it instead. SideloadQuarantinePolicy re-verifies them now.
+                foreach (var planted in SideloadQuarantinePolicy.Targets(detection,
+                             p => SecurityValidation.VerifyAuthenticodeSignature(p), File.Exists, SideloadQuarantinePolicy.IsReparsePoint))
+                {
+                    try
+                    {
+                        var vault = await _quarantineManager.QuarantineFileAtomicAsync(planted);
+                        execution.Effects.Add(ResponseVerification.Quarantine(planted, vault));
+                        reasonText += $". Quarantined planted DLL '{planted}'";
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                    {
+                        execution.Add("Quarantine", planted, ResponseExecutionStatus.Failed, ex.Message);
+                    }
                 }
 
                 stopwatch.Stop();
