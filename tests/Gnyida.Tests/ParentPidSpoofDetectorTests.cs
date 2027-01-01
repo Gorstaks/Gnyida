@@ -36,6 +36,7 @@ namespace Gnyida.Tests
 
         [Theory]
         [InlineData("conhost", @"C:\Temp\conhost.exe")]
+        [InlineData("conhost", @"C:\Temp\Windows\System32\conhost.exe")]
         [InlineData("cmd", @"C:\Windows\System32\cmd.exe")]
         [InlineData("conhost.exe", @"C:\Users\Desktop\conhost.exe")]
         public void IsStockWindowsConsoleHost_ReturnsFalse_ForFakeOrOther(string name, string? path)
@@ -46,29 +47,20 @@ namespace Gnyida.Tests
         [Fact]
         public void ShouldDemotePpidToLogOnly_NullPath_NonAllowlistedUnsigned_ReturnsFalse()
         {
-            // A non-allowlisted, unsigned process (not signed, not stock console, not OS-critical)
-            // with an unresolved path is NOT demoted - the kill stands.
-            // Allowlisted names are only demoted when path is unresolved AND allowlistedDevTool flag is true.
             Assert.False(ParentPidSpoofDetector.ShouldDemotePpidToLogOnly("evil.exe", null, false));
         }
 
-        //  Transient-race fix (2.9.9): allowlisted dev tool with unresolved image path 
-
-        // An allowlisted dev tool (gh / git-remote-https) whose image path could not be resolved
-        // in the scan race window must be demoted to LogOnly, never KillProcess.
         [Theory]
         [InlineData("gh", null)]
         [InlineData("gh", "")]
         [InlineData("git-remote-https", null)]
         [InlineData("chrome", null)]
-        public void ShouldDemotePpidToLogOnly_ReturnsTrue_ForAllowlistedNameWithUnresolvedPath(string name, string? path)
+        public void ShouldDemotePpidToLogOnly_ReturnsFalse_ForAllowlistedNameWithUnresolvedPath(string name, string? path)
         {
-            Assert.True(ParentPidSpoofDetector.ShouldDemotePpidToLogOnly(
+            Assert.False(ParentPidSpoofDetector.ShouldDemotePpidToLogOnly(
                 name, path, selfSigned: false, allowlistedDevTool: true));
         }
 
-        // A non-allowlisted, unsigned process with the same mismatch is NOT demoted - it still
-        // yields KillProcess / Tier1. The transient-race flag only applies to allowlisted names.
         [Theory]
         [InlineData("evil", null)]
         [InlineData("evil.exe", "")]
@@ -78,11 +70,6 @@ namespace Gnyida.Tests
                 name, path, selfSigned: false, allowlistedDevTool: false));
         }
 
-        // The allowlisted-dev-tool name demotes the kill ONLY while the image path is
-        // unresolved (the transient race window). Once a path DID resolve to an untrusted,
-        // unsigned location like C:\Temp\gh.exe, the name alone is NOT enough: the method falls
-        // through to the selfSigned / stock-console-host / OS-critical-path checks and the kill
-        // stands. A filename never self-authorizes trust on a kill path.
         [Fact]
         public void ShouldDemotePpidToLogOnly_AllowlistedDevTool_ResolvedUntrustedPath_ReturnsFalse()
         {

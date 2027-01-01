@@ -12,6 +12,33 @@ namespace Gnyida.Tests
     {
         public CredentialReadTelemetryTests() => ResponsePolicy.ResetForTests();
 
+        internal static void MeasureAdmissionAndParentEvaluation()
+        {
+            var tracker = new CredentialReadTracker();
+            var rule = new NetworkFacingParentShellRule();
+            var ctx = new FusedTelemetryContext { TriggeringEvent = new ProcessTelemetry {
+                ProcessId = 4242, ParentProcessName = "w3wp.exe", ProcessName = "cmd.exe" } };
+            long baseline = 0;
+            for (int batch = 0; batch <= 5; batch++)
+            {
+                for (int i = 1; i <= 20000; i++)
+                {
+                    ulong key = (ulong)(20000 * batch + i);
+                    tracker.NotePending(key);
+                    WithEvent(NamePayload(8, Store, key), 10, 0, 8, tracker.Observe);
+                    Assert.True(tracker.MayMatchRead(key));
+                    Assert.Equal(Store, WithEvent(ReadPayload(8, 1, key), 15, 1, 8, tracker.Observe));
+                    for (int n = 0; n < 10; n++) Assert.False(tracker.MayMatchRead(10000000 + key + (ulong)n));
+                    Assert.NotNull(rule.Evaluate(ctx));
+                }
+                long live = GC.GetTotalMemory(true);
+                if (batch == 0) baseline = live;
+                Console.WriteLine($"Batch {batch}: managed bytes {live}, delta {live - baseline}");
+                Assert.True(live - baseline < 8 * 1024 * 1024, "Retained managed memory exceeded the stress-test allowance");
+            }
+            GC.KeepAlive(tracker);
+        }
+
         private const string Store = @"\Device\HarddiskVolume3\Users\alice\AppData\Local\Google\Chrome\User Data\Default\Login Data";
         private static readonly DateTime Now = new(2026, 10, 18, 12, 0, 0, DateTimeKind.Utc);
 

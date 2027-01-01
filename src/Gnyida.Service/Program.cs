@@ -489,6 +489,22 @@ namespace Gnyida.Service
 
                     // Engines
                     services.AddSingleton<TelemetryFusionEngine>();
+                    services.AddSingleton<IncidentJournal>(sp =>
+                    {
+                        var logger = sp.GetRequiredService<ILogger<IncidentJournal>>();
+                        try
+                        {
+                            var journal = new IncidentJournal(logger: logger);
+                            foreach (var record in IncidentJournal.RecoverOpenJournals())
+                                logger.LogWarning("Interrupted response {IncidentId} for PID {Pid}. No action replayed.", record.IncidentId, record.TargetPid);
+                            return journal;
+                        }
+                        catch (Exception ex)
+                        {
+                            logger.LogError(ex, "Incident journal unavailable. Response remains enabled.");
+                            return null!;
+                        }
+                    });
                     services.AddSingleton<AdvancedResponseEngine>();
                     services.AddSingleton<BehavioralCorrelationEngine>();
                     // v2.0: plugin surface + explainable weighted correlation
@@ -527,6 +543,7 @@ namespace Gnyida.Service
                     services.AddSingleton<IDetectionRule, SensitiveStoreReadRule>();
                     services.AddTransient<IDetectionRule, RansomwareDetectionRule>();
                     services.AddTransient<IDetectionRule, ReverseShellRule>();
+                    services.AddSingleton<IDetectionRule, NetworkFacingParentShellRule>();
                     services.AddSingleton<RawSocketRedirectRule>();
                     services.AddSingleton<IDetectionRule, NanoAvBehaviorRule>();
                     services.AddTransient<IDetectionRule, ThreatIntelInjectionRule>();

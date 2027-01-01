@@ -60,7 +60,9 @@ namespace Gnyida.Core
         /// v2.6: derived from the typed <see cref="TerminalFamily"/> taxonomy so a
         /// mistyped string literal can no longer silently drop a family from kill-grade.
         /// </summary>
-        public static readonly HashSet<string> KillGradeTerminalFamilies =
+        public static IReadOnlyCollection<string> KillGradeTerminalFamilies { get; } =
+            Array.AsReadOnly(TerminalFamilies.KillGradeCanonicalStrings().ToArray());
+        private static readonly HashSet<string> KillGradeLookup =
             new(TerminalFamilies.KillGradeCanonicalStrings(), StringComparer.OrdinalIgnoreCase);
 
         /// <summary>Minimum confidence for a kill-grade family to stay Tier1 (default 0.85).</summary>
@@ -392,6 +394,8 @@ namespace Gnyida.Core
         /// </summary>
         /// <summary>Every dispatch path, including direct monitor emission, shares this boundary.</summary>
         internal static bool IsContextOnlyRule(DetectionEvent detection) =>
+            string.Equals(detection.RuleName, NetworkFacingParentShellRule.Title, StringComparison.Ordinal) ||
+            string.Equals(detection.RuleName, "PPID Spoofing: Parent PID Mismatch", StringComparison.Ordinal) ||
             string.Equals(detection.RuleName, "CVE Class: Kernel Exploit Loader", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(detection.RuleName, "Suspicious Token Privileges Detected", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(detection.RuleName, "Network Indicator: Classic Malware Port", StringComparison.OrdinalIgnoreCase) ||
@@ -517,7 +521,7 @@ namespace Gnyida.Core
             }
 
             var outcome = ClassifyTerminalOutcome(detection);
-            bool killGrade = outcome != null && KillGradeTerminalFamilies.Contains(outcome);
+            bool killGrade = outcome != null && KillGradeLookup.Contains(outcome);
             double conf = detection.Confidence;
             if (conf <= 0 && detection.Metadata.TryGetValue("ThreatScore", out var scoreStr) &&
                 double.TryParse(scoreStr, out var score))
@@ -551,7 +555,7 @@ namespace Gnyida.Core
         public static bool IsKillGradeTerminal(DetectionEvent detection)
         {
             var outcome = ClassifyTerminalOutcome(detection);
-            return outcome != null && KillGradeTerminalFamilies.Contains(outcome);
+            return outcome != null && KillGradeLookup.Contains(outcome);
         }
 
         /// <summary>

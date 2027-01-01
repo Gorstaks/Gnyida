@@ -1,4 +1,12 @@
 # Changelog
+## [4.6.2] - 2027-01-01
+- Restore Kernel-File read event 15 when the credential tracker is attached. Native and callback filters agree. Reject unrelated file keys before queueing. This adds callback load and can still miss events under pressure.
+- Register a server-to-shell observation for specific server processes. Exclude general developer runtimes and prevent isolated ancestry signals from authorizing response. Check live installer signatures and deduplicate PPID findings by process lifetime.
+- Journal confirmed Tier1 response attempts and mark interrupted records at startup without replay. Retain up to 256 normal records, pruning sealed entries in batches. The response log remains authoritative for partial outcomes.
+- Record loader persistence scan timing and finding counts, bound its deduplication cache, and expose terminal family names read-only.
+- No changes to Defender settings, service ACLs, the global response budget or automatic task deletion. Scheduled task and exclusion findings remain observations.
+- Compared 4.6.1 and this build with six synthetic batches of credential reads and server ancestry checks. Neither showed sustained post-GC growth. This short check does not establish 24-hour service stability.
+
 ## [4.6.1] - 2027-01-01
 Detection and cleanup for recent Windows infection chains, a full and corrected documentation set, and an honest list of where the code falls short of its own rules.
 ### Detection and response

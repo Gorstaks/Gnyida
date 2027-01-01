@@ -47,7 +47,6 @@ namespace Gnyida.Core
         // Event IDs for Microsoft-Windows-Kernel-File
         private const ushort FileCreate = 12;
         private const ushort FileDelete = 26;
-        private const ushort FileRename = 15;  // SetInformation with rename class
         private const ushort FileWrite = 16;   // Write operations
         private const ushort FileNameCreate = 10;
         private const ushort FileNameDelete = 11;
@@ -348,7 +347,6 @@ namespace Gnyida.Core
             {
                 FileNameCreate or FileCreate => "CREATE",
                 FileNameDelete or FileDelete => "DELETE",
-                FileRename => "RENAME",
                 FileWrite => "WRITE",
                 _ => "UNKNOWN"
             };

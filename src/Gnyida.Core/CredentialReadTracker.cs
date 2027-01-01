@@ -54,7 +54,8 @@ namespace Gnyida.Core
 
         internal void ReleasePending(ulong key)
         {
-            for (int attempt = 0; attempt < 8; attempt++)
+            // A lost decrement permanently admits unrelated reads when a key is reused.
+            while (true)
             {
                 if (!_pendingNames.TryGetValue(key, out int n)) return;
                 bool done = n <= 1

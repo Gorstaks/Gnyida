@@ -633,7 +633,7 @@ namespace Gnyida.Core
             else
             {
                 // Fallback: direct to response engine (should not happen in production)
-                await _responseEngine.HandleAsync(detection);
+                await _responseEngine.HandleAsync(detection, _cts.Token);
             }
         }
 

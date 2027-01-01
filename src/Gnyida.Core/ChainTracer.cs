@@ -169,17 +169,17 @@ namespace Gnyida.Core
                     // never walk-up kill user tools. Log/response engine should already demote these;
                     // this is defense-in-depth if KillAuthorized was set incorrectly.
                     // Prefer ancestry path for the detection PID (DetectionEvent has no ImagePath).
-                    string? detectionPath = chain.FirstOrDefault(n => n.ProcessId == detection.ProcessId)?.ImagePath
-                        ?? chain.FirstOrDefault()?.ImagePath;
+                    string? detectionPath = chain.FirstOrDefault(n => n.ProcessId == detection.ProcessId)?.ImagePath;
                     if (string.IsNullOrEmpty(detectionPath))
                         detectionPath = SecurityValidation.GetProcessImagePath(detection.ProcessId);
 
-                    if (ParentPidSpoofDetector.IsStockWindowsConsoleHost(detection.ProcessName, detectionPath) ||
+                    if (string.IsNullOrWhiteSpace(detectionPath) ||
+                        ParentPidSpoofDetector.IsStockWindowsConsoleHost(detection.ProcessName, detectionPath) ||
                         (!string.IsNullOrEmpty(detectionPath) && SecurityValidation.IsOsCriticalPath(detectionPath) &&
                          detection.RuleName.StartsWith("PPID Spoofing", StringComparison.Ordinal)))
                     {
                         _logger.LogInformation(
-                            "[ChainTracer] Skipping chain kill - detection is stock OS console/host PPID race (PID {Pid} {Name} path={Path})",
+                            "[ChainTracer] Skipping chain kill - unresolved identity or protected OS host (PID {Pid} {Name} path={Path})",
                             detection.ProcessId, detection.ProcessName, detectionPath);
                         result.EndTime = DateTimeOffset.UtcNow;
                         result.Success = true;
@@ -202,7 +202,8 @@ namespace Gnyida.Core
                         }
 
                         // Stock conhost/openconsole under Windows: never kill as chain member
-                        if (ParentPidSpoofDetector.IsStockWindowsConsoleHost(node.ProcessName, node.ImagePath))
+                        if (string.IsNullOrWhiteSpace(node.ImagePath) ||
+                            ParentPidSpoofDetector.IsStockWindowsConsoleHost(node.ProcessName, node.ImagePath))
                             continue;
 
                         // Preserve browser / signed browser-installer ancestors.

@@ -53,7 +53,7 @@ namespace Gnyida.Core
         /// operation. When a shell is seen with one of these as its parent AND has an outbound
         /// connection to a non-standard port, it is elevated from the weak observe seed to a
         /// kill-grade ReverseShell signal (single-signal, no chain required).
-        /// Kept in sync with <see cref="NetworkFacingParentShellRule.NetworkFacingParents"/>.
+        /// This network context includes general runtimes excluded from server-shell alerts.
         /// </summary>
         private static readonly HashSet<string> NetworkFacingServiceParents = new(StringComparer.OrdinalIgnoreCase)
         {

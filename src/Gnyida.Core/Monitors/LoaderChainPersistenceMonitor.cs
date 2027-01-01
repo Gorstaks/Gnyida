@@ -80,11 +80,13 @@ namespace Gnyida.Core
             "powershell", "pwsh", "wscript", "cscript", "mshta", "cmd.exe", "rundll32", "regsvr32", "autoit3", "msbuild",
         };
         private static readonly string[] ScriptExtensions = { ".bat", ".cmd", ".ps1", ".vbs", ".vbe", ".js", ".jse", ".cjs", ".mjs", ".py", ".hta" };
+        private readonly MonitorRegistry? _registry;
         private readonly DetectionEngine _detectionEngine;
         private readonly ILogger<LoaderChainPersistenceMonitor> _logger;
         private readonly ConcurrentDictionary<string, DateTime> _alerted = new(StringComparer.OrdinalIgnoreCase);
-        public LoaderChainPersistenceMonitor(DetectionEngine detectionEngine, ILogger<LoaderChainPersistenceMonitor> logger)
+        public LoaderChainPersistenceMonitor(DetectionEngine detectionEngine, ILogger<LoaderChainPersistenceMonitor> logger, MonitorRegistry? registry = null)
         {
+            _registry = registry;
             _detectionEngine = detectionEngine;
             _logger = logger;
         }
@@ -100,7 +102,10 @@ namespace Gnyida.Core
                     var cutoff = DateTime.UtcNow - ReAlertWindow;
                     foreach (var kv in _alerted)
                         if (kv.Value < cutoff) _alerted.TryRemove(kv.Key, out _);
-                    foreach (var detection in Sweep(stoppingToken))
+                    var elapsed = System.Diagnostics.Stopwatch.StartNew();
+                    var detections = Sweep(stoppingToken);
+                    _registry?.RecordTelemetry(nameof(LoaderChainPersistenceMonitor), detections.Count, elapsed.Elapsed.TotalMilliseconds);
+                    foreach (var detection in detections)
                         await _detectionEngine.EmitAsync(detection).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) { break; }
@@ -278,6 +283,7 @@ namespace Gnyida.Core
         private void Add(List<DetectionEvent> into, DetectionEvent detection)
         {
             var key = detection.RuleName + "|" + detection.Evidence;
+            if (_alerted.Count >= 4096) _alerted.Clear();
             if (_alerted.TryAdd(key, DateTime.UtcNow)) into.Add(detection);
         }
         private string? ReadString(string keyPath, string? valueName)

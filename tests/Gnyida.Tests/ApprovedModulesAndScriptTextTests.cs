@@ -39,7 +39,18 @@ namespace Gnyida.Tests
                 var verdict = ModuleIdentity.Evaluate(Path.Combine(dir, "tool.exe"), dll, _ => true);
                 Assert.False(verdict.Allowed);
             }
-            finally { Directory.Delete(dir, true); }
+            finally
+            {
+                // A scanner can still have the fixture open after the assertions.
+                for (int attempt = 0; ; attempt++)
+                {
+                    try { Directory.Delete(dir, true); break; }
+                    catch (IOException ex) when (attempt < 5 && (ex.HResult & 0xffff) == 32)
+                    {
+                        System.Threading.Thread.Sleep(50 * (attempt + 1));
+                    }
+                }
+            }
         }
 
         [Fact]

@@ -30,7 +30,7 @@ namespace Gnyida.Core
         private readonly SignerTrustService _signerTrust;
         private readonly ILogger<ParentPidSpoofDetector> _logger;
         private readonly System.Threading.Timer _timer;
-        private readonly HashSet<int> _alertedPids = new();
+        private readonly HashSet<(int Pid, long Start)> _alertedPids = new();
         private int _scanning;
 
         // NtQueryInformationProcess resolved dynamically via NativeResolver (no PE import bait).
@@ -85,26 +85,11 @@ namespace Gnyida.Core
                     try
                     {
                         if (proc.Id <= 4) continue;
-                        if (_alertedPids.Contains(proc.Id)) continue;
 
                         // Get image path for trust verification (name alone is spoofable)
                         string? imagePath = null;
                         try { imagePath = SecurityValidation.GetProcessImagePath(proc.Id); }
-                        catch { imagePath = null; }
-
-                        // Short-lived dev helpers (git-remote-https, gh, ...) often exit mid-scan,
-                        // so GetProcessImagePath races and returns null. Fall back to the path the
-                        // ancestry cache already recorded for this PID - if present it lets the
-                        // signed-skip below work correctly instead of racing to a false kill.
-                        if (string.IsNullOrEmpty(imagePath))
-                        {
-                            try
-                            {
-                                var cachedPath = _ancestryCache.GetProcessInfo(proc.Id).imagePath;
-                                if (!string.IsNullOrEmpty(cachedPath)) imagePath = cachedPath;
-                            }
-                            catch (Exception ex) { _logger.LogDebug(ex, "[ParentPidSpoofDetector] Scan failed"); }
-                        }
+                        catch (Exception ex) { _logger.LogDebug(ex, "Image identity unavailable"); }
 
                         // Verify code signature for development tools and browser process exemptions
                         bool isDev = _allowlist.IsDevelopmentProcess(proc.ProcessName);
@@ -121,7 +106,7 @@ namespace Gnyida.Core
                         }
 
                         // Inno Setup / NSIS / SFX extractors - ancestry races are normal
-                        if (InstallerHeuristics.IsInstallerExtractor(proc.ProcessName, imagePath))
+                        if (!string.IsNullOrEmpty(imagePath) && InstallerHeuristics.IsInstallerExtractor(proc.ProcessName, imagePath) && IsSigned(imagePath!))
                         {
                             continue;
                         }
@@ -147,6 +132,8 @@ namespace Gnyida.Core
                         int cachedParentPid = liveInfo.parentId;
                         if (cachedParentPid > 0 && cachedParentPid != kernelParentPid && kernelParentPid > 4)
                         {
+                            var lifetime = (proc.Id, proc.StartTime.ToUniversalTime().Ticks);
+                            if (_alertedPids.Contains(lifetime)) continue;
                             // Child of a signed installer/extractor -> ETW race, not spoofing
                             if (IsBenignInstallerParent(kernelParentPid) || IsBenignInstallerParent(cachedParentPid))
                             {
@@ -168,7 +155,7 @@ namespace Gnyida.Core
                                 ProcessName = proc.ProcessName,
                                 ProcessId = proc.Id
                             });
-                            _alertedPids.Add(proc.Id);
+                            _alertedPids.Add(lifetime);
                         }
                     }
                     catch (System.ComponentModel.Win32Exception ex) { _logger.LogDebug(ex, "[ParentPidSpoofDetector] Scan failed"); }
@@ -191,14 +178,11 @@ namespace Gnyida.Core
             if (parentPid <= 4) return false;
             try
             {
-                var procInfo = _ancestryCache.GetProcessInfo(parentPid);
-                var name = procInfo.name;
-                var path = procInfo.imagePath;
-                if (string.IsNullOrEmpty(path))
-                    path = SecurityValidation.GetProcessImagePath(parentPid);
-
-                if (InstallerHeuristics.IsInstallerExtractor(name, path)) return true;
-                if (InstallerHeuristics.LooksLikeInstallerName(name, path) &&
+                var path = SecurityValidation.GetProcessImagePath(parentPid);
+                if (string.IsNullOrEmpty(path)) return false;
+                var name = Path.GetFileNameWithoutExtension(path);
+                if ((InstallerHeuristics.IsInstallerExtractor(name, path) ||
+                     InstallerHeuristics.LooksLikeInstallerName(name, path)) &&
                     !string.IsNullOrEmpty(path) &&
                     (SecurityValidation.VerifyAuthenticodeSignature(path!) || _signerTrust.IsSignedFile(path!)))
                     return true;
@@ -232,20 +216,13 @@ namespace Gnyida.Core
             if (!string.IsNullOrEmpty(imagePath) && SecurityValidation.IsOsCriticalPath(imagePath))
                 return true;
 
-            // Allowlisted dev/browser NAME demotes the mismatch ONLY in the transient-race window:
-            // the image path could not be resolved this tick (short-lived gh/git-remote-https
-            // exited before QueryFullProcessImageName). If a path DID resolve, name is not enough —
-            // require signature verification (selfSigned above). This prevents impostor at C:\Temp\gh.exe
-            // from being exonerated by its name alone, matching the IsStockWindowsConsoleHost pattern.
-            if (allowlistedDevTool && string.IsNullOrEmpty(imagePath)) return true;
-
-            // Everything else (resolved untrusted path, unsigned): authorization stands, don't demote
+            // No name-only trust. The live scanner reports isolated mismatches as Tier2.
             return false;
         }
 
         /// <summary>
         /// True for stock console hosts. Path must be under System32/SysWOW64 when known;
-        /// name-only "conhost" with empty path is demoted (path often unresolved at scan time).
+        /// an unresolved path does not prove stock ownership.
         /// Impostor conhost.exe outside Windows is NOT demoted.
         /// </summary>
         internal static bool IsStockWindowsConsoleHost(string processName, string? imagePath)
@@ -262,7 +239,7 @@ namespace Gnyida.Core
             if (!nameIsConsole) return false;
 
             if (string.IsNullOrWhiteSpace(imagePath))
-                return isConhost;
+                return false;
 
             try
             {
@@ -270,9 +247,11 @@ namespace Gnyida.Core
                 var file = Path.GetFileName(lower);
                 if (file is not ("conhost.exe" or "openconsole.exe")) return false;
 
-                return lower.Contains(@"\windows\system32\") ||
-                       lower.Contains(@"\windows\syswow64\") ||
-                       SecurityValidation.IsOsCriticalPath(imagePath);
+                var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+                if (string.IsNullOrEmpty(windows)) return false;
+                var directory = Path.GetDirectoryName(lower);
+                return string.Equals(directory, Path.Combine(windows, "System32"), StringComparison.OrdinalIgnoreCase) ||
+                       string.Equals(directory, Path.Combine(windows, "SysWOW64"), StringComparison.OrdinalIgnoreCase);
             }
             catch
             {

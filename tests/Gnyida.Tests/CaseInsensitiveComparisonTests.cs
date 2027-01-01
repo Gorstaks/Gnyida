@@ -71,7 +71,7 @@ namespace Gnyida.Tests
 
         [Theory]
         [InlineData("CONHOST.EXE", @"C:\Windows\System32\conhost.exe", true)]
-        [InlineData("Conhost", null, true)]
+        [InlineData("Conhost", null, false)]
         [InlineData("OpenConsole", @"C:\Windows\System32\OpenConsole.exe", true)]
         [InlineData("CONHOST.EXE", @"C:\Users\Alice\AppData\Local\Temp\conhost.exe", false)]
         public void StockConsoleHost_IgnoresNameCasing(string name, string? path, bool expected)

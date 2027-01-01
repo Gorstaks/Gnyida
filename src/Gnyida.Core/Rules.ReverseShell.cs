@@ -232,162 +232,44 @@ namespace Gnyida.Core
         }
     }
 
-    /// <summary>
-    /// v1.6.1: Detects compromised npm/node lifecycle scripts that shell out to downloaders.
-    /// Inspired by 2025 supply-chain waves (Shai-Hulud / Tinycolor / Crowdstrike npm packages on HN).
-    /// </summary>
-
-    /// <summary>
-    /// Detects a shell spawned directly by a network-facing server process (web server, mail daemon,
-    /// database, application framework, etc.).  This is the most reliable signal for a classic
-    /// exploit-driven reverse shell: attacker sends payload → server process forks cmd.exe / bash.
-    ///
-    /// The existing ClickFixDetectionRule already covers browser/explorer parents (ClickFix social
-    /// engineering).  This rule closes the gap for the infrastructure side: a compromised service
-    /// process (e.g. IIS, Apache, Tomcat, Node, MSSQL, Jenkins) spawning a shell.
-    ///
-    /// Tier1 / KillProcessTree — single-signal kill is authorized via IsAttackClassTerminal
-    /// ("Reverse Shell: Network-Facing Parent Spawned Shell").
-    /// </summary>
+    // Parent/child names alone never establish an exploit. Keep this out of the terminal
+    // reverse-shell family. Independent socket or payload evidence has its own rules.
     [RuleCategory(DetectionCategory.ReverseShell)]
-    public class NetworkFacingParentShellRule : IDetectionRule
+    public sealed class NetworkFacingParentShellRule : IDetectionRule
     {
-        private static readonly string[] PayloadMarkers = IndicatorCatalog.List("reverseShell.payloadMarkers");
-        public string Name => "NetworkFacingParentShellRule";
-
-        // Processes that legitimately listen on network ports and should NEVER spawn interactive
-        // shells in normal operation.  A shell child here almost always means exploitation.
-        private static readonly HashSet<string> NetworkFacingParents = new(StringComparer.OrdinalIgnoreCase)
+        internal const string Title = "Server process spawned a command interpreter";
+        public string Name => nameof(NetworkFacingParentShellRule);
+        private static readonly HashSet<string> Servers = new(StringComparer.OrdinalIgnoreCase)
         {
-            // Web servers
-            "w3wp",        // IIS worker process
-            "w3wp.exe",
-            "httpd",       // Apache
-            "httpd.exe",
-            "nginx",
-            "nginx.exe",
-            "apache",
-            "apache.exe",
-            "apache2",
-            // Java application servers (Tomcat, JBoss, WebLogic, etc.)
-            "java",
-            "java.exe",
-            "javaw",
-            "javaw.exe",
-            // Node / Deno / Bun web servers
-            "node",
-            "node.exe",
-            "deno",
-            "deno.exe",
-            "bun",
-            "bun.exe",
-            // PHP
-            "php",
-            "php.exe",
-            "php-cgi",
-            "php-cgi.exe",
-            // Python WSGI / FastAPI / Django
-            "python",
-            "python.exe",
-            "python3",
-            "python3.exe",
-            "gunicorn",
-            "uvicorn",
-            // Ruby (Rails, Sinatra)
-            "ruby",
-            "ruby.exe",
-            // Database engines
-            "sqlservr",    // MSSQL
-            "sqlservr.exe",
-            "mysqld",
-            "mysqld.exe",
-            "postgres",
-            "postgres.exe",
-            "mongod",
-            "mongod.exe",
-            // CI/CD and build servers
-            "jenkins",
-            "jenkins.exe",
-            // Redis / Memcached
-            "redis-server",
-            "memcached",
-            // Mail / DNS daemons
-            "smtpd",
-            "named",
-            "dovecot",
+            "w3wp", "httpd", "apache", "apache2", "nginx", "tomcat", "tomcat8", "tomcat9",
+            "tomcat10", "tomcat11", "sqlservr", "mysqld", "postgres", "mongod", "redis-server"
+        };
+        private static readonly HashSet<string> Shells = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "cmd", "powershell", "pwsh", "bash", "sh", "zsh", "mshta", "wscript", "cscript"
         };
 
-        // The spawned child must be a shell/LOLBin to count
-        private static readonly HashSet<string> ShellChildren = new(StringComparer.OrdinalIgnoreCase)
+        private static string Stem(string? value)
         {
-            "cmd",     "cmd.exe",
-            "powershell", "powershell.exe",
-            "pwsh",    "pwsh.exe",
-            "bash",    "bash.exe",
-            "sh",      "sh.exe",
-            "zsh",     "zsh.exe",
-            "mshta",   "mshta.exe",
-            "wscript", "wscript.exe",
-            "cscript", "cscript.exe",
-            "rundll32","rundll32.exe",
-            "regsvr32","regsvr32.exe",
-            "certutil","certutil.exe",
-            "bitsadmin","bitsadmin.exe",
-            "forfiles","forfiles.exe",
-        };
+            if (string.IsNullOrEmpty(value)) return "";
+            int start = Math.Max(value!.LastIndexOf('\\'), value.LastIndexOf('/')) + 1;
+            var leaf = value.Substring(start);
+            return leaf.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+                ? leaf.Substring(0, leaf.Length - 4) : leaf;
+        }
 
         public DetectionEvent? Evaluate(FusedTelemetryContext context)
         {
-            if (context.TriggeringEvent is not ProcessTelemetry pt)
-                return null;
-
-            var parentRaw = pt.ParentProcessName ?? "";
-            // Normalize: strip path prefix so "C:\Windows\System32\cmd.exe" → "cmd.exe"
-            var parent = Path.GetFileName(parentRaw).ToLowerInvariant();
-            if (string.IsNullOrEmpty(parent))
-                parent = parentRaw.ToLowerInvariant();
-
-            if (!NetworkFacingParents.Contains(parent) && !NetworkFacingParents.Contains(parentRaw))
-                return null;
-
-            var childRaw = pt.ProcessName ?? "";
-            var child = Path.GetFileName(childRaw);
-            if (string.IsNullOrEmpty(child))
-                child = childRaw;
-
-            if (!ShellChildren.Contains(child))
-                return null;
-
-            // Additional credibility boost: if the command line has network/download/encode markers,
-            // bump confidence; otherwise stay at high-but-not-maximum to allow for fringe legitimate
-            // setups (e.g. a developer running `w3wp` locally while also opening a terminal).
-            var cmd = (pt.CommandLine ?? "").ToLowerInvariant();
-            // Markers live in the compressed indicator resource (see IndicatorCatalog). Same ordinal matching.
-            bool hasPayloadMarker = PayloadMarkers.Any(cmd.Contains);
-
-            double confidence = hasPayloadMarker ? 0.95 : 0.82;
-
+            if (context.TriggeringEvent is not ProcessTelemetry pt ||
+                !Servers.Contains(Stem(pt.ParentProcessName)) || !Shells.Contains(Stem(pt.ProcessName))) return null;
             return new DetectionEvent
             {
-                RuleName = "Reverse Shell: Network-Facing Parent Spawned Shell",
-                ProcessName = pt.ProcessName ?? "",
-                ProcessId = pt.ProcessId,
-                SignalType = SignalType.ReverseShell,
-                Family = TerminalFamily.ReverseShell,
-                Confidence = confidence,
-                Tier = DetectionTier.Tier1Behavioral,
-                AuthorizedResponse = ResponseAction.KillProcessTree,
-                Evidence = $"Network-facing process '{pt.ParentProcessName}' spawned shell '{pt.ProcessName}' " +
-                           $"(PID {pt.ProcessId})" +
-                           (hasPayloadMarker ? $" with payload marker in cmdline: {pt.CommandLine}" : ""),
-                Reasoning =
-                    $"A network-facing server process ({pt.ParentProcessName}) spawned an interactive shell " +
-                    $"({pt.ProcessName}). In normal operation these processes never spawn shells. This is the " +
-                    "textbook pattern for exploit-driven command execution: the attacker sends a payload through " +
-                    "the exposed service and the server process forks a shell to carry out commands. " +
-                    (hasPayloadMarker
-                        ? "Download/encode/hidden-window markers in the command line further confirm this is not incidental."
-                        : "No explicit payload markers in cmdline - kill is still warranted; legitimate server spawns of shell binaries are essentially non-existent.")
+                RuleName = Title,
+                ProcessName = pt.ProcessName ?? "", ProcessId = pt.ProcessId,
+                Confidence = 0.65, Tier = DetectionTier.Tier2Indicator,
+                AuthorizedResponse = ResponseAction.LogOnly,
+                Evidence = $"Server '{pt.ParentProcessName}' started '{pt.ProcessName}' (PID {pt.ProcessId}).",
+                Reasoning = "Review server automation and request logs. Parentage alone cannot establish remote execution."
             };
         }
     }

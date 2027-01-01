@@ -374,7 +374,7 @@ namespace Gnyida.Core
         private void EnableProvider(Guid providerId, bool captureStack = false)
         {
             IntPtr parameters = IntPtr.Zero, descriptor = IntPtr.Zero, filter = IntPtr.Zero;
-            var ids = EtwCollectionPolicy.EventIds(providerId);
+            var ids = EtwCollectionPolicy.EventIds(providerId, _fileReadAdmission != null);
             try
             {
                 var options = new ENABLE_TRACE_PARAMETERS
@@ -498,7 +498,7 @@ namespace Gnyida.Core
                 var providerId = eventRecord.EventHeader.ProviderId;
                 if (!_handlers.TryGetValue(providerId, out var handler))
                     return;
-                if (!EtwCollectionPolicy.Consumes(providerId, eventRecord.EventHeader.EventDescriptor.Id))
+                if (!EtwCollectionPolicy.Consumes(providerId, eventRecord.EventHeader.EventDescriptor.Id, _fileReadAdmission != null))
                 {
                     Interlocked.Increment(ref _eventsFiltered);
                     return;

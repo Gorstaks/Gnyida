@@ -40,6 +40,8 @@ namespace Gnyida.Core
         /// <summary>Set after DI construction to avoid circular dependency.</summary>
         public void SetReinfectionCorrelator(ReinfectionCorrelator correlator) => _reinfectionCorrelator = correlator;
 
+        private readonly IncidentJournal? _journal;
+
         public AdvancedResponseEngine(
             GnyidaConfig config,
             GnyidaMetrics metrics,
@@ -47,7 +49,7 @@ namespace Gnyida.Core
             QuarantineManager quarantineManager,
             AllowlistService? allowlist = null,
             GnyidaEventLogWriter? windowsEventLog = null,
-            IsolationResponseEngine? isolationResponse = null)
+            IsolationResponseEngine? isolationResponse = null, IncidentJournal? journal = null)
         {
             _config = config;
             _metrics = metrics;
@@ -56,6 +58,7 @@ namespace Gnyida.Core
             _allowlist = allowlist;
             _windowsEventLog = windowsEventLog;
             _isolationResponse = isolationResponse;
+            _journal = journal;
         }
 
         private void TryWriteWindowsEventLog(DetectionEvent detection, string actionTaken, string reason)
@@ -260,8 +263,12 @@ namespace Gnyida.Core
                    r.Contains("Data Exfiltration: Cloud Sync");
         }
 
-        public async Task<ResponseExecutionResult> HandleAsync(DetectionEvent detection)
+        public Task<ResponseExecutionResult> HandleAsync(DetectionEvent detection) => HandleAsync(detection, CancellationToken.None);
+
+        public async Task<ResponseExecutionResult> HandleAsync(DetectionEvent detection, CancellationToken cancellationToken)
         {
+            // Cancellation is safe before dispatch. Never abandon a started response or its receipt.
+            cancellationToken.ThrowIfCancellationRequested();
             if (detection == null) throw new ArgumentNullException(nameof(detection));
             if (detection.RecordedExecution != null)
             {
@@ -278,6 +285,9 @@ namespace Gnyida.Core
                 RequestedAction = detection.AuthorizedResponse.ToString(),
                 EffectiveAction = detection.AuthorizedResponse.ToString()
             };
+            string? journalPath = null;
+            try { journalPath = _journal?.BeginResponse(detection); }
+            catch (Exception ex) { BestEffort.Debug(ex, "Incident journal open failed"); }
             try { await HandleCoreAsync(detection, execution).ConfigureAwait(false); }
             catch (Exception ex)
             {
@@ -285,6 +295,16 @@ namespace Gnyida.Core
                 execution.Reason = "Response executor failed: " + ex.Message;
             }
             execution.CompletedAt = DateTimeOffset.UtcNow;
+            if (journalPath != null && _journal != null)
+            {
+                try
+                {
+                    if (execution.Status == ResponseExecutionStatus.Verified)
+                        _journal.SealExecuted(journalPath, detection.AuthorizedResponse);
+                    else _journal.SealAbandoned(journalPath);
+                }
+                catch (Exception ex) { BestEffort.Debug(ex, "Incident journal seal failed"); }
+            }
             _metrics.RecordResponseOutcome(execution);
             await _eventLogger.LogEventAsync("response_result", execution).ConfigureAwait(false);
             return execution;
@@ -1206,7 +1226,7 @@ namespace Gnyida.Core
                 // originating process runs from a mounted ISO/disk image: kill the process tree,
                 // dismount the image, and delete the backing .iso. Delegated to the (now wired)
                 // IsolationResponseEngine so the injection-safe Dismount-DiskImage path is reused.
-                // Rate-limited on the same kill budget as any other kill (chain-confirmed bypasses).
+                // Rate-limited on the same kill budget as any other kill (chain confirmation does not override this budget).
                 await HandleIsoDismountAsync(detection, reason, stopwatch, execution);
                 NotifyReinfectionCorrelator(detection, execution);
             }

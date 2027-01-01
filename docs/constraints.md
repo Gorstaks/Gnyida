@@ -57,8 +57,8 @@ Preview the next version with `installer/release.ps1 -DryRun`. Use the release s
 Measured in the source on 2027-01-01 (4.6.1). These are real gaps, not exceptions granted by policy. Fix them when touching the code; do not add new ones.
 - **Silent or generic exception handling.** 102 bare `catch { return <default>; }` blocks in `src/` return a fail-closed default without logging, and `src/Gnyida.PolicyHost/EmergencyGateway.cs` has a bare `catch { }`. The 3.9.1 note that about 750 empty catches were fixed is true for empty blocks, but this form remains.
 - **Uncancellable sleeps.** 11 `Thread.Sleep(` calls remain in `src/` (for example `Gnyida.Agent/Program.cs` restart cooldown, `WebView2Installer.cs`, `InstallBootstrap.cs`, `PageFaultDiag.cs`).
-- **Static mutable state.** 9 static `ConcurrentDictionary` fields, including `ResponsePolicy` chain-confirmation buffers (`PidBuffers`, `RootBuffers`), and a public static mutable `HashSet` (`KillGradeTerminalFamilies`).
-- **Cancellation.** `AdvancedResponseEngine.HandleAsync(DetectionEvent)`, the single response entry point, takes no `CancellationToken`.
+- **Static mutable state.** 9 static `ConcurrentDictionary` fields, including `ResponsePolicy` chain-confirmation buffers (`PidBuffers`, `RootBuffers`), and a formerly public mutable set. In 4.6.2 the terminal family list is read-only and its lookup is private.
+- **Cancellation.** 4.6.2 adds pre-dispatch cancellation to the response entry point. The compatibility overload uses CancellationToken.None. In-flight actions retain their receipts.
 - **JSON reading.** `Gnyida.PolicyHost/EmergencyDirectory.cs` reads JSON with `JavaScriptSerializer` instead of `System.Text.Json` (reading only; no string-built JSON was found).
 - **Memory acceptance.** The 3.7.8 leak fix is in place with regression tests (`DualLaneWaitTests`), but the 24-hour running-service acceptance check recorded in that release has no recorded result.
 ## Full historical constraints (restored from git 0e9b168, as of 4.3.x)

@@ -6,6 +6,16 @@ One reference file for how Gnyida is built and what it must do. It holds the arc
 
 Sections: Design, Requirements, Threat model, Reference notes (certificates, hash context, GFocus firewall, Windows breach baseline, VirusTotal notes, roadmap, documentation index).
 
+## 4.6.2 protection review
+
+The following changes supersede the corresponding 4.6.1 findings. Other historical discrepancies below remain visible.
+
+- The service registers NetworkFacingParentShellRule as context only. A dedicated server launching an interpreter warrants investigation. Direct socket evidence is evaluated separately. PPID mismatches also remain context only. The previous unresolved-name exception was in a helper, not the live response gate.
+- Kernel-File 15 was excluded before the credential tracker. Native and managed collection now include reads only when a tracker is attached. The callback checks a file key before dispatch and the worker verifies the mapping and age. Loss, out-of-order events and unsupported formats still reduce visibility.
+- The response engine journals authorized confirmed-chain attempts. Startup recovery marks interrupted entries for review without issuing actions. The journal does not reconstruct all in-memory correlation state. An unverified response is sealed as abandoned. Check response_result for the actual outcome.
+- LoaderChainPersistenceMonitor now records detections and cycle duration. Other sensors without instrumentation can still show zero. The public terminal family collection is read-only. Chain-only evidence does not bypass the safety budget.
+- Names alone cannot establish console identity. A chain walk skips unresolved targets. The response entry point accepts cancellation before dispatch and finishes started actions and receipts.
+
 ## Corrections from the 4.6.1 audit
 A source review on 2027-01-01 (4.6.1) checked the restored text against the code. Where a statement below disagrees with this list, this list is what the code does. Evidence paths are relative to `src/` unless stated.
 

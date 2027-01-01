@@ -41,6 +41,9 @@ namespace Gnyida.Core
         {
             _directory = customDirectory ?? JournalDirectory;
             _logger = logger;
+            for (var dir = new DirectoryInfo(_directory); dir != null; dir = dir.Parent)
+                if (dir.Exists && (dir.Attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new IOException("Incident directory traverses a reparse point.");
             Directory.CreateDirectory(_directory);
             if (customDirectory == null) SecureCacheStore.TryLockDirectoryAcl(_directory);
         }
@@ -51,11 +54,23 @@ namespace Gnyida.Core
         public string Open(IncidentRecord record, CancellationToken cancellationToken = default)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (string.IsNullOrEmpty(record.IncidentId)) throw new ArgumentException("IncidentId is required.");
-            record.JournalState = JournalState.Seeding;
-            record.LastUpdatedUtc = DateTimeOffset.UtcNow;
+            if (string.IsNullOrEmpty(record.IncidentId) || record.IncidentId.Length > 80 ||
+                record.IncidentId.Any(ch => !char.IsLetterOrDigit(ch) && ch != '-')) throw new ArgumentException("IncidentId is required.");
+            lock (_gate)
+            {
+                if (Directory.EnumerateFiles(_directory, "incident-*.json").Take(256).Count() >= 256)
+                {
+                    foreach (var sealedRecord in LoadSealed(_directory, 256).OrderBy(r => r.SealedUtc).Take(32))
+                        if (Guid.TryParseExact(sealedRecord.IncidentId, "N", out _))
+                            File.Delete(JournalPath(sealedRecord.IncidentId));
+                    if (Directory.EnumerateFiles(_directory, "incident-*.json").Take(256).Count() >= 256)
+                        throw new IOException("Incident journal has no free slots.");
+                }
+                record.JournalState = JournalState.Seeding;
+                record.LastUpdatedUtc = DateTimeOffset.UtcNow;
+                WriteRecord(JournalPath(record.IncidentId), record);
+            }
             var path = JournalPath(record.IncidentId);
-            WriteRecord(path, record);
             _logger?.LogDebug("[IncidentJournal] Opened {Id} for PID {Pid} ({Process})",
                 record.IncidentId, record.TargetPid, record.TargetProcess);
             return path;
@@ -111,10 +126,11 @@ namespace Gnyida.Core
             var directory = customDirectory ?? JournalDirectory;
             if (!Directory.Exists(directory)) return Array.Empty<IncidentRecord>();
             var open = new List<IncidentRecord>();
-            foreach (var file in Directory.GetFiles(directory, "incident-*.json"))
+            foreach (var file in Directory.EnumerateFiles(directory, "incident-*.json").Take(256))
             {
                 try
                 {
+                    if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0 || new FileInfo(file).Length > 65536) continue;
                     using var stream = new FileStream(file, FileMode.Open, FileAccess.Read,
                         FileShare.ReadWrite | FileShare.Delete);
                     var record = JsonSerializer.Deserialize<IncidentRecord>(stream);
@@ -126,7 +142,7 @@ namespace Gnyida.Core
                         record.SealedUtc = DateTimeOffset.UtcNow;
                         record.LastUpdatedUtc = DateTimeOffset.UtcNow;
                         var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(record));
-                        var tmp = file + ".tmp";
+                        var tmp = file + Guid.NewGuid().ToString("N") + ".tmp";
                         File.WriteAllBytes(tmp, bytes);
                         if (File.Exists(file)) File.Replace(tmp, file, null);
                         else File.Move(tmp, file);
@@ -147,12 +163,13 @@ namespace Gnyida.Core
             var directory = customDirectory ?? JournalDirectory;
             if (!Directory.Exists(directory)) return Array.Empty<IncidentRecord>();
             var records = new List<IncidentRecord>();
-            foreach (var file in Directory.GetFiles(directory, "incident-*.json")
+            foreach (var file in Directory.EnumerateFiles(directory, "incident-*.json").Take(256)
                 .OrderByDescending(f => f))
             {
                 if (records.Count >= maxRecords) break;
                 try
                 {
+                    if ((File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0 || new FileInfo(file).Length > 65536) continue;
                     using var stream = new FileStream(file, FileMode.Open, FileAccess.Read,
                         FileShare.ReadWrite | FileShare.Delete);
                     var record = JsonSerializer.Deserialize<IncidentRecord>(stream);
@@ -174,8 +191,8 @@ namespace Gnyida.Core
             lock (_gate)
             {
                 var bytes = Encoding.UTF8.GetBytes(JsonSerializer.Serialize(record));
-                var tmp = path + ".tmp";
-                using (var stream = new FileStream(tmp, FileMode.Create, FileAccess.Write,
+                var tmp = path + Guid.NewGuid().ToString("N") + ".tmp";
+                using (var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write,
                     FileShare.Read | FileShare.Delete))
                 {
                     stream.Write(bytes, 0, bytes.Length);
@@ -192,6 +209,22 @@ namespace Gnyida.Core
                 FileShare.ReadWrite | FileShare.Delete);
             return JsonSerializer.Deserialize<IncidentRecord>(stream)
                 ?? throw new InvalidDataException($"Null incident record at {path}.");
+        }
+
+        internal string? BeginResponse(DetectionEvent detection)
+        {
+            if (detection.Tier != DetectionTier.Tier1Behavioral ||
+                detection.AuthorizedResponse == ResponseAction.LogOnly ||
+                detection.Metadata == null || !detection.Metadata.TryGetValue(ResponsePolicy.ChainConfirmedKey, out var proof) ||
+                !string.Equals(proof, "true", StringComparison.OrdinalIgnoreCase)) return null;
+            var record = new IncidentRecord
+            {
+                IncidentId = Guid.NewGuid().ToString("N"), StartedUtc = DateTimeOffset.UtcNow,
+                TargetPid = detection.ProcessId, TargetProcess = (detection.ProcessName ?? "").Substring(0, Math.Min(260, detection.ProcessName?.Length ?? 0)),
+                PendingResponse = detection.AuthorizedResponse.ToString()
+            };
+            record.ChainedRuleNames.Add((detection.RuleName ?? "").Substring(0, Math.Min(512, detection.RuleName?.Length ?? 0)));
+            return Open(record);
         }
 
         public void Dispose() { }

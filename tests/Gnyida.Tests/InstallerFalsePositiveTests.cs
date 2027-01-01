@@ -89,8 +89,8 @@ namespace Gnyida.Tests
         [Theory]
         [InlineData("conhost", @"C:\Windows\System32\conhost.exe", true)]
         [InlineData("conhost.exe", @"C:\Windows\SysWOW64\conhost.exe", true)]
-        [InlineData("conhost", null, true)]
-        [InlineData("conhost", "", true)]
+        [InlineData("conhost", null, false)]
+        [InlineData("conhost", "", false)]
         [InlineData("conhost", @"C:\Users\Alice\AppData\Local\Temp\conhost.exe", false)]
         [InlineData("WinReducerEX110_x64", @"D:\WinReducerEX110\WinReducerEX110_x64.exe", false)]
         [InlineData("openconsole", @"C:\Windows\System32\OpenConsole.exe", true)]
@@ -101,7 +101,7 @@ namespace Gnyida.Tests
 
         [Theory]
         [InlineData("conhost", @"C:\Windows\System32\conhost.exe", false, true)]
-        [InlineData("conhost", null, false, true)]
+        [InlineData("conhost", null, false, false)]
         [InlineData("evil", @"C:\Temp\evil.exe", false, false)] // Unsigned at untrusted path - KILL stands (security fix 3.6.1)
         [InlineData("evil", @"C:\Temp\evil.exe", true, true)] // signed -> demote
         [InlineData("payload", @"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", false, true)] // OS path
